@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import stat
 import sys
+import threading
 import time
 
 import observation
@@ -134,9 +135,20 @@ def follow(request, label):
         time.sleep(0.5)
 
 
+def stop_on_disconnect():
+    try:
+        os.read(sys.stdin.fileno(), 1)
+    finally:
+        os._exit(0)
+
+
 if __name__ == '__main__':
     try:
-        inputs = json.loads(sys.stdin.buffer.read(source.MAX_INPUT + 1))
+        frame = sys.stdin.buffer.readline(source.MAX_INPUT + 1)
+        if not frame.endswith(b'\n'):
+            sys.exit(0)
+        threading.Thread(target=stop_on_disconnect, daemon=True).start()
+        inputs = json.loads(frame)
         follow(inputs['request'], inputs['label'])
     except (ValueError, KeyError, BrokenPipeError):
         pass

@@ -1,6 +1,6 @@
 {
   "name": "slack",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "entry": {
     "_tag": "Bundle",
     "path": "dist/main.js"

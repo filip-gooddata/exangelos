@@ -311,6 +311,11 @@ With cache access configured, `notificationLog=enabled` also tails the selected
 profile's `logs/default/browser.log`. The cache folder must be named `IndexedDB`.
 A matching workspace, account, conversation, message timestamp and thread parent
 let the connector record the arrival privately and check the cache immediately.
+Each follower receives its selection on a private pipe that stays open for the
+life of its Watch. Closing the Watch stops that follower. If the connector is
+killed, the operating system closes its pipe and the follower exits, even when
+the log is idle. Closing the host's input stream stops the Slack connector.
+
 A new notification-enabled watch first returns its startup cursor. The daemon
 saves that cursor and reopens the watch before the connector accepts hints.
 Slack Desktop redacted the author, body and launch URL in sampled log records.
