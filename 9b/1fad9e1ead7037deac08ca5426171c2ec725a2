@@ -1,0 +1,35 @@
+connectors/teams/README.md
+  s_792cf20ed3ffee::t_c8b3c9bf9d40af 55
+connectors/teams/connector.json
+  s_792cf20ed3ffee::t_7ec799ac80de3a 3
+connectors/teams/runtime/bridge.py
+  s_792cf20ed3ffee::t_38716d80b3798f 22,150-168,172-173,177-180,195,199-200,292,296,300-301,362,379,397,434-437,455-469,471,473,480-502,518,528-529
+connectors/teams/runtime/test_portable.py
+  s_792cf20ed3ffee::t_40598fdf218c10 95-111,412,415,419-422
+connectors/teams/src/LastError.ts
+  s_792cf20ed3ffee::t_183c36d8cf092d 9,28
+connectors/teams/src/Source.ts
+  s_792cf20ed3ffee::t_0bf110b2fc5383 15-18,22,25,40,66,69,73,75-77,100-101,103-104,115,125-139
+connectors/teams/src/Teams.ts
+  s_792cf20ed3ffee::t_311ce4efb49526 6,83,90
+connectors/teams/test/BridgeDiagnostics.test.ts
+  s_792cf20ed3ffee::t_6fcc7701016e5d 89-124
+connectors/teams/validation/current_store.py
+  s_792cf20ed3ffee::t_e1e1a9312472c2 8,37,369-370,372,401-404,415,417,448,454-456,514,522
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9b1fad9e1ead7037deac08ca5426171c2ec725a2",
+  "prompts": {},
+  "sessions": {
+    "s_792cf20ed3ffee": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a21764-0a1a-7de2-9106-46f5bf64da74",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    }
+  }
+}
