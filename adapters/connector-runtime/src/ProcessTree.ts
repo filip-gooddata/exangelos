@@ -1,63 +1,81 @@
+import { randomUUID } from "node:crypto"
 import { execFile } from "node:child_process"
 import * as Fs from "node:fs/promises"
 import { join } from "node:path"
-import { Duration, Effect, Schema } from "effect"
+import { Data, Duration, Effect, Schema } from "effect"
 
-/** A running process, told apart from a later one that reuses its pid by the time it started. */
-export const Identity = Schema.Struct({ pid: Schema.Int, started: Schema.String })
-export type Identity = typeof Identity.Type
+/**
+ * The environment variable that marks every process a connector runs. Its children inherit it, so a helper still
+ * carries it after its parent exits and it is reparented, which its parent pid no longer shows.
+ */
+export const markerVariable = "EXANGELOS_CONNECTOR_RUN"
 
-interface Row extends Identity {
+/** A new marker, unique to one connector process. */
+export const makeMarker = (): string => randomUUID()
+
+export class ProcessListFailed extends Data.TaggedError("ProcessListFailed")<{ readonly reason: string }> {}
+
+interface Row {
+  readonly pid: number
   readonly ppid: number
+  /** When it started, in UTC, which tells it apart from a later process that reuses its pid. */
+  readonly started: string
+  /** The command and, for a process of this user, its environment. */
+  readonly text: string
 }
 
-const row = /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(.+?)\s*$/
+const rowStart = /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(\w{3} \w{3} [ \d]\d \d\d:\d\d:\d\d \d{4})\s(.*)$/
 
-/** Every live process; zombies are left out since no signal reaches them. Empty, with a warning, when `ps` fails. */
-const table = Effect.callback<ReadonlyArray<Row>>((resume) => {
-  execFile(
-    "ps",
-    ["-A", "-o", "pid=,ppid=,stat=,lstart="],
-    { env: { ...process.env, LC_ALL: "C" }, maxBuffer: 16 * 1024 * 1024 },
-    (error, stdout) => {
-      if (error) {
-        resume(Effect.as(Effect.logWarning(`Could not list processes: ${error.message}`), []))
-        return
-      }
-      const rows: Array<Row> = []
-      for (const line of stdout.split("\n")) {
-        const match = row.exec(line)
-        if (match && !match[3]!.startsWith("Z")) {
-          rows.push({ pid: Number(match[1]), ppid: Number(match[2]), started: match[4]! })
-        }
-      }
-      resume(Effect.succeed(rows))
+// macOS prints the environment after the command with -E; procps does with the BSD option e.
+const psArgs = process.platform === "darwin"
+  ? ["-A", "-E", "-ww", "-o", "pid=,ppid=,stat=,lstart=,command="]
+  : ["axeww", "-o", "pid=,ppid=,stat=,lstart=,args="]
+
+/** Every live process; zombies are left out since no signal reaches them. */
+const table = Effect.callback<ReadonlyArray<Row>, ProcessListFailed>((resume) => {
+  execFile("ps", psArgs, { env: { ...process.env, LC_ALL: "C", TZ: "UTC" }, maxBuffer: 256 * 1024 * 1024 }, (error, stdout) => {
+    if (error) {
+      resume(Effect.fail(new ProcessListFailed({ reason: error.message })))
+      return
     }
-  )
+    const rows: Array<Row & { stat: string }> = []
+    for (const line of stdout.split("\n")) {
+      const match = rowStart.exec(line)
+      if (match) {
+        rows.push({ pid: Number(match[1]), ppid: Number(match[2]), stat: match[3]!, started: match[4]!, text: match[5]! })
+      }
+      // A value with a newline in someone's environment continues the line before.
+      else if (rows.length > 0) rows[rows.length - 1] = { ...rows[rows.length - 1]!, text: `${rows.at(-1)!.text}\n${line}` }
+    }
+    resume(Effect.succeed(rows.filter((row) => !row.stat.startsWith("Z"))))
+  })
 })
 
-const isSame = (a: Identity, b: Identity) => a.pid === b.pid && a.started === b.started
+const identity = (row: Row) => `${row.pid} ${row.started}`
 
-const living = (rows: ReadonlyArray<Row>, processes: ReadonlyArray<Identity>) =>
-  processes.filter((process) => rows.some((row) => isSame(row, process)))
-
-/** The identity of a running process, if it still runs. */
-export const identify = (pid: number) => Effect.map(table, (rows) => rows.find((row) => row.pid === pid))
-
-/** The process and every descendant it has now, or nothing once the process has gone. */
-export const tree = (root: Identity) =>
-  Effect.map(table, (rows) => {
-    if (!rows.some((row) => isSame(row, root))) return []
-    const found: Array<Identity> = [root]
-    for (let i = 0; i < found.length; i++) {
-      for (const row of rows) if (row.ppid === found[i]!.pid) found.push(row)
+/**
+ * The processes that carry the marker, those found before (which may have been reparented since, and whose
+ * environment macOS hides for a platform binary such as /bin/sh), and every descendant of one.
+ */
+const members = (rows: ReadonlyArray<Row>, marker: string, exclude: ReadonlySet<number>, seen: Set<string>) => {
+  const tag = `${markerVariable}=${marker}`
+  const found = rows.filter((row) => row.pid !== process.pid && (row.text.includes(tag) || seen.has(identity(row))))
+  const pids = new Set(found.map((row) => row.pid))
+  for (let i = 0; i < found.length; i++) {
+    for (const row of rows) {
+      if (row.ppid === found[i]!.pid && !pids.has(row.pid)) {
+        pids.add(row.pid)
+        found.push(row)
+      }
     }
-    return found
-  })
+  }
+  for (const row of found) seen.add(identity(row))
+  return found.filter((row) => !exclude.has(row.pid))
+}
 
-const signal = (processes: ReadonlyArray<Identity>, name: NodeJS.Signals) =>
+const signal = (pids: Iterable<number>, name: NodeJS.Signals) =>
   Effect.sync(() => {
-    for (const { pid } of processes) {
+    for (const pid of pids) {
       try {
         process.kill(pid, name)
       } catch {
@@ -66,38 +84,54 @@ const signal = (processes: ReadonlyArray<Identity>, name: NodeJS.Signals) =>
     }
   })
 
+const pollInterval = Duration.millis(200)
+
 /**
- * Sends SIGTERM to the processes and SIGKILL to those still running after the grace period. A signal goes only to a
- * pid that still runs with the start time it was found with, so a reused pid is left alone.
+ * Stops every process that carries the marker, and their descendants: SIGTERM first, also to one that appears while
+ * they stop, then SIGKILL to all still running after the grace period. Pids in `exclude` are left to their owner.
+ * Fails when the processes cannot be listed, so a caller does not mistake that for their absence.
  */
-export const terminate = Effect.fnUntraced(function*(processes: ReadonlyArray<Identity>, grace: Duration.Input) {
-  let running = living(yield* table, processes)
-  if (running.length === 0) return
-  yield* signal(running, "SIGTERM")
+export const terminate = Effect.fnUntraced(function*(
+  marker: string,
+  grace: Duration.Input,
+  exclude: ReadonlySet<number> = new Set()
+) {
+  const termed = new Set<number>()
+  const seen = new Set<string>()
   const deadline = Date.now() + Duration.toMillis(Duration.fromInputUnsafe(grace))
-  while (running.length > 0 && Date.now() < deadline) {
-    yield* Effect.sleep("100 millis")
-    running = living(yield* table, running)
+  while (true) {
+    const running = members(yield* table, marker, exclude, seen)
+    if (running.length === 0) return
+    if (Date.now() >= deadline) break
+    yield* signal(running.map((row) => row.pid).filter((pid) => !termed.has(pid)), "SIGTERM")
+    for (const row of running) termed.add(row.pid)
+    yield* Effect.sleep(pollInterval)
   }
-  yield* signal(running, "SIGKILL")
+  for (let round = 0; round < 10; round++) {
+    const running = members(yield* table, marker, exclude, seen)
+    if (running.length === 0) return
+    yield* signal(running.map((row) => row.pid), "SIGKILL")
+    yield* Effect.sleep(pollInterval)
+  }
+  return yield* new ProcessListFailed({ reason: "Processes kept running after SIGKILL" })
 })
 
-const Record = Schema.fromJsonString(Schema.Struct({ connector: Schema.String, process: Identity }))
+const Record = Schema.fromJsonString(Schema.Struct({ connector: Schema.String, marker: Schema.String }))
 
 /**
  * Files in a directory, one for each connector process the daemon runs, so a daemon that starts after one that could
  * not clean up (killed by SIGKILL, say) can stop what the earlier one left running.
  */
 export const records = (directory: string) => {
-  const file = (pid: number) => join(directory, `${pid}.json`)
+  const file = (marker: string) => join(directory, `${marker}.json`)
   return {
-    add: (connector: string, process: Identity) =>
+    add: (connector: string, marker: string) =>
       Effect.tryPromise(async () => {
         await Fs.mkdir(directory, { recursive: true })
-        await Fs.writeFile(file(process.pid), JSON.stringify({ connector, process }))
+        await Fs.writeFile(file(marker), JSON.stringify({ connector, marker }))
       }).pipe(Effect.catch((error) => Effect.logWarning("Could not record the connector process", error))),
-    remove: (pid: number) => Effect.promise(() => Fs.rm(file(pid), { force: true })),
-    /** Stops each recorded process that still runs, with its descendants, and forgets every record. */
+    remove: (marker: string) => Effect.promise(() => Fs.rm(file(marker), { force: true })),
+    /** Stops what each record marks, forgetting a record only once nothing it marks still runs. */
     stopLeftovers: (grace: Duration.Input) =>
       Effect.gen(function*() {
         const names = yield* Effect.promise(() => Fs.readdir(directory).catch((): Array<string> => []))
@@ -105,16 +139,17 @@ export const records = (directory: string) => {
           const path = join(directory, name)
           const text = yield* Effect.promise(() => Fs.readFile(path, "utf8").catch(() => ""))
           const record = Schema.decodeOption(Record)(text)
-          if (record._tag === "Some") {
-            const processes = yield* tree(record.value.process)
-            if (processes.length > 0) {
-              yield* Effect.logWarning(
-                `Stopping ${processes.length} process(es) of connector ${record.value.connector} left by an earlier daemon`
-              )
-              yield* terminate(processes, grace)
-            }
+          if (record._tag === "None") {
+            yield* Effect.promise(() => Fs.rm(path, { force: true }))
+            continue
           }
-          yield* Effect.promise(() => Fs.rm(path, { force: true }))
+          const { connector, marker } = record.value
+          yield* terminate(marker, grace).pipe(
+            Effect.andThen(Effect.promise(() => Fs.rm(path, { force: true }))),
+            Effect.catch((error) =>
+              Effect.logWarning(`Could not stop the processes connector ${connector} left running: ${error.reason}`)
+            )
+          )
         }
       })
   }

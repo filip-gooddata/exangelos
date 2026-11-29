@@ -101,31 +101,30 @@ export const make = Effect.fnUntraced(function*(options?: Options) {
     })
 
     const { args, command, env } = commandFor(launch)
+    // The spawner stops the connector's process group, but a helper the connector runs in a group of its own outlives
+    // it, so every process carrying the connector's marker is stopped too, and recorded for a daemon that could not.
+    const marker = ProcessTree.makeMarker()
+    if (records) yield* records.add(connector, marker)
     const child = yield* ChildProcess.make(command, args, {
       cwd: launch.directory,
-      env,
+      env: { ...env, [ProcessTree.markerVariable]: marker },
       extendEnv: true,
       stderr: "pipe",
       forceKillAfter: stopTimeout
-    }).pipe(Effect.mapError((error) => startFailed(error.message)))
-    // The spawner stops the connector's process group, but a helper the connector runs in a group of its own outlives
-    // it, so the whole tree is stopped first, while the connector still runs and its descendants can be found.
-    const root = yield* ProcessTree.identify(child.pid)
-    if (root !== undefined) {
-      const identity = { pid: root.pid, started: root.started }
-      if (records) yield* records.add(connector, identity)
-      yield* Effect.addFinalizer(() =>
-        ProcessTree.tree(identity).pipe(
-          Effect.flatMap((processes) =>
-            Effect.all([
-              Effect.ignore(child.kill({ forceKillAfter: stopTimeout })),
-              ProcessTree.terminate(processes.slice(1), stopTimeout)
-            ], { concurrency: "unbounded", discard: true })
-          ),
-          Effect.andThen(records ? records.remove(identity.pid) : Effect.void)
-        )
+    }).pipe(
+      Effect.tapError(() => records ? records.remove(marker) : Effect.void),
+      Effect.mapError((error) => startFailed(error.message))
+    )
+    yield* Effect.addFinalizer(() =>
+      Effect.all([
+        Effect.ignore(child.kill({ forceKillAfter: stopTimeout })),
+        ProcessTree.terminate(marker, stopTimeout, new Set([child.pid]))
+      ], { concurrency: "unbounded", discard: true }).pipe(
+        Effect.andThen(ProcessTree.terminate(marker, stopTimeout)),
+        Effect.andThen(records ? records.remove(marker) : Effect.void),
+        Effect.catch((error) => Effect.logWarning(`Could not stop every process of the connector: ${error.reason}`))
       )
-    }
+    )
     const stderr = yield* child.stderr.pipe(
       Stream.decodeText(),
       Stream.splitLines,
