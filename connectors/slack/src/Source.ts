@@ -69,7 +69,8 @@ export const notifications = (request: typeof Request.Type, label: string) =>
       fileURLToPath(new URL("../direct/notifications.py", import.meta.url))
     ], {
       env: { PYTHONDONTWRITEBYTECODE: "1" }, extendEnv: true,
-      stdin: { stream: Stream.make(new TextEncoder().encode(JSON.stringify({ request, label }))), endOnDone: true },
+      detached: false,
+      stdin: { stream: Stream.make(new TextEncoder().encode(JSON.stringify({ request, label }) + "\n")), endOnDone: false },
       stderr: "ignore", forceKillAfter: "1 second"
     }))
     return child.stdout.pipe(Stream.decodeText(), Stream.splitLines,

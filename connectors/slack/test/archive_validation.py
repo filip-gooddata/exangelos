@@ -64,7 +64,8 @@ class Wire:
 
     def __exit__(self, *args):
         try:
-            os.killpg(self.p.pid, signal.SIGTERM)
+            if self.p.poll() is None:
+                os.killpg(self.p.pid, signal.SIGTERM)
             self.p.wait(timeout=3)
         except (ProcessLookupError, subprocess.TimeoutExpired):
             try:
@@ -705,6 +706,10 @@ def notification_delivery(installed, home):
         check(pending() == 0, 'no receipt accepted before the host reopens the checkpoint')
         watch = wire.watch(handle, checkpoint, event_types=['message.new'])
         saved = wire.chunk(watch)[0]['cursor']
+        sibling = wire.watch(handle, saved, event_types=['message.new'])
+        wire.chunk(sibling)
+        wire.send(dict(_tag='Interrupt', requestId=sibling))
+        check(wire.receive()['requestId'] == sibling, 'sibling Watch interrupted')
         wire.receive(0.7, quiet=True)
         ts = stamp()
         good = record(ts)
@@ -828,7 +833,9 @@ def main():
               f'official daemon installed archive member: {member}')
     result = exercise(installed, evidence / 'synthetic-home')
     notification_delivery(installed, evidence / "notification-home")
-    result.update(notificationDelivery=True, daemonTargetStdin=True,
+    from follower_lifetime import exercise as follower_lifetime
+    follower_lifetime(installed, evidence / "lifetime-home")
+    result.update(followerLifetime=True, notificationDelivery=True, daemonTargetStdin=True,
                   renderedWakeChecks=len((evidence / 'rendered-wakes.jsonl').read_text().splitlines()))
     after = inventory(installed)
     (evidence / 'inventory-after.json').write_text(json.dumps(after, indent=2))
