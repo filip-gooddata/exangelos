@@ -1,0 +1,23 @@
+connectors/teams/runtime/bridge.py
+  s_792cf20ed3ffee::t_a495b781d8deeb 297
+connectors/teams/runtime/test_portable.py
+  s_792cf20ed3ffee::t_6ff0fe9a37d3cb 419-436
+connectors/teams/test/BridgeDiagnostics.test.ts
+  s_792cf20ed3ffee::t_936f396032bc1c 89,102,112,116
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "bf75924a87a3ab5077b2d837cbc5f8def9fcd283",
+  "prompts": {},
+  "sessions": {
+    "s_792cf20ed3ffee": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a21764-0a1a-7de2-9106-46f5bf64da74",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    }
+  }
+}
