@@ -1,13 +1,16 @@
 import { BunServices } from "@effect/platform-bun"
 import { describe, expect, it } from "@effect/vitest"
-import { Effect, Exit, Fiber, Layer, Logger, Option, References, Schema, Scope, Stream } from "effect"
+import { Effect, Exit, Fiber, Layer, Logger, Option, References, Schedule, Schema, Scope, Stream } from "effect"
 import { ChildProcessSpawner } from "effect/process"
 import type { ChildProcessHandle } from "effect/process/ChildProcessSpawner"
 import { dirname } from "node:path"
 import { fileURLToPath } from "node:url"
 import { ConnectorRuntime } from "@exangelos/application"
-import { ConnectorIcon, StdioConnectorRuntime } from "@exangelos/connector-runtime"
+import { ConnectorIcon, ProcessTree, StdioConnectorRuntime } from "@exangelos/connector-runtime"
+import { spawn } from "node:child_process"
 import * as Fs from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { Template } from "@exangelos/connector-template"
 
 const templateDirectory = dirname(dirname(fileURLToPath(import.meta.resolve("@exangelos/connector-template"))))
@@ -182,6 +185,64 @@ describe("StdioConnectorRuntime", { timeout: 30_000 }, () => {
       yield* Fiber.join(closing).pipe(Effect.timeout("3 seconds"))
       expect(yield* stubborn.isRunning).toBe(false)
     }).pipe(Effect.scoped, Effect.provide(hastyRuntime)))
+
+  const isGone = (pid: number) =>
+    Effect.sync(() => {
+      try {
+        process.kill(pid, 0)
+        return false
+      } catch {
+        return true
+      }
+    }).pipe(Effect.repeat({ until: (gone) => gone, schedule: Schedule.spaced("50 millis"), times: 40 }))
+
+  const tempDirectory = Effect.acquireRelease(
+    Effect.promise(() => Fs.mkdtemp(join(tmpdir(), "exangelos-runtime-"))),
+    (directory) => Effect.promise(() => Fs.rm(directory, { recursive: true, force: true }))
+  )
+
+  it.live("stops a helper the connector runs in its own process group, even one that ignores SIGTERM", () =>
+    Effect.gen(function*() {
+      const directory = yield* tempDirectory
+      const pidFile = join(directory, "helper.pid")
+      const forking = StdioConnectorRuntime.layer({
+        stopTimeout: "200 millis",
+        commandFor: (launch) => {
+          const command = StdioConnectorRuntime.defaultCommand(launch)
+          return { ...command, env: { ...command.env, HELPER_PID_FILE: pidFile } }
+        }
+      }).pipe(Layer.provide(BunServices.layer))
+      const scope = yield* Scope.make()
+      yield* start(launch(`${import.meta.dirname}/fixture`, "forking.ts")).pipe(Scope.provide(scope), Effect.provide(forking))
+      const helper = Number(yield* Effect.promise(() => Fs.readFile(pidFile, "utf8")))
+      yield* Effect.addFinalizer(() => Effect.ignore(Effect.try(() => process.kill(-helper, "SIGKILL"))))
+      expect(yield* isGone(helper)).toBe(false)
+      yield* Scope.close(scope, Exit.void)
+      expect(yield* isGone(helper)).toBe(true)
+    }).pipe(Effect.scoped))
+
+  it.live("stops connector processes an earlier runtime recorded and left running", () =>
+    Effect.gen(function*() {
+      const directory = yield* tempDirectory
+      const leftover = spawn("sh", ["-c", "sleep 600 & wait"], { detached: true, stdio: "ignore" })
+      yield* Effect.addFinalizer(() => Effect.ignore(Effect.try(() => process.kill(-leftover.pid!, "SIGKILL"))))
+      const root = (yield* ProcessTree.identify(leftover.pid!))!
+      const processes = yield* ProcessTree.tree(root).pipe(
+        Effect.repeat({ until: (found) => found.length === 2, schedule: Schedule.spaced("50 millis"), times: 40 })
+      )
+      const records = join(directory, "records")
+      yield* Effect.promise(async () => {
+        await Fs.mkdir(records)
+        await Fs.writeFile(join(records, `${root.pid}.json`), JSON.stringify({ connector: "template", process: root }))
+      })
+      yield* Layer.build(
+        StdioConnectorRuntime.layer({ processRecords: records, stopTimeout: "1 second" }).pipe(
+          Layer.provide(BunServices.layer)
+        )
+      )
+      for (const { pid } of processes) expect(yield* isGone(pid)).toBe(true)
+      expect(yield* Effect.promise(() => Fs.readdir(records))).toEqual([])
+    }).pipe(Effect.scoped))
 
   it.live("refuses a connector that speaks another protocol version", () =>
     Effect.gen(function*() {

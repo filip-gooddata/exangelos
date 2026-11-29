@@ -8,6 +8,7 @@ import { ConnectorProtocol } from "@exangelos/contracts"
 import { Redact, Secrets } from "@exangelos/logging"
 import { RpcStdio } from "@exangelos/rpc-stdio"
 import { checkIcon } from "./Icon.ts"
+import * as ProcessTree from "./ProcessTree.ts"
 
 export interface Command {
   readonly command: string
@@ -48,13 +49,18 @@ export interface Options {
   readonly pingInterval?: Duration.Input | undefined
   /** How long a connector may stay silent before its connection counts as lost. Defaults to 30 seconds. */
   readonly pingTimeout?: Duration.Input | undefined
+  /**
+   * A directory to record each running connector process in. When set, the runtime first stops the processes an
+   * earlier runtime recorded there and left running, such as one in a daemon killed with SIGKILL.
+   */
+  readonly processRecords?: string | undefined
 }
 
 /**
  * A ConnectorRuntime that spawns each connector as a child process in its directory and
  * speaks the connector protocol over its stdin and stdout. Each line the connector writes to
- * stderr is logged with its name, with every known secret, and every line of one, hidden however short. Closing the scope passed to `start` stops the process,
- * killing it when it outlives the stop timeout.
+ * stderr is logged with its name, with every known secret, and every line of one, hidden however short. Closing the scope passed to `start` stops the process
+ * and every process it started, killing those that outlive the stop timeout.
  *
  * The connection never reconnects: once it is lost (an unanswered ping, a read or write
  * error) every call fails, so `exited` completes too, although the process may still run,
@@ -67,6 +73,8 @@ export const make = Effect.fnUntraced(function*(options?: Options) {
   const stopTimeout = options?.stopTimeout ?? "5 seconds"
   const pingInterval = options?.pingInterval ?? "5 seconds"
   const pingTimeout = Duration.fromInputUnsafe(options?.pingTimeout ?? "30 seconds")
+  const records = options?.processRecords === undefined ? undefined : ProcessTree.records(options.processRecords)
+  if (records) yield* records.stopLeftovers(stopTimeout)
 
   const acquire = Effect.fnUntraced(function*(launch: ConnectorRuntime.Launch) {
     const connector = launch.name
@@ -100,6 +108,24 @@ export const make = Effect.fnUntraced(function*(options?: Options) {
       stderr: "pipe",
       forceKillAfter: stopTimeout
     }).pipe(Effect.mapError((error) => startFailed(error.message)))
+    // The spawner stops the connector's process group, but a helper the connector runs in a group of its own outlives
+    // it, so the whole tree is stopped first, while the connector still runs and its descendants can be found.
+    const root = yield* ProcessTree.identify(child.pid)
+    if (root !== undefined) {
+      const identity = { pid: root.pid, started: root.started }
+      if (records) yield* records.add(connector, identity)
+      yield* Effect.addFinalizer(() =>
+        ProcessTree.tree(identity).pipe(
+          Effect.flatMap((processes) =>
+            Effect.all([
+              Effect.ignore(child.kill({ forceKillAfter: stopTimeout })),
+              ProcessTree.terminate(processes.slice(1), stopTimeout)
+            ], { concurrency: "unbounded", discard: true })
+          ),
+          Effect.andThen(records ? records.remove(identity.pid) : Effect.void)
+        )
+      )
+    }
     const stderr = yield* child.stderr.pipe(
       Stream.decodeText(),
       Stream.splitLines,
