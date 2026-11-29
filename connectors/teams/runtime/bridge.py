@@ -294,6 +294,7 @@ def pinned(fd, key, scope, pin, cache, account, consent, read_profile):
     native.check(cache is None or str(absolute(cache)) == pin['cache'], 24)
     try:
         physical, tables = read_profile(absolute(pin['cache']))
+        native.check(read_config(fd, 'pin-'+scope+'.json') == pin, 24)
     except FileNotFoundError:
         raise native.Refusal(24) from None
     native.check(physical == pin['physical'], 24)
@@ -492,7 +493,6 @@ def run(command):
                 result = outside_state_lock(lambda p: acquire(p, reuse if conditional else None), path)
                 if conditional:
                     native.check(bound == group_binding(), 33)
-                native.check(read_config(fd, 'pin-'+scope+'.json') == pin, 24)
                 return result
 
             name, rows, status = pinned(fd,key,scope,pin,cache,account,consent,read_pinned_profile)

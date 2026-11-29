@@ -416,6 +416,24 @@ class PortableTests(unittest.TestCase):
         with patch.object(b.current_store, 'current_view', swap):
             self.assert_acquire_failure(33)
 
+    def test_saved_reply_pin_removed_while_resolving(self):
+        selection = 'https://teams.microsoft.com/l/message/'+CHANNEL+'/101'
+        scope = self.call(selection=selection, scope='replies')['scope']
+        self.install(view([chain(CHANNEL, rows=[message('101'), message('102')])]))
+        original = b.acquire
+        def remove_on_recheck(path):
+            result = original(path)
+            if acquire.call_count == 2:
+                (self.root/'state/connector-state/teams'/('pin-'+scope+'.json')).unlink()
+            return result
+        request = dict(selection=selection, scope='replies', cachePath=str(self.cache))
+        with patch.dict(os.environ, self.env, clear=True), patch.object(b, 'acquire', side_effect=remove_on_recheck) as acquire, \
+             patch.object(sys, 'stdin', io.TextIOWrapper(io.BytesIO(json.dumps(request).encode()))):
+            with self.assertRaises(b.native.Refusal) as error:
+                b.run('resolve')
+        self.assertEqual(acquire.call_count, 2)
+        self.assertEqual(error.exception.code, 24)
+
     def test_deadline_opening_profile(self):
         with patch.object(b.current_store, 'open_directory', side_effect=b.read_deadline):
             self.assert_acquire_failure(37)

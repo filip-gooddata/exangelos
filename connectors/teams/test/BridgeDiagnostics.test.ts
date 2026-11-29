@@ -86,7 +86,7 @@ for (const [delayed, pythonDeadline, persistent] of [
   }).pipe(Effect.scoped))
 }
 
-it.effect("reports a stalled profile open without restarting the blocked helper", () => Effect.gen(function*() {
+for (const opened of [false, true]) it.effect(`reports a deadline ${opened ? "opening" : "after opening"} the profile`, () => Effect.gen(function*() {
   const marked = yield* Deferred.make<void>()
   const time = vi.spyOn(performance, "now").mockReturnValue(0)
   const wall = vi.spyOn(Date, "now")
@@ -99,7 +99,7 @@ it.effect("reports a stalled profile open without restarting the blocked helper"
       return ChildProcessSpawner.makeHandle({
         pid: ChildProcessSpawner.ProcessId(1), exitCode: Effect.never, isRunning: Effect.succeed(true),
         kill: () => Effect.void, stdin: Sink.drain, stdout: Stream.empty, all: Stream.empty,
-        stderr: Stream.concat(Stream.make(Uint8Array.of(1)), Stream.fromEffect(
+        stderr: Stream.concat(Stream.make(opened ? Uint8Array.of(1) : Uint8Array.of(1, 2)), Stream.fromEffect(
           Deferred.succeed(marked, undefined).pipe(Effect.andThen(Effect.never)))),
         getInputFd: () => Sink.drain, getOutputFd: () => Stream.empty, unref: Effect.succeed(Effect.void)
       })
@@ -109,11 +109,11 @@ it.effect("reports a stalled profile open without restarting the blocked helper"
     )
     yield* Deferred.await(marked)
     time.mockReturnValue(45_000)
-    wall.mockReturnValue(Date.now() + 95_000)
+    wall.mockReturnValue(Date.now() + (opened ? 95_000 : 45_000))
     yield* TestClock.adjust("45 seconds")
     expect((yield* Fiber.join(fiber))._tag).toBe("Failure")
     expect(attempts).toBe(1)
-    expect(JSON.parse(readFileSync(join(home, "diagnostics/teams/last-error.json"), "utf8")).stage).toBe("profile-open")
+    expect(JSON.parse(readFileSync(join(home, "diagnostics/teams/last-error.json"), "utf8")).stage).toBe(opened ? "profile-open" : "deadline")
   } finally {
     time.mockRestore()
     wall.mockRestore()
