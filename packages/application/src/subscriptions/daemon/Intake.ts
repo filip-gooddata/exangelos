@@ -224,7 +224,10 @@ const observationFailing = (id: Ids.SubscriptionId, failure: Connector.Observati
       const all = yield* wakes.list(subscription.id)
       const history: Lifecycle.FailingHistory = {
         unresolved: Option.exists(latestObservationWake(all), (wake) => wake.reason === "failing"),
-        lastFailingWake: Option.map(Arr.findLast(all, (wake) => wake.reason === "failing"), (wake) => wake.createdAt)
+        lastFailingWake: Option.map(
+          Arr.findLast(all, (wake) => wake.reason === "failing" && wake.state === "delivered"),
+          (wake) => wake.createdAt
+        )
       }
       const why = Lifecycle.failingWake(subscription, failure, history, yield* DateTime.now)
       if (Option.isNone(why)) return

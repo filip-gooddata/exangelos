@@ -5,6 +5,7 @@ import {
   layerSubscriptionIntake,
   layerSubscriptionLocks,
   layerSubscriptionSignals,
+  layerWaitNotices,
   OfficialConnectorSource,
   runSubscriptionDaemon,
   SecretStore,
@@ -195,7 +196,7 @@ const loops = Layer.effectDiscard(Effect.forkScoped(runSubscriptionDaemon))
 const services = (options: Options) =>
   loops.pipe(
     Layer.provideMerge(halves),
-    Layer.provideMerge(Layer.mergeAll(layerSubscriptionLocks, layerSubscriptionSignals, layerRemovedConnectors)),
+    Layer.provideMerge(Layer.mergeAll(layerSubscriptionLocks, layerSubscriptionSignals, layerWaitNotices, layerRemovedConnectors)),
     Layer.provideMerge(ports(options))
   )
 

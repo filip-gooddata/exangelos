@@ -68,7 +68,7 @@ exangelos subscribe jira KEY githubRepo=owner/repo sha=SHA \
 
 ## Wake
 
-A wake lists the new events with their numbers and ends with the commands to read and acknowledge them. To block on one subscription instead of waiting for the message, run `exangelos wait <sub>`; it prints the wake text. It keeps waiting across a daemon restart or upgrade (`brew upgrade exangelos` leaves the old daemon running, so follow it with `brew services restart exangelos`), and past 5 minutes while a daemon process is alive but not answering. Exit codes: 0 printed a wake; 3 the subscription is gone; 4 no daemon answered for 5 minutes and no daemon process is alive; 130 something stopped it with SIGINT or SIGTERM; 1 any other failure. Codes other than 0 and 130 come with one line on stderr.
+A wake lists the new events with their numbers and ends with the commands to read and acknowledge them. To block on one subscription instead of waiting for the message, run `exangelos wait <sub>`; it prints the wake text, including when the watch starts failing and when it recovers. It keeps waiting across a daemon restart or upgrade (`brew upgrade exangelos` leaves the old daemon running, so follow it with `brew services restart exangelos`), and past 5 minutes while a daemon process is alive but not answering. Exit codes: 0 printed a wake; 3 the subscription is gone; 4 no daemon answered for 5 minutes and no daemon process is alive; 130 something stopped it with SIGINT or SIGTERM; 1 any other failure. Codes other than 0 and 130 come with one line on stderr.
 
 1. `exangelos events <sub>` prints payloads and links. Quote head, base and event time with every claim.
 2. Handle the events.

@@ -154,6 +154,44 @@ describe("a subscription end to end", () => {
       expect(yield* whys).toEqual(["Events", "Failing", "Events", "Recovered"])
     }).pipe(Effect.provide(layer)))
 
+  it.effect("a failing wake dropped before it was sent does not hold back the next one", () =>
+    Effect.gen(function*() {
+      yield* (yield* ConnectorRepository).store(connector("github-pr"))
+      const access = yield* ConnectorAccessFake
+      yield* access.define(prs, {
+        catalogue,
+        describe: (parameters: Catalogue.Parameters) =>
+          Effect.succeed({ catalogue, parameters, subject: "pr 7", label: "PR" })
+      })
+      const subscription = yield* subscribe({ _tag: "Session", session: own }, {
+        connector: prs,
+        parameters: { pr: 7 },
+        intent: "Merge once CI is green",
+        target: { _tag: "Caller" },
+        similarOk: []
+      }, [own])
+      const intake = yield* SubscriptionIntake
+      const target = yield* WakeTargetFake
+      const fail = (failure: Connector.ObservationFailure) =>
+        Effect.gen(function*() {
+          yield* access.observe(subscription.id, failure)
+          yield* intake.observationFailing(subscription.id, failure)
+        })
+
+      const first: Connector.ObservationFailure = { category: "unavailable", reason: "socket closed", since: yield* DateTime.now }
+      yield* TestClock.adjust("6 minutes")
+      yield* fail(first)
+      yield* access.observe(subscription.id, undefined)
+      yield* intake.observationRecovered(subscription.id)
+
+      const second = { ...first, since: yield* DateTime.now }
+      yield* fail(second)
+      yield* TestClock.adjust("6 minutes")
+      yield* fail(second)
+      yield* deliverDue
+      expect((yield* target.delivered).map((content) => content.why._tag)).toEqual(["Failing"])
+    }).pipe(Effect.provide(layer)))
+
   it.effect("a failing wake replaced by an event while it is sent still counts, and recovery wakes once", () =>
     Effect.gen(function*() {
       yield* (yield* ConnectorRepository).store(connector("github-pr"))
