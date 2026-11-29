@@ -12,12 +12,17 @@ const Resolved = Schema.Struct({
 export class SourceUnavailable extends Schema.TaggedError<SourceUnavailable>()("SourceUnavailable", {
   reason: Schema.String
 }) {}
+export interface SnapshotMemo {
+  previous?: { generation: string; snapshot: typeof Snapshot.Type } | undefined
+}
+
 export interface Source<R = never> {
   readonly resolve: (request: { selection: string; scope?: string; cachePath?: string; account?: string }) =>
     Effect.Effect<typeof Resolved.Type, SourceUnavailable, R>
-  readonly read: (request: { scope: string; includeMessagePreview: boolean; cachePath?: string; account?: string }, canRetry?: Effect.Effect<boolean>) =>
+  readonly read: (request: { scope: string; includeMessagePreview: boolean; cachePath?: string; account?: string }, canRetry?: Effect.Effect<boolean>, memo?: SnapshotMemo) =>
     Effect.Effect<typeof Snapshot.Type, ObservationGap | SourceUnavailable, R>
 }
+const profileTimeout = "Opening the Teams profile timed out. Check whether the operating system is waiting for profile access, then try again."
 const reasons: Readonly<Record<number, string>> = {
   20: "Use a supported Teams conversation ID or message reference and check its scope",
   21: "Could not open the selected Teams profile. Check the folder and access.",
@@ -32,6 +37,7 @@ const reasons: Readonly<Record<number, string>> = {
   32: "Could not read recent Teams changes. Try again.",
   33: "The Teams profile changed during this read. Try again.",
   34: "Reading Teams took too long. Try again.",
+  37: profileTimeout,
   35: "This link names a different Teams group. Check the group and channel link.",
   36: "Could not identify one Teams thread for this message. Please check the thread link."
 }
@@ -57,15 +63,18 @@ const awakeDeadline = (expires: number) => Effect.gen(function*() {
   return yield* Effect.fail<Outcome>({ stage: "deadline", exception: "TimeoutError" })
 })
 
-const runBridge = (command: Operation, request: unknown) => Effect.gen(function*() {
+const runBridge = (command: Operation, request: unknown, progress: { opening: boolean }) => Effect.gen(function*() {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
   const child = yield* spawner.spawn(ChildProcess.make("python3", [
-    fileURLToPath(new URL("../runtime/bridge.py", import.meta.url)), command, "--diagnostic"
+    fileURLToPath(new URL("../runtime/bridge.py", import.meta.url)), command, "--diagnostic", "--progress"
   ], {
     env: { PYTHONDONTWRITEBYTECODE: "1" }, extendEnv: true,
     stdin: { stream: Stream.make(new TextEncoder().encode(JSON.stringify(request))), endOnDone: true },
-    stderr: "ignore", forceKillAfter: "1 second"
+    stderr: "pipe", forceKillAfter: "1 second"
   })).pipe(Effect.mapError(error => processOutcome("spawn", error)))
+  yield* child.stderr.pipe(Stream.runForEach(chunk => Effect.sync(() => {
+    progress.opening = chunk.length > 0 && chunk.every(byte => byte === 1 || byte === 2) && chunk[chunk.length - 1] === 1
+  })), Effect.ignore, Effect.forkScoped)
   let bytes = 0
   const decoder = new TextDecoder("utf-8", { fatal: true })
   const [output, code] = yield* Effect.all([
@@ -88,8 +97,11 @@ const bridge = <A, E>(command: Operation, request: unknown, decode: (input: unkn
   Effect.gen(function*() {
     const attempt = Effect.suspend(() => {
       const started = { wall: Date.now(), monotonic: performance.now() }
-      return runBridge(command, request).pipe(
+      const progress = { opening: false }
+      return runBridge(command, request, progress).pipe(
         Effect.raceFirst(awakeDeadline(started.monotonic + deadlineMs)),
+        Effect.mapError((outcome): Outcome => outcome.stage === "deadline" && progress.opening
+          ? { ...outcome, stage: "profile-open" } : outcome),
         Effect.tapError(outcome => Effect.sync(() => recordFailure(command, started, outcome))),
         Effect.map(input => ({ input, started }))
       )
@@ -100,7 +112,7 @@ const bridge = <A, E>(command: Operation, request: unknown, decode: (input: unkn
         (outcome.exitCode === 34 || (outcome.stage === "deadline" && Date.now() - wallStart >= 2 * deadlineMs)),
         outcome => Effect.flatMap(canRetry, allowed => allowed ? attempt : Effect.fail(outcome))),
       Effect.mapError(outcome => {
-        const reason = outcome.stage === "deadline" ? reasons[34] : outcome.exitCode === undefined ? undefined : reasons[outcome.exitCode]
+        const reason = outcome.stage === "profile-open" ? profileTimeout : outcome.stage === "deadline" ? reasons[34] : outcome.exitCode === undefined ? undefined : reasons[outcome.exitCode]
         return reason ? new SourceUnavailable({ reason }) : unavailable()
       })
     )
@@ -110,5 +122,19 @@ const bridge = <A, E>(command: Operation, request: unknown, decode: (input: unkn
 
 export const localSource: Source<ChildProcessSpawner.ChildProcessSpawner> = {
   resolve: values => bridge("resolve", values, input => Schema.decodeUnknownEffect(Resolved)(input).pipe(Effect.mapError(unavailable))),
-  read: (values, canRetry) => bridge("configured-snapshot", values, decodeSnapshot, canRetry)
+  read: (values, canRetry, memo) => {
+    const previous = memo?.previous
+    const request = memo ? { ...values, previous: previous?.generation ?? null } : values
+    return bridge("configured-snapshot", request, input => {
+      if (input && typeof input === "object" && "unchanged" in input &&
+          previous && input.unchanged === previous.generation) return Effect.succeed(previous.snapshot)
+      return decodeSnapshot(input).pipe(Effect.tap(snapshot => Effect.sync(() => {
+        if (memo) {
+          const generation = input && typeof input === "object" && "generation" in input ? input.generation : null
+          memo.previous = typeof generation === "string" && /^[0-9a-f]{64}$/.test(generation)
+            ? { generation, snapshot } : undefined
+        }
+      })))
+    }, canRetry)
+  }
 }

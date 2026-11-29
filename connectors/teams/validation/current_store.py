@@ -5,6 +5,7 @@ unchanged inode/size/mtime/ctime across a complete read interval, not a writer l
 Bytewise and the supported Chromium IndexedDB coding scheme are supported.
 """
 from collections import deque
+import hashlib
 import os
 import re
 import stat
@@ -33,7 +34,7 @@ def structural_detail(exc):
     # coordinates in our modules and known exception types cross the bridge.
     modules = {'bridge', 'current_store', 'native_cache', 'serialization',
                'probe', 'idb_comparator', 'reactions', 'state_directory', 'excerpt'}
-    types = {'Invalid', 'Refusal', 'ReadDeadline', 'ValueError', 'TypeError',
+    types = {'Invalid', 'Refusal', 'ReadDeadline', 'ProfileOpenDeadline', 'ValueError', 'TypeError',
              'KeyError', 'IndexError', 'AttributeError', 'UnicodeDecodeError',
              'FileNotFoundError', 'PermissionError', 'NotADirectoryError',
              'OSError', 'MemoryError', 'OverflowError', 'RecursionError',
@@ -365,9 +366,10 @@ def open_directory(path):
 
 
 class Snapshot:
-    def __init__(self, path):
-        self.fd = open_directory(path)
+    def __init__(self, path, directory_fd=None, fingerprint=False):
+        self.fd = open_directory(path) if directory_fd is None else os.dup(directory_fd)
         self.start = signature(os.fstat(self.fd))
+        self.digest = hashlib.sha256() if fingerprint else None
         self.seen = {}
         self.total = 0
 
@@ -396,6 +398,10 @@ class Snapshot:
             require(len(chunks) == before.st_size)
             require(signature(before) == signature(os.fstat(fd)))
             self.seen[name] = signature(before)
+            if self.digest is not None:
+                self.digest.update(name.encode('ascii') + b'\0')
+                self.digest.update(len(chunks).to_bytes(8, 'big'))
+                self.digest.update(chunks)
             return bytes(chunks)
         finally:
             os.close(fd)
@@ -406,9 +412,9 @@ class Snapshot:
             require(signature(os.stat(name, dir_fd=self.fd, follow_symlinks=False)) == sig)
 
 
-def _current_view(path, expected_directory=None):
+def _current_view(path, expected_directory=None, directory_fd=None, reopen=open_directory, reuse=None):
     stage = 'stability'
-    snap = Snapshot(path)
+    snap = Snapshot(path, directory_fd, reuse is not None)
     try:
         require(expected_directory is None or snap.start[:2] == expected_directory)
         names = snap.names()
@@ -439,11 +445,14 @@ def _current_view(path, expected_directory=None):
         stage = 'stability'
         snap.verify(names)
 
-        fd = open_directory(path)
+        fd = reopen(path)
         try:
             require(signature(os.fstat(fd)) == snap.start)
         finally:
             os.close(fd)
+
+        if reuse is not None and reuse(snap.digest.hexdigest()):
+            return None, {'stable': True, 'reused': True}
 
         user_order = comparator(fields[1])
         latest, versions = {}, {}
@@ -502,7 +511,7 @@ def _current_view(path, expected_directory=None):
     raise ReadFailure(stage, detail) from None
 
 
-def current_view(path, expected_directory=None):
+def current_view(path, expected_directory=None, *, directory_fd=None, reopen=open_directory, reuse=None):
     """Return (current byte-key/value mapping, fixed-key counts/booleans).
 
     Raises Invalid with a static message and no chained exception on all
@@ -510,7 +519,7 @@ def current_view(path, expected_directory=None):
     Callers must never print the returned mapping or raw exception diagnostics.
     """
     try:
-        return _current_view(path, expected_directory)
+        return _current_view(path, expected_directory, directory_fd, reopen, reuse)
     except ReadFailure:
         raise
     except Exception as exc:

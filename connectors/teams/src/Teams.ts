@@ -3,7 +3,7 @@ import { localAppIcon } from "../../shared/localAppIcon.ts"
 import { Catalogue, Connector } from "@exangelos/connector-sdk"
 import { observationBudget, observedMillis, resumeWaiting, waitingCursor } from "../../shared/pendingSubject.ts"
 import { EventPayload, reconcile, type EventType } from "./Reconcile.ts"
-import { localSource, type Source } from "./Source.ts"
+import { localSource, type Source, type SnapshotMemo } from "./Source.ts"
 
 const declare = (type: EventType) => Catalogue.event(type, {
   description: "Observed selected-conversation change in the validated native Teams cache representation",
@@ -80,13 +80,14 @@ export const make = <R>(source: Source<R>) => Connector.make({
         const delay = Duration.max(Duration.seconds(1), Duration.min(Duration.seconds(5), wakeWindow))
         const waiting = resumeWaiting(scope, cursor)
         if (cursor?.startsWith("waiting:") && !waiting) return yield* new Connector.SourceFailed({ reason: "This watch belongs to a different Teams selection or cannot be resumed" })
+        const memo: SnapshotMemo = {}
         const startedAt = createdAt ? DateTime.toEpochMillis(createdAt) : yield* Clock.currentTimeMillis
         return Stream.paginate({ cursor: waiting?.ledger ?? cursor, first: true, acquiring: !!waiting || cursor === undefined,
           elapsed: waiting?.elapsed ?? 0, lastRead: undefined as number | undefined }, (state) => Effect.gen(function*() {
           if (!state.first) yield* Effect.sleep(delay)
           if ((yield* Ref.get(configured)) !== config) return yield* new Connector.SourceFailed({ reason: authorize })
           const snapshot = yield* source.read({ scope, ...config },
-            Ref.get(configured).pipe(Effect.map(current => current === config)))
+            Ref.get(configured).pipe(Effect.map(current => current === config)), memo)
           if (snapshot.scope !== scope || snapshot.includeMessagePreview !== config.includeMessagePreview ||
             (yield* Ref.get(configured)) !== config) return yield* new Connector.SourceFailed({ reason: "Teams selection or consent changed" })
           if (snapshot.threadMismatch) return [[Connector.end("Could not identify one Teams thread for this message. Please check the thread link.")], Option.none()] as const

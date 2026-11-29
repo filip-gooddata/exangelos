@@ -86,6 +86,42 @@ for (const [delayed, pythonDeadline, persistent] of [
   }).pipe(Effect.scoped))
 }
 
+for (const opened of [false, true]) it.effect(`reports a deadline ${opened ? "opening" : "after opening"} the profile`, () => Effect.gen(function*() {
+  const marked = yield* Deferred.make<void>()
+  const time = vi.spyOn(performance, "now").mockReturnValue(0)
+  const wall = vi.spyOn(Date, "now")
+  const home = realpathSync(mkdtempSync(join(tmpdir(), "teams-profile-open-")))
+  vi.stubEnv("EXANGELOS_HOME", home)
+  let attempts = 0
+  try {
+    const spawner = ChildProcessSpawner.make(() => Effect.sync(() => {
+      attempts++
+      return ChildProcessSpawner.makeHandle({
+        pid: ChildProcessSpawner.ProcessId(1), exitCode: Effect.never, isRunning: Effect.succeed(true),
+        kill: () => Effect.void, stdin: Sink.drain, stdout: Stream.empty, all: Stream.empty,
+        stderr: Stream.concat(Stream.make(opened ? Uint8Array.of(1) : Uint8Array.of(1, 2)), Stream.fromEffect(
+          Deferred.succeed(marked, undefined).pipe(Effect.andThen(Effect.never)))),
+        getInputFd: () => Sink.drain, getOutputFd: () => Stream.empty, unref: Effect.succeed(Effect.void)
+      })
+    }))
+    const fiber = yield* localSource.read({ scope: "a".repeat(64), includeMessagePreview: false }, Effect.succeed(true)).pipe(
+      Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner), Effect.result, Effect.forkScoped
+    )
+    yield* Deferred.await(marked)
+    time.mockReturnValue(45_000)
+    wall.mockReturnValue(Date.now() + (opened ? 95_000 : 45_000))
+    yield* TestClock.adjust("45 seconds")
+    expect((yield* Fiber.join(fiber))._tag).toBe("Failure")
+    expect(attempts).toBe(1)
+    expect(JSON.parse(readFileSync(join(home, "diagnostics/teams/last-error.json"), "utf8")).stage).toBe(opened ? "profile-open" : "deadline")
+  } finally {
+    time.mockRestore()
+    wall.mockRestore()
+    vi.unstubAllEnvs()
+    rmSync(home, { recursive: true, force: true })
+  }
+}).pipe(Effect.scoped))
+
 it.effect("continues the original read through repeated wakes within its awake budget", () => Effect.gen(function*() {
   const started = yield* Deferred.make<void>()
   const done = yield* Deferred.make<void>()
