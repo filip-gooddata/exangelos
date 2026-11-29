@@ -92,6 +92,23 @@ class PortableTests(unittest.TestCase):
             self.assertFalse(resumed['events'])
             self.assertFalse(current.exists())
 
+    def test_conditional_snapshot_rechecks_bytes_scope_and_consent(self):
+        self.install(view([chain(),chain(CHANNEL)]))
+        scope = self.call(selection=CHAT)['scope']
+        def snapshot(previous, selection=scope, preview=False):
+            return self.call('configured-snapshot', scope=selection, includeMessagePreview=preview, previous=previous)
+        first = snapshot(None)
+        generation = first['generation']
+        self.assertEqual(snapshot(generation), {'unchanged': generation})
+        self.assertIn('messages', snapshot(generation, preview=True))
+        self.assertIn('messages', snapshot(generation, selection=self.call(selection=CHANNEL)['scope']))
+        self.call('configured-snapshot', scope=scope, includeMessagePreview=False, previous=generation,
+                  account=TENANT+'/'+TENANT, code=24)
+        log_path = self.cache/'000003.log'
+        data = log_path.read_bytes()
+        log_path.write_bytes(bytes([data[0] ^ 1]) + data[1:])
+        self.call('configured-snapshot', scope=scope, includeMessagePreview=False, previous=generation, code=32)
+
     def test_two_users_same_tenant_require_explicit_account_and_keep_pin(self):
         values = view()
         other = view(user=TENANT)
@@ -392,12 +409,16 @@ class PortableTests(unittest.TestCase):
 
     def test_directory_replaced_between_opens(self):
         read = b.current_store.current_view
-        def swap(path, expected_directory):
+        def swap(path, **kwargs):
             path.rename(self.root/'old')
             self.install()
-            return read(path, expected_directory)
+            return read(path, **kwargs)
         with patch.object(b.current_store, 'current_view', swap):
             self.assert_acquire_failure(33)
+
+    def test_deadline_opening_profile(self):
+        with patch.object(b.current_store, 'open_directory', side_effect=b.read_deadline):
+            self.assert_acquire_failure(37)
 
     def test_deadline_during_manifest_read(self):
         with patch.object(b.current_store, 'manifest', side_effect=b.read_deadline):

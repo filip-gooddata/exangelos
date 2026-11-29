@@ -19,7 +19,7 @@ try:
     import native_cache as native
     from state_directory import state_directory
 except BaseException as exc:
-    if sys.argv[2:] == ['--diagnostic'] and 'current_store' in globals():
+    if sys.argv[2:] in (['--diagnostic'], ['--diagnostic', '--progress']) and 'current_store' in globals():
         sys.stdout.write(json.dumps(current_store.structural_detail(exc)) + '\n')
     else:
         sys.stderr.write('teams_bridge_unavailable\n')
@@ -147,16 +147,37 @@ def portable_directory(path, create):
         raise
 
 
-def acquire(path):
-    directory = current_store.open_directory(path)
+class ProfileOpenDeadline(ReadDeadline):
+    pass
+
+
+def open_profile(path):
+    progress = sys.argv[2:] == ['--diagnostic', '--progress']
+    if progress:
+        os.write(2, b'\x01')
+    try:
+        return current_store.open_directory(path)
+    except ReadDeadline:
+        raise ProfileOpenDeadline() from None
+    finally:
+        if progress:
+            os.write(2, b'\x02')
+
+
+def acquire(path, reuse=None):
+    directory = open_profile(path)
     try:
         info = os.fstat(directory)
         require(info.st_uid == os.getuid())
-        view, storage = current_store.current_view(path, expected_directory=(info.st_dev, info.st_ino))
-        require(storage['stable'] and storage['checksums_verified'])
+        view, storage = current_store.current_view(path, directory_fd=directory, reopen=open_profile, reuse=reuse)
+        require(storage['stable'])
         identity = [info.st_dev, info.st_ino]
         if hasattr(info, 'st_birthtime'):
             identity.append(info.st_birthtime)
+        if view is None:
+            require(reuse is not None and storage['reused'])
+            return identity, None
+        require(storage['checksums_verified'])
         return identity, native.stores(view)
     finally:
         os.close(directory)
@@ -171,12 +192,12 @@ def choices(cache):
     return candidates
 
 
-def resolve(fd, key, reference, cache, account):
+def resolve(fd, key, reference, paths, account, read_profile):
     chat, mid, replies, tenant, group_hint, parent_hint = reference
     matches = []
     present = []
-    for path in choices(cache):
-        physical, tables = acquire(path)
+    for path in paths:
+        physical, tables = read_profile(path)
         for table, partition, records in tables:
             if table != 'replychains-2' or (tenant and tenant != partition[0]):
                 continue
@@ -268,14 +289,16 @@ def check_description(status):
     native.check(not status.get('threadMismatch'), 36)
 
 
-def pinned(fd, key, scope, pin, cache, account, consent):
+def pinned(fd, key, scope, pin, cache, account, consent, read_profile):
     native.check(not account or account == pin['partition'][:2], 24)
     native.check(cache is None or str(absolute(cache)) == pin['cache'], 24)
     try:
-        physical, tables = acquire(absolute(pin['cache']))
+        physical, tables = read_profile(absolute(pin['cache']))
     except FileNotFoundError:
         raise native.Refusal(24) from None
     native.check(physical == pin['physical'], 24)
+    if tables is None:
+        return None, None, {}
     records = [records for table, binding, records in tables
                if table == 'replychains-2' and binding == pin['partition']]
     native.check(len(records) == 1, 24)
@@ -336,7 +359,7 @@ def saved_scope(fd, key, pin):
     return scope
 
 
-def selection_handle(fd, key, pin, reference, cache, account):
+def selection_handle(fd, key, pin, reference, cache, account, read_profile):
     _, mid, replies, _, _, hint = reference
     if replies and 'message' in pin:
         old = {k:v for k,v in pin.items() if k not in ('message','parentHint')}
@@ -353,7 +376,7 @@ def selection_handle(fd, key, pin, reference, cache, account):
                 continue
             if not candidate['group'] and pin['group'] and binding(fd, key, 'group', scope, pin['group']) != pin['group']:
                 continue
-            _, _, status = pinned(fd, key, scope, candidate, cache, account, False)
+            _, _, status = pinned(fd, key, scope, candidate, cache, account, False, read_profile)
             check_description(status)
             return scope, candidate
 
@@ -371,7 +394,7 @@ def selection_handle(fd, key, pin, reference, cache, account):
         if alias:
             saved = read_config(fd, 'pin-'+alias+'.json')
             native.check(native.token(key, 'pin-v1', saved) == alias, 24)
-            _, _, status = pinned(fd, key, alias, saved, cache, account, False)
+            _, _, status = pinned(fd, key, alias, saved, cache, account, False, read_profile)
             check_description(status)
             return alias, saved
     save_config(fd, 'pin-'+scope+'.json', pin)
@@ -408,7 +431,10 @@ def run(command):
         else:
             reference = native.reference(value, request.get('scope'))
     else:
-        native.check(set(request) <= {'scope','cachePath','includeMessagePreview','account'},20)
+        native.check(set(request) <= {'scope','cachePath','includeMessagePreview','account','previous'},20)
+        if 'previous' in request:
+            prior = request['previous']
+            native.check(prior is None or (type(prior) is str and HEX.fullmatch(prior)), 20)
         scope, consent = request.get('scope'), request.get('includeMessagePreview')
         native.check(type(scope) is str and HEX.fullmatch(scope) and type(consent) is bool,20)
     state = portable_path()
@@ -426,17 +452,54 @@ def run(command):
             native.check(reference is not None, 24)
             key = secrets.token_bytes(32)
             save_config(fd,state.name,key.hex())
+        def outside_state_lock(operation, argument):
+            fcntl.flock(fd, fcntl.LOCK_UN)
+            result = operation(argument)
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            current = portable_directory(state, create=False)
+            try:
+                native.check(os.path.samestat(os.fstat(current), os.fstat(fd)), 24)
+            finally:
+                os.close(current)
+            native.check(read_config(fd, state.name) == key.hex(), 24)
+            return result
+
+        def read_profile(path):
+            return outside_state_lock(acquire, path)
+
         if reference:
-            pin, name, verified_group = resolve(fd, key, reference, cache, account)
+            pin, name, verified_group = resolve(fd, key, reference, outside_state_lock(choices, cache), account, read_profile)
             pin['group'] = group_constraint(fd, key, pin, verified_group, reference[4])
-            scope, pin = selection_handle(fd, key, pin, reference, cache, account)
+            scope, pin = selection_handle(fd, key, pin, reference, cache, account, read_profile)
         else:
             try:
                 pin = read_config(fd,'pin-'+scope+'.json')
             except FileNotFoundError:
                 raise native.Refusal(24) from None
             native.check(native.token(key,'pin-v1',pin) == scope,24)
-            name, rows, status = pinned(fd,key,scope,pin,cache,account,consent)
+            capture_digest = None
+            conditional = command == 'configured-snapshot' and 'previous' in request and not consent and 'message' not in pin
+            def group_binding():
+                return pin['group'] or binding(fd, key, 'group', scope)
+
+            bound = group_binding() if conditional else None
+            def reuse(digest):
+                nonlocal capture_digest
+                capture_digest = digest
+                return native.token(key, 'snapshot-v1', scope, consent, bound, digest) == request['previous']
+
+            def read_pinned_profile(path):
+                result = outside_state_lock(lambda p: acquire(p, reuse if conditional else None), path)
+                if conditional:
+                    native.check(bound == group_binding(), 33)
+                native.check(read_config(fd, 'pin-'+scope+'.json') == pin, 24)
+                return result
+
+            name, rows, status = pinned(fd,key,scope,pin,cache,account,consent,read_pinned_profile)
+            if rows is None:
+                return {'unchanged': request['previous']}
+            if capture_digest is not None:
+                status['generation'] = native.token(key, 'snapshot-v1', scope, consent, group_binding(), capture_digest)
             if command == 'resolve':
                 check_description(status)
         if command == 'resolve':
@@ -452,7 +515,7 @@ def run(command):
 
 
 def main():
-    diagnostics = sys.argv[2:] == ['--diagnostic']
+    diagnostics = sys.argv[2:] in (['--diagnostic'], ['--diagnostic', '--progress'])
     try:
         limits()
         native.check(len(sys.argv) == 2 or diagnostics, 20)
@@ -462,6 +525,8 @@ def main():
     except BaseException as exc:
         if isinstance(exc, native.Refusal):
             code = exc.code
+        elif isinstance(exc, ProfileOpenDeadline):
+            code = 37
         elif isinstance(exc, ReadDeadline):
             code = 34
         elif isinstance(exc, current_store.ReadFailure):

@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url"
 
 const modules = new Set(["bridge", "current_store", "native_cache", "serialization", "probe",
   "idb_comparator", "reactions", "state_directory", "excerpt"])
-const exceptions = new Set(["Invalid", "Refusal", "ReadDeadline", "ValueError", "TypeError", "KeyError",
+const exceptions = new Set(["Invalid", "Refusal", "ReadDeadline", "ProfileOpenDeadline", "ValueError", "TypeError", "KeyError",
   "IndexError", "AttributeError", "UnicodeDecodeError", "FileNotFoundError", "PermissionError",
   "NotADirectoryError", "OSError", "MemoryError", "OverflowError", "RecursionError", "ImportError",
   "ModuleNotFoundError", "JSONDecodeError", "Other"])
@@ -25,7 +25,7 @@ export const childDetail = (text: string) => {
 
 export type Operation = "resolve" | "configured-snapshot"
 export interface Outcome {
-  stage: "spawn" | "exit" | "stdin" | "stdout" | "output-limit" | "utf8" | "json" | "schema" | "deadline"
+  stage: "spawn" | "exit" | "stdin" | "stdout" | "output-limit" | "utf8" | "json" | "schema" | "deadline" | "profile-open"
   exception?: "PlatformError" | "TimeoutError" | "TypeError" | "SyntaxError" | "SchemaError"
   exitCode?: number
   signal?: string
