@@ -7,6 +7,11 @@ import { Data, Duration, Effect, Schema } from "effect"
 /**
  * The environment variable that marks every process a connector runs. Its children inherit it, so a helper still
  * carries it after its parent exits and it is reparented, which its parent pid no longer shows.
+ *
+ * Limits, accepted as defence in depth behind connectors whose helpers exit with them: macOS hides the environment of
+ * a platform binary such as /bin/sh, so one reparented before any scan sees it escapes; a process seen before is known
+ * by pid and start time to the second, so a pid reused within that second could be signalled; and a signal goes to a
+ * bare pid, which may change hands between a scan and the signal that follows it.
  */
 export const markerVariable = "EXANGELOS_CONNECTOR_RUN"
 
@@ -58,8 +63,9 @@ const identity = (row: Row) => `${row.pid} ${row.started}`
  * environment macOS hides for a platform binary such as /bin/sh), and every descendant of one.
  */
 const members = (rows: ReadonlyArray<Row>, marker: string, exclude: ReadonlySet<number>, seen: Set<string>) => {
-  const tag = `${markerVariable}=${marker}`
-  const found = rows.filter((row) => row.pid !== process.pid && (row.text.includes(tag) || seen.has(identity(row))))
+  const escaped = marker.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+  const tag = new RegExp(`(^|\\s)${markerVariable}=${escaped}(\\s|$)`)
+  const found = rows.filter((row) => row.pid !== process.pid && (tag.test(row.text) || seen.has(identity(row))))
   const pids = new Set(found.map((row) => row.pid))
   for (let i = 0; i < found.length; i++) {
     for (const row of rows) {

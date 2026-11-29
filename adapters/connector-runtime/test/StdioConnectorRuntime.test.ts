@@ -248,6 +248,10 @@ describe("StdioConnectorRuntime", { timeout: 30_000 }, () => {
         Effect.filterOrFail((pid) => pid > 0)
       )
       yield* Effect.addFinalizer(() => Effect.ignore(Effect.try(() => process.kill(orphan, "SIGKILL"))))
+      // An unrelated process that only mentions the marker within longer arguments.
+      const tag = `${ProcessTree.markerVariable}=${marker}`
+      const bystander = spawn("sh", ["-c", "sleep 600; :", `x${tag}`, `${tag}-other`], { stdio: "ignore" })
+      yield* Effect.addFinalizer(() => Effect.ignore(Effect.try(() => bystander.kill("SIGKILL"))))
       const records = join(directory, "records")
       yield* Effect.promise(async () => {
         await Fs.mkdir(records)
@@ -259,6 +263,8 @@ describe("StdioConnectorRuntime", { timeout: 30_000 }, () => {
         )
       )
       expect(yield* isGone(orphan)).toBe(true)
+      expect(bystander.exitCode).toBeNull()
+      expect(bystander.signalCode).toBeNull()
       expect(yield* Effect.promise(() => Fs.readdir(records))).toEqual([])
     }).pipe(Effect.scoped))
 
