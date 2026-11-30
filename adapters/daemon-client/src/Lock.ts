@@ -1,5 +1,6 @@
 import { dlopen, FFIType } from "bun:ffi"
 import { Effect } from "effect"
+import { constants } from "node:fs"
 import { open } from "node:fs/promises"
 
 const exclusive = 2
@@ -16,14 +17,15 @@ export const held = (path: string) =>
     (handle) => Effect.promise(() => handle.close())
   ).pipe(Effect.map((handle) => libc.symbols.flock(handle.fd, exclusive | nonBlocking) === 0))
 
-/**
- * Whether another process holds the lock at `path`. A missing file means nobody does. The probe takes the lock for an
- * instant when it is free, so a daemon starting in that instant refuses to start and its service manager restarts it.
- */
+/** Whether another process holds the lock at `path`. A missing file means nobody does; a file it cannot open counts as held. */
 export const heldElsewhere = (path: string): Effect.Effect<boolean> =>
   Effect.promise(async () => {
-    const handle = await open(path, "r").catch(() => undefined)
-    if (handle === undefined) return false
+    const opened = await open(path, constants.O_WRONLY).then(
+      (handle) => ({ handle }),
+      (error: NodeJS.ErrnoException) => ({ missing: error.code === "ENOENT" })
+    )
+    if (!("handle" in opened)) return !opened.missing
+    const { handle } = opened
     try {
       if (libc.symbols.flock(handle.fd, exclusive | nonBlocking) !== 0) return true
       libc.symbols.flock(handle.fd, unlock)
