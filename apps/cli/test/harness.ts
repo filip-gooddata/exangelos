@@ -157,6 +157,7 @@ export const run = (
     }
     readonly commandOutput?: string
     readonly patience?: Duration.Duration
+    readonly daemonAlive?: Effect.Effect<boolean>
   } = {}
 ): Promise<Result> =>
   Effect.gen(function*() {
@@ -204,6 +205,7 @@ export const run = (
     const exit = yield* Command.runWith(Root.make(), { version: "0.0.0-test" })(argv).pipe(
       Effect.provide(environment),
       options.patience === undefined ? (effect) => effect : Effect.provideService(Reconnect.Patience, options.patience),
+      options.daemonAlive === undefined ? (effect) => effect : Effect.provideService(Reconnect.DaemonAlive, options.daemonAlive),
       Effect.exit
     )
     const lines = (all: ReadonlyArray<unknown>) => all.map((line) => String(line)).join("\n")

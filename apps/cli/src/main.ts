@@ -1,5 +1,6 @@
 import { SessionHeaders } from "@exangelos/contracts"
 import { Daemon } from "@exangelos/daemon"
+import { Reconnect } from "@exangelos/daemon-client"
 import { Paths } from "@exangelos/paths"
 import { BunRuntime, BunServices } from "@effect/platform-bun"
 import { Effect, Layer, Stdio } from "effect"
@@ -27,6 +28,8 @@ const daemon = {
 }
 
 Stdio.Stdio.use(({ args }) => Effect.flatMap(args, Entry.run({ version: Build.version, client, daemon }))).pipe(
+  (program) =>
+    Effect.flatMap(Paths.Paths, (paths) => Effect.provideService(program, Reconnect.DaemonAlive, Reconnect.holdsSocketLock(paths.socketPath))),
   Effect.provide(Layer.mergeAll(formatter, Paths.layer, BunServices.layer)),
   BunRuntime.runMain({ disableErrorReporting: true })
 )

@@ -50,6 +50,10 @@ ${binaryResource(release, "linux-x64", "      ")}    end
       To teach Claude Code and Codex to use Exangelos, run:
         exangelos skill install
       Rerun it after each upgrade to update the skill.
+
+      brew upgrade exangelos does not restart the running daemon. Restart it
+      after each upgrade so it runs the new version:
+        brew services restart exangelos
     EOS
   end
 

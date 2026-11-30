@@ -234,7 +234,7 @@ const wait = Command.make("wait", { subscription: subscriptionArgument }, ({ sub
     })
   })).pipe(
     Command.withDescription(
-      "Block until there is something to say, then print the wake text. Keeps waiting across daemon restarts. Exit codes: 0 a wake was printed, 3 the subscription is gone, 4 the daemon did not come back within 5 minutes, 130 stopped by SIGINT or SIGTERM, 1 any other failure"
+      "Block until there is something to say, then print the wake text. Keeps waiting across daemon restarts. Exit codes: 0 a wake was printed, 3 the subscription is gone, 4 no daemon answered for 5 minutes and no daemon process is alive, 130 stopped by SIGINT or SIGTERM, 1 any other failure"
     )
   )
 
