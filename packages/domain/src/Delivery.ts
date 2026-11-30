@@ -66,7 +66,8 @@ export const plan = (current: Option.Option<Wake>, request: Request, limits: Lim
     through,
     state: "waiting",
     attempts: { count: 0, nextAttemptAt: opensWindow ? DateTime.addDuration(now, limits.wakeWindow) : now },
-    createdAt: now
+    createdAt: now,
+    ...(why._tag === "Failing" ? { failure: { category: why.category, reason: why.reason, since: why.since } } : {})
   }
   return Option.match(open, {
     onNone: () => [next],

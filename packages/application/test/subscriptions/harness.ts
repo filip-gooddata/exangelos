@@ -9,7 +9,6 @@ import {
 import { layerSubscriptionLocks } from "../../src/subscriptions/Locks.ts"
 import { layerRemovedConnectors } from "../../src/subscriptions/RemovedConnectors.ts"
 import { layerSubscriptionSignals } from "../../src/subscriptions/Signals.ts"
-import { layerWaitNotices } from "../../src/subscriptions/WaitNotices.ts"
 
 /** Every port the subscription half uses, as in-memory fakes. Tests run under the test clock. */
 export const layerHarness = Layer.mergeAll(
@@ -19,7 +18,6 @@ export const layerHarness = Layer.mergeAll(
   layerConnectorAccess,
   layerAlertSink,
   layerSubscriptionSignals,
-  layerWaitNotices,
   layerSubscriptionLocks,
   layerRemovedConnectors
 )

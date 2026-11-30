@@ -154,7 +154,7 @@ describe("a subscription end to end", () => {
       expect(yield* whys).toEqual(["Events", "Failing", "Events", "Recovered"])
     }).pipe(Effect.provide(layer)))
 
-  it.effect("a failing wake dropped before it was sent does not hold back the next one", () =>
+  it.effect("a failing wake still goes out when the stream recovers before it is sent, then the recovered wake", () =>
     Effect.gen(function*() {
       yield* (yield* ConnectorRepository).store(connector("github-pr"))
       const access = yield* ConnectorAccessFake
@@ -178,18 +178,17 @@ describe("a subscription end to end", () => {
           yield* intake.observationFailing(subscription.id, failure)
         })
 
-      const first: Connector.ObservationFailure = { category: "unavailable", reason: "socket closed", since: yield* DateTime.now }
+      const failure: Connector.ObservationFailure = { category: "unavailable", reason: "socket closed", since: yield* DateTime.now }
       yield* TestClock.adjust("6 minutes")
-      yield* fail(first)
+      yield* fail(failure)
       yield* access.observe(subscription.id, undefined)
       yield* intake.observationRecovered(subscription.id)
-
-      const second = { ...first, since: yield* DateTime.now }
-      yield* fail(second)
-      yield* TestClock.adjust("6 minutes")
-      yield* fail(second)
       yield* deliverDue
-      expect((yield* target.delivered).map((content) => content.why._tag)).toEqual(["Failing"])
+      yield* deliverDue
+      expect((yield* target.delivered).map((content) => content.why)).toMatchObject([
+        { _tag: "Failing", reason: "socket closed" },
+        { _tag: "Recovered" }
+      ])
     }).pipe(Effect.provide(layer)))
 
   it.effect("a failing wake replaced by an event while it is sent still counts, and recovery wakes once", () =>

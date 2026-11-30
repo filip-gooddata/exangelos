@@ -226,7 +226,7 @@ const observationFailing = (id: Ids.SubscriptionId, failure: Connector.Observati
         unresolved: Option.exists(latestObservationWake(all), (wake) => wake.reason === "failing"),
         lastFailingWake: Option.map(
           Arr.findLast(all, (wake) => wake.reason === "failing" && wake.state === "delivered"),
-          (wake) => wake.createdAt
+          (wake) => wake.deliveredAt ?? wake.createdAt
         )
       }
       const why = Lifecycle.failingWake(subscription, failure, history, yield* DateTime.now)
@@ -257,19 +257,7 @@ const followRecoveryLocked = (subscription: Subscription.Subscription) =>
 /** Follows the subscription's recovered wake after a delivery attempt frees its queue. */
 export const followRecovery = (id: Ids.SubscriptionId) => Effect.asVoid(withSubscription(id, followRecoveryLocked))
 
-/** Drops a failing wake not yet sent, which has nothing left to say, then follows the recovered wake. */
-const observationRecovered = (id: Ids.SubscriptionId) =>
-  withSubscription(id, (subscription) =>
-    Effect.gen(function*() {
-      const wakes = yield* WakeRepository
-      const waiting = Option.filter(yield* wakes.findUndelivered(subscription.id), (wake) =>
-        wake.reason === "failing" && wake.state === "waiting")
-      if (Option.isSome(waiting)) {
-        yield* wakes.update({ ...waiting.value, state: "dropped" })
-        yield* Effect.logDebug("failing wake dropped").pipe(Effect.annotateLogs("wake", waiting.value.id))
-      }
-      yield* followRecoveryLocked(subscription)
-    }))
+const observationRecovered = (id: Ids.SubscriptionId) => followRecovery(id)
 
 /** The subscription half's intake, as the connector half's Watch streams and supervision call it. */
 export const layerSubscriptionIntake: Layer.Layer<SubscriptionIntake, never, IntakeServices> = Layer.effect(
