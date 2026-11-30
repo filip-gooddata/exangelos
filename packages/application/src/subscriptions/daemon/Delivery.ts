@@ -147,9 +147,10 @@ const settle = (wake: Wake.Wake) =>
       const current = yield* findWake(wake.subscription, wake.id)
       const recordable = Option.exists(current, (found) =>
         found.state === "sending" || (found.state === "replaced" && wake.state === "delivered"))
-      if (!recordable) return
+      if (!recordable || Option.isNone(current)) return
       const wakes = yield* WakeRepository
-      yield* wakes.update(wake)
+      const { readAgainAt } = current.value
+      yield* wakes.update(readAgainAt === undefined ? wake : { ...wake, readAgainAt })
     }))
 
 const attempt = (listed: Wake.Wake, now: DateTime.Utc, limits: Limits.Limits) =>
