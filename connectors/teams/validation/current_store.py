@@ -191,8 +191,11 @@ def table_entries(data, budget=None, user_order=None):
         prior_end = location[0] + location[1] + 5
         require(prior_end <= meta[0] and meta[0] + meta[1] + 5 <= index[0])
         for key, value in entries(block_at(data, location, budget)):
-            require(key_order(key) <= index_order)
-            yield key, value
+            user, seq, kind = internal(key)
+            logical = user_order(user) if user_order is not None else user
+            ordering = logical, -seq, -kind
+            require(ordering <= index_order)
+            yield user, seq, kind, value, ordering
 
 
 def masked_crc(data):
@@ -412,7 +415,7 @@ class Snapshot:
             require(signature(os.stat(name, dir_fd=self.fd, follow_symlinks=False)) == sig)
 
 
-def _current_view(path, expected_directory=None, directory_fd=None, reopen=open_directory, reuse=None):
+def _current_view(path, expected_directory=None, directory_fd=None, reopen=open_directory, reuse=None, on_progress=None):
     stage = 'stability'
     snap = Snapshot(path, directory_fd, reuse is not None)
     try:
@@ -460,33 +463,33 @@ def _current_view(path, expected_directory=None, directory_fd=None, reopen=open_
         decoded = 0
         expansion_budget = [0]
 
-        def accept(user, seq, kind, value):
+        def accept(user, seq, kind, value, logical):
             nonlocal count, decoded
             count += 1
             decoded += len(user) + len(value) + 16
             require(count <= ENTRY_LIMIT and decoded <= TOTAL_LIMIT)
             require(kind or not value)
-            logical = user_order(user)
             ident = logical, seq
             item = kind, value
             require(ident not in versions or versions[ident] == item)
             versions[ident] = item
             if logical not in latest or latest[logical][0] < seq:
                 latest[logical] = seq, kind, value, user
+            if on_progress and count % 256 == 0:
+                on_progress()
 
         stage = 'tables'
         while tables:
             data, low, high = tables.popleft()
             first = last = None
-            for key, value in table_entries(data, expansion_budget, user_order):
-                require(last is None or order(last, user_order) < order(key, user_order))
-                first = key if first is None else first
-                last = key
-                user, seq, kind = internal(key)
+            for user, seq, kind, value, ordering in table_entries(data, expansion_budget, user_order):
+                require(last is None or last < ordering)
+                first = ordering if first is None else first
+                last = ordering
                 require(seq <= fields[4])
-                accept(user, seq, kind, value)
-            require(first is not None and order(first, user_order) == order(low, user_order)
-                    and order(last, user_order) == order(high, user_order))
+                accept(user, seq, kind, value, ordering[0])
+            require(first is not None and first == order(low, user_order)
+                    and last == order(high, user_order))
         stage = 'wal'
         batches = 0
         while log_data:
@@ -498,7 +501,7 @@ def _current_view(path, expected_directory=None, directory_fd=None, reopen=open_
                 for user, seq, kind, value in batch(record):
                     require(seq > previous)
                     previous = seq
-                    accept(user, seq, kind, value)
+                    accept(user, seq, kind, value, user_order(user))
         result = {user: v for _, kind, v, user in latest.values() if kind}
         return result, {'stable': True, 'checksums_verified': True,
                         'tables': len(files), 'logs': len(logs), 'manifest_edits': edits,
@@ -511,7 +514,7 @@ def _current_view(path, expected_directory=None, directory_fd=None, reopen=open_
     raise ReadFailure(stage, detail) from None
 
 
-def current_view(path, expected_directory=None, *, directory_fd=None, reopen=open_directory, reuse=None):
+def current_view(path, expected_directory=None, *, directory_fd=None, reopen=open_directory, reuse=None, on_progress=None):
     """Return (current byte-key/value mapping, fixed-key counts/booleans).
 
     Raises Invalid with a static message and no chained exception on all
@@ -519,7 +522,7 @@ def current_view(path, expected_directory=None, *, directory_fd=None, reopen=ope
     Callers must never print the returned mapping or raw exception diagnostics.
     """
     try:
-        return _current_view(path, expected_directory, directory_fd, reopen, reuse)
+        return _current_view(path, expected_directory, directory_fd, reopen, reuse, on_progress)
     except ReadFailure:
         raise
     except Exception as exc:

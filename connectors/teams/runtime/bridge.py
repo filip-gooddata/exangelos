@@ -44,7 +44,19 @@ def read_deadline(*_):
 
 
 def arm_read_deadline(seconds):
-    expires = time.monotonic() + seconds
+    last_progress = time.monotonic()
+    expires = last_progress + seconds
+    maximum = expires + seconds
+
+    def progress():
+        nonlocal expires, last_progress
+        now = time.monotonic()
+        if now >= expires:
+            read_deadline()
+        if now - last_progress >= 5 and expires < maximum:
+            last_progress = now
+            expires = min(now + seconds, maximum)
+            os.write(2, b'\x03')
 
     def check(*_):
         remaining = expires - time.monotonic()
@@ -54,6 +66,7 @@ def arm_read_deadline(seconds):
 
     signal.signal(signal.SIGALRM, check)
     signal.setitimer(signal.ITIMER_REAL, seconds)
+    return progress
 
 
 def limits():
@@ -67,7 +80,7 @@ def limits():
         soft, hard = resource.getrlimit(kind)
         ceiling = cap if hard == resource.RLIM_INFINITY else min(cap, hard)
         resource.setrlimit(kind, (ceiling, ceiling))
-    arm_read_deadline(40)
+    return arm_read_deadline(40)
 
 
 def absolute(value):
@@ -164,12 +177,12 @@ def open_profile(path):
             os.write(2, b'\x02')
 
 
-def acquire(path, reuse=None):
+def acquire(path, reuse=None, on_progress=None):
     directory = open_profile(path)
     try:
         info = os.fstat(directory)
         require(info.st_uid == os.getuid())
-        view, storage = current_store.current_view(path, directory_fd=directory, reopen=open_profile, reuse=reuse)
+        view, storage = current_store.current_view(path, directory_fd=directory, reopen=open_profile, reuse=reuse, on_progress=on_progress)
         require(storage['stable'])
         identity = [info.st_dev, info.st_ino]
         if hasattr(info, 'st_birthtime'):
@@ -402,7 +415,7 @@ def selection_handle(fd, key, pin, reference, cache, account, read_profile):
     return scope, pin
 
 
-def run(command):
+def run(command, on_progress=None):
     native.check(command in ('resolve','configured-snapshot'), 20)
     raw = sys.stdin.buffer.read(MAX_CONFIG+1)
     native.check(len(raw) <= MAX_CONFIG, 20)
@@ -490,7 +503,7 @@ def run(command):
                 return native.token(key, 'snapshot-v1', scope, consent, bound, digest) == request['previous']
 
             def read_pinned_profile(path):
-                result = outside_state_lock(lambda p: acquire(p, reuse if conditional else None), path)
+                result = outside_state_lock(lambda p: acquire(p, reuse if conditional else None, on_progress), path)
                 if conditional:
                     native.check(bound == group_binding(), 33)
                 return result
@@ -517,9 +530,12 @@ def run(command):
 def main():
     diagnostics = sys.argv[2:] in (['--diagnostic'], ['--diagnostic', '--progress'])
     try:
-        limits()
+        progress = limits()
         native.check(len(sys.argv) == 2 or diagnostics, 20)
-        result = run(sys.argv[1])
+        if sys.argv[1:] == ['configured-snapshot', '--diagnostic', '--progress']:
+            result = run(sys.argv[1], progress)
+        else:
+            result = run(sys.argv[1])
         sys.stdout.write(json.dumps(result,separators=(',',':'))+'\n')
         return 0
     except BaseException as exc:
