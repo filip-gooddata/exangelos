@@ -5,13 +5,13 @@ import { observationBudget, observedMillis, resumeWaiting, waitingCursor } from 
 import { EventPayload, reconcile, type EventType } from "./Reconcile.ts"
 import { localSource, notifications, type Source } from "./Source.ts"
 
-const declare = (type: EventType) => Catalogue.event(type, {
-  description: "A selected Slack change observed locally; intermediate changes may be missed",
+const declare = (type: EventType, description = "A selected Slack change observed locally; intermediate changes may be missed") => Catalogue.event(type, {
+  description,
   payload: Schema.Union([EventPayload, Schema.Struct({ count: Schema.Literal(1) })])
 })
 const events = {
-  "message.new": declare("message.new"), "thread.reply": declare("thread.reply"),
-  "message.edited": declare("message.edited"), "reaction.added": declare("reaction.added"),
+  "message.new": declare("message.new"), "thread.reply": declare("thread.reply", "A new reply with delivery details in the Slack Desktop snapshot. Public channel replies can be missed."),
+  "message.edited": declare("message.edited", "An observed change to a message body. With scope=replies, only edits to replies in the selected thread qualify."), "reaction.added": declare("reaction.added"),
   "reaction.removed": declare("reaction.removed")
 }
 const reason = "Could not read Slack. Check the selected desktop profile and try again."

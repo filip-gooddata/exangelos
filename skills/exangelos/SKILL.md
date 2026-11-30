@@ -54,6 +54,7 @@ exangelos subscribe jira KEY githubRepo=owner/repo sha=SHA \
 ```
 
 - Slack and Teams: `exangelos connectors slack` and `exangelos connectors teams` list their subjects and parameters.
+- Slack thread watches use the local desktop snapshot. With `scope=replies`, `thread.reply` covers new replies and `message.edited` covers observed edits to replies. A public channel can stay quiet here even when someone has replied in Slack. If a decision depends on whether the thread was answered, verify it with an authorized direct thread read before closing the watch or reporting silence.
 - github-repo patterns are globs: `*` matches any run of characters, `/` included. Its first poll is a silent baseline, so tags and branches that already exist do not wake you. `releases='*'` reports every published release. A workflow that pushes its tag and publishes right after leaves no time to act on `tag.created`; `workflow.started` on that workflow is the early signal. It shares the github-pr token setup: configure `github-repo` the same way.
 - On a PR into a busy trunk, leave `base.changed` out, or every push to the trunk wakes you.
 - `wakeOnCheckPass='["RE"]'` with `check.passed` wakes when a matching check succeeds. `ignoreChecks`, `ignoreAuthors`, `ignoreComments` (regexes) and `ignoreIds` (thread, comment or review URLs) quiet notifications.
