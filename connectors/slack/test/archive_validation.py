@@ -761,10 +761,10 @@ def notification_delivery(installed, home):
         wire.configure(allowed)
         parent = next(iter(state['messages'][CHANNEL]))
         handle = describe(wire, f'{CHANNEL}:{parent}', 'replies')
-        watch = wire.watch(handle, event_types=['thread.reply'])
+        watch = wire.watch(handle, event_types=['thread.reply', 'message.edited'])
         checkpoint = wire.chunk(watch)[0]['cursor']
         check(wire.receive()['exit']['_tag'] == 'Success', 'reply checkpoint')
-        watch = wire.watch(handle, checkpoint, event_types=['thread.reply'])
+        watch = wire.watch(handle, checkpoint, event_types=['thread.reply', 'message.edited'])
         wire.chunk(watch)
         wire.receive(0.7, quiet=True)
         log.rename(log.with_suffix('.old'))
@@ -793,6 +793,23 @@ def notification_delivery(installed, home):
         check(reply['event']['type'] == 'thread.reply' and reply['event']['payload']['messageTs'] == ts
               and reply['event']['payload']['permalink'].endswith(f'?thread_ts={parent}&cid={CHANNEL}'),
               'rotated and truncated log binds only the selected reply thread')
+
+        ts = stamp()
+        state['messages'][CHANNEL][parent].update(text='updated parent', reply_count=3, latest_reply=ts)
+        database(root, state, sequence=80)
+        check([item['_tag'] for item in wire.chunk(watch)] == ['Cursor'], 'parent summary produces only a checkpoint')
+        wire.receive(1.3, quiet=True)
+        message(ts, 'persisted later without a notification')
+        state['messages'][CHANNEL][ts]['thread_ts'] = parent
+        database(root, state, sequence=90)
+        arrival, = wire.chunk(watch)
+        check(arrival['event']['type'] == 'thread.reply' and arrival['event']['payload']['messageTs'] == ts,
+              'late child row delivers the reply')
+        state['messages'][CHANNEL][ts]['text'] = 'updated child'
+        database(root, state, sequence=100)
+        edit, = wire.chunk(watch)
+        check(edit['event']['type'] == 'message.edited' and edit['event']['payload']['messageTs'] == ts,
+              'child body edit delivers within replies scope')
 
 
 def main():

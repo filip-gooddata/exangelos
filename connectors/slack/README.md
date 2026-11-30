@@ -49,6 +49,15 @@ exangelos subscribe slack C0000001:1700000000.000001 scope=conversation --intent
 exangelos subscribe slack C0000001:1700000000.000001 scope=replies --intent 'Watch replies to this message' --pull-only
 ```
 
+With `scope=replies`, `thread.reply` covers new child messages and
+`message.edited` covers observed body changes to those children. The parent
+and neighboring threads are outside the selection. Desktop can mark a public
+channel unread or update the parent's reply count without saving the child
+message. Even with notification-log access, delivery needs the child's
+author and archive link, plus a usable excerpt when required by the preview
+setting. A reply visible in Slack can therefore produce no event before
+cancellation. If silence affects a decision, check the thread directly.
+
 An unseen conversation ID or channel-qualified message can be selected when one verified
 local workspace and account match. A bare timestamp needs a matching message to identify
 its channel. For an unseen message, choose the conversation or its replies explicitly.
