@@ -1,0 +1,37 @@
+README.md
+  s_83ceaa2c716fdc::t_fb404781e47004 18
+adapters/daemon-client/src/Lock.ts
+  s_83ceaa2c716fdc::t_5a93a4deb7a7a9 5-7,17-34
+adapters/daemon-client/src/Reconnect.ts
+  s_83ceaa2c716fdc::t_c0aec32d4de866 3,10-20,46-47,55,59-65,68-78,81-85
+apps/cli/src/commands/Agent.ts
+  s_83ceaa2c716fdc::t_dbec10e30c661c 237
+apps/cli/src/main.ts
+  s_83ceaa2c716fdc::t_31bbf94c604897 3,31-32
+apps/cli/test/harness.ts
+  s_83ceaa2c716fdc::t_bee6737b64ac3d 160,208
+apps/cli/test/wait.test.ts
+  s_83ceaa2c716fdc::t_7b88eab70abaf6 5,91-110
+docs/spec.md
+  s_83ceaa2c716fdc::t_eef900b6671fe6 385
+packaging/src/homebrew.ts
+  s_83ceaa2c716fdc::t_cea552a5de024d 53-56
+skills/exangelos/SKILL.md
+  s_83ceaa2c716fdc::t_1ab9dc711fd757 71
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "49d817b11623dde805e2c0a8fba3f8259101a015",
+  "prompts": {},
+  "sessions": {
+    "s_83ceaa2c716fdc": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "3949c535-acdb-4213-9cf3-35386c38686a",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    }
+  }
+}
