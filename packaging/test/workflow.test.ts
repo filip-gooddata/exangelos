@@ -79,7 +79,7 @@ describe("release workflow", () => {
     expect(push?.env?.HOMEBREW_TAP_DEPLOY_KEY).toBe("${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}")
   })
 
-  it("signs only the macOS tray app, only in release builds, from the release environment, with the certificate in one step", () => {
+  it("signs only the macOS tray app and macOS binaries, only in release builds, from the release environment, with the certificate in one step", () => {
     const build = loadWorkflow<ReleaseWorkflow & { jobs: { build: { secrets: Record<string, string> } } }>("release.yml").jobs.build
     expect(build.with.sign).toBe(true)
     expect(build.secrets).toEqual({
@@ -89,12 +89,15 @@ describe("release workflow", () => {
     })
     expect(loadWorkflow<{ jobs: { build: { with: Record<string, unknown> } } }>("release-check.yml").jobs.build.with.sign).toBeUndefined()
     const jobs = loadWorkflow<BuildWorkflow>("build-release.yml").jobs
-    const tray = jobs["tray-macos"]!
-    expect(tray.environment).toBe("${{ inputs.sign && 'release' || '' }}")
-    const certificateSteps = tray.steps.filter((step) => JSON.stringify(step).includes("secrets.APPLE_CERTIFICATE"))
-    expect(certificateSteps.map((step) => step.if)).toEqual(["inputs.sign"])
-    expect(tray.steps.find((step) => step.run?.includes("security delete-keychain"))?.if).toBe("always() && inputs.sign")
-    for (const [name, job] of Object.entries(jobs).filter(([name]) => name !== "tray-macos")) {
+    const signing = ["tray-macos", "sign-binaries"]
+    for (const name of signing) {
+      const job = jobs[name]!
+      expect(job.environment, name).toBe("${{ inputs.sign && 'release' || '' }}")
+      const certificateSteps = job.steps.filter((step) => JSON.stringify(step).includes("secrets.APPLE_CERTIFICATE"))
+      expect(certificateSteps.map((step) => step.if), name).toEqual(["inputs.sign"])
+      expect(job.steps.find((step) => step.run?.includes("security delete-keychain"))?.if, name).toBe("always() && inputs.sign")
+    }
+    for (const [name, job] of Object.entries(jobs).filter(([name]) => !signing.includes(name))) {
       expect(job.environment, name).toBeUndefined()
       expect(JSON.stringify(job), name).not.toContain("secrets.APPLE")
     }
