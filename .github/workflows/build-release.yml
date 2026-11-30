@@ -2,15 +2,18 @@
 # release.yml publishes the artifact, release-check.yml only builds it.
 #
 # The macOS job `binaries` builds the connector archives and the four binaries, ad hoc signed, and checks that no file in
-# them carries a signature from a signing identity. Each Linux job takes the binary for its architecture from those
+# them carries a signature from a signing identity. The job `sign-binaries` then signs the two macOS binaries again with
+# the fixed identifier dev.exangelos.cli and the hardened runtime, and rewrites their SHA256SUMS lines; the Linux archives
+# and the connector archives pass through unchanged. Each Linux job takes the binary for its architecture from those
 # archives and bundles it into the tray app's .deb, because Tauri cannot cross-compile. Each macOS tray job builds a disk
 # image with Exangelos.app, which holds only the tray: the app finds the core installed by the Homebrew formula. The last
 # job adds the tray packages to SHA256SUMS.
 #
-# With `sign`, only the macOS tray jobs run in the `release` environment, whose secrets hold the Developer ID
-# certificate. They import it into a keychain of their own, sign the app with it, check the signature and delete the
-# keychain. The job that builds the binaries and connectors never sees the certificate. Without `sign`, as on pull
-# requests, the app gets no Developer ID signature.
+# With `sign`, only `sign-binaries` and the macOS tray jobs run in the `release` environment, whose secrets hold the
+# Developer ID certificate. They import it into a keychain of their own, sign with it, check the signature and delete
+# the keychain. The job that builds the binaries and connectors never sees the certificate. Without `sign`, as on pull
+# requests, nothing gets a Developer ID signature: `sign-binaries` signs ad hoc with the same identifier, hardened
+# runtime and entitlements, so pull requests check that the binaries still run that way.
 name: Build release files
 
 on:
@@ -73,11 +76,44 @@ jobs:
         run: pnpm --filter @exangelos/packaging run render:homebrew --version "$VERSION" --base-url "https://github.com/$GITHUB_REPOSITORY/releases/download/v$VERSION"
       - uses: actions/upload-artifact@v4
         with:
-          name: release-binaries
+          name: binaries-unsigned
           path: |
             packaging/dist/release/*.tar.gz
             packaging/dist/release/official-connectors.json
             packaging/dist/release/SHA256SUMS
+          if-no-files-found: error
+
+  sign-binaries:
+    needs: binaries
+    runs-on: macos-15
+    environment: ${{ inputs.sign && 'release' || '' }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: binaries-unsigned
+          path: release
+      - name: Import the Developer ID certificate
+        if: inputs.sign
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+        run: .github/scripts/import-signing-certificate.sh "$RUNNER_TEMP/signing.keychain-db"
+      - name: Sign, verify and run the macOS binaries
+        env:
+          APPLE_SIGNING_IDENTITY: ${{ inputs.sign && secrets.APPLE_SIGNING_IDENTITY || '-' }}
+        run: |
+          linux_before=$(grep -v -- '-darwin-' release/SHA256SUMS)
+          .github/scripts/sign-macos-binaries.sh "$APPLE_SIGNING_IDENTITY" release
+          test "$(grep -v -- '-darwin-' release/SHA256SUMS)" = "$linux_before"
+      - name: Delete the signing keychain
+        if: always() && inputs.sign
+        run: security delete-keychain "$RUNNER_TEMP/signing.keychain-db" || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-binaries
+          path: release/*
           if-no-files-found: error
 
   tray-macos:
@@ -191,7 +227,7 @@ jobs:
         run: pnpm install --frozen-lockfile
       - uses: actions/download-artifact@v4
         with:
-          name: release-binaries
+          name: binaries-unsigned
           path: release-binaries
       - name: Put the release binary in place as the sidecar
         run: |
@@ -223,7 +259,7 @@ jobs:
           if-no-files-found: error
 
   checksums:
-    needs: [tray-linux, tray-macos]
+    needs: [sign-binaries, tray-linux, tray-macos]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
