@@ -191,6 +191,41 @@ describe("a subscription end to end", () => {
       ])
     }).pipe(Effect.provide(layer)))
 
+  it.effect("a brief read while the failing wake waits keeps the failing wake, its event and the recovered wake", () =>
+    Effect.gen(function*() {
+      yield* (yield* ConnectorRepository).store(connector("github-pr"))
+      const access = yield* ConnectorAccessFake
+      yield* access.define(prs, {
+        catalogue,
+        describe: (parameters: Catalogue.Parameters) =>
+          Effect.succeed({ catalogue, parameters, subject: "pr 7", label: "PR" })
+      })
+      const subscription = yield* subscribe({ _tag: "Session", session: own }, {
+        connector: prs,
+        parameters: { pr: 7 },
+        intent: "Merge once CI is green",
+        target: { _tag: "Caller" },
+        similarOk: []
+      }, [own])
+      const intake = yield* SubscriptionIntake
+      const target = yield* WakeTargetFake
+      const failure: Connector.ObservationFailure = { category: "unavailable", reason: "socket closed", since: yield* DateTime.now }
+      yield* access.observe(subscription.id, failure)
+      yield* TestClock.adjust("6 minutes")
+      yield* intake.observationFailing(subscription.id, failure)
+
+      expect(yield* intake.ingest(subscription.id, { _tag: "Event", event: reported("ci") })).toBe("continue")
+      yield* access.observe(subscription.id, undefined)
+      yield* intake.observationRecovered(subscription.id)
+      yield* access.observe(subscription.id, { ...failure, since: yield* DateTime.now })
+      yield* deliverDue
+      yield* deliverDue
+      expect(yield* target.delivered).toMatchObject([
+        { why: { _tag: "Failing" }, pending: [{ number: 1 }] },
+        { why: { _tag: "Recovered" } }
+      ])
+    }).pipe(Effect.provide(layer)))
+
   it.effect("a failing wake replaced by an event while it is sent still counts, and recovery wakes once", () =>
     Effect.gen(function*() {
       yield* (yield* ConnectorRepository).store(connector("github-pr"))

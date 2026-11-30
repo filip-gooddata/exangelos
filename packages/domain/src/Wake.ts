@@ -26,6 +26,7 @@ export const Wake = Schema.Struct({
   attempts: Attempts,
   createdAt: Schema.DateTimeUtc,
   deliveredAt: Schema.optionalKey(Schema.DateTimeUtc),
+  readAgainAt: Schema.optionalKey(Schema.DateTimeUtc),
   failure: Schema.optionalKey(ObservationFailure)
 })
 export type Wake = typeof Wake.Type

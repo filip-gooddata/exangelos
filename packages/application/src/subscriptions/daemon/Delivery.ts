@@ -93,7 +93,6 @@ export const decide = (
         return send(Option.map(failure, (f) => Delivery.content(subscription, { _tag: "Failing", ...f }, pending)))
       }
       case "recovered": {
-        if (!(yield* (yield* ConnectorAccess).reading(subscription.id))) return drop
         return send(Option.some(Delivery.content(subscription, { _tag: "Recovered" }, pending)))
       }
       default:

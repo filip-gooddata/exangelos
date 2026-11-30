@@ -18,7 +18,7 @@ const handOver = (subscription: Subscription.Subscription, pending: ReadonlyArra
   Effect.gen(function*() {
     const wakes = yield* WakeRepository
     const open = Option.filter(yield* wakes.findUndelivered(subscription.id), (wake) =>
-      wake.reason === "failing" || wake.reason === "recovered")
+      wake.state === "waiting" && (wake.reason === "failing" || wake.reason === "recovered"))
     if (Option.isNone(open)) return Option.none<Wake.WakeContent>()
     const now = yield* DateTime.now
     const decision = yield* decide(open.value, subscription, pending, now, yield* currentLimits)

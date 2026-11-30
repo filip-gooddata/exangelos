@@ -249,7 +249,8 @@ const followRecoveryLocked = (subscription: Subscription.Subscription) =>
       (wake) => wake.state === "delivered" && (wake.reason === "failing" || wake.reason === "recovered")
     )
     if (!Option.exists(told, (wake) => wake.reason === "failing")) return
-    if (!(yield* (yield* ConnectorAccess).reading(subscription.id))) return
+    const readAgain = Option.exists(told, (wake) => wake.readAgainAt !== undefined)
+    if (!readAgain && !(yield* (yield* ConnectorAccess).reading(subscription.id))) return
     yield* requestWake(subscription, { _tag: "Recovered" })
     yield* Effect.logInfo("recovered wake requested")
   }).pipe(Effect.annotateLogs(logAnnotations(subscription)))
@@ -257,7 +258,17 @@ const followRecoveryLocked = (subscription: Subscription.Subscription) =>
 /** Follows the subscription's recovered wake after a delivery attempt frees its queue. */
 export const followRecovery = (id: Ids.SubscriptionId) => Effect.asVoid(withSubscription(id, followRecoveryLocked))
 
-const observationRecovered = (id: Ids.SubscriptionId) => followRecovery(id)
+const observationRecovered = (id: Ids.SubscriptionId) =>
+  withSubscription(id, (subscription) =>
+    Effect.gen(function*() {
+      const wakes = yield* WakeRepository
+      const failing = Arr.findLast(yield* wakes.list(subscription.id), (wake) =>
+        wake.reason === "failing" && wake.state !== "dropped" && wake.state !== "replaced")
+      if (Option.isSome(failing) && failing.value.readAgainAt === undefined) {
+        yield* wakes.update({ ...failing.value, readAgainAt: yield* DateTime.now })
+      }
+      yield* followRecoveryLocked(subscription)
+    }))
 
 /** The subscription half's intake, as the connector half's Watch streams and supervision call it. */
 export const layerSubscriptionIntake: Layer.Layer<SubscriptionIntake, never, IntakeServices> = Layer.effect(
