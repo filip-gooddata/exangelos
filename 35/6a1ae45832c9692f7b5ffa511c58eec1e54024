@@ -1,0 +1,21 @@
+adapters/daemon-client/src/Lock.ts
+  s_b4c916ae6166b4::t_689b0d6837a86b 3,20,23-28
+skills/exangelos/SKILL.md
+  s_b4c916ae6166b4::t_3af79d98cba9c7 71
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "356a1ae45832c9692f7b5ffa511c58eec1e54024",
+  "prompts": {},
+  "sessions": {
+    "s_b4c916ae6166b4": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "3521303e-97db-45df-b7c3-76e8f094767f",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    }
+  }
+}
