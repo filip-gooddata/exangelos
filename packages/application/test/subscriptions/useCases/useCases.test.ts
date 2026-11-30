@@ -186,27 +186,26 @@ describe("subscription use cases", () => {
       expect((yield* Fiber.join(waiting)).why).toMatchObject({ _tag: "Suspended", problem: "it keeps failing" })
     }).pipe(Effect.provide(layerHarness)))
 
-  it.effect("wait reports a failing Watch stream once it lasted long enough, then its recovery, and stays quiet when it flaps", () =>
+  it.effect("wait reports a failing Watch stream before pending events, then a recovery even between rechecks, and stays quiet when it flaps", () =>
     Effect.gen(function*() {
       const subscription = yield* subscribed()
       const access = yield* ConnectorAccessFake
       const failure = { category: "unavailable" as const, reason: "socket closed", since: yield* DateTime.now }
       yield* access.observe(subscription.id, failure)
+      yield* TestClock.adjust(Duration.minutes(6))
+      yield* withEvents(subscription, 1)
 
       const failing = yield* Effect.forkChild(wait(ownActor, { id: subscription.id }))
-      yield* TestClock.adjust(Duration.minutes(4))
-      expect(failing.pollUnsafe()).toBeUndefined()
-      yield* TestClock.adjust(Duration.minutes(2))
-      expect((yield* Fiber.join(failing)).why).toMatchObject({ _tag: "Failing", reason: "socket closed" })
+      expect(yield* Fiber.join(failing)).toMatchObject({ why: { _tag: "Failing", reason: "socket closed" }, pending: [{ number: 1 }] })
+      yield* acknowledge(ownActor, { id: subscription.id, through: 1 })
 
       const recovered = yield* Effect.forkChild(wait(ownActor, { id: subscription.id }))
       yield* TestClock.adjust(Duration.minutes(5))
       expect(recovered.pollUnsafe()).toBeUndefined()
-      yield* access.observe(subscription.id, undefined)
+      yield* access.observe(subscription.id, { ...failure, since: yield* DateTime.now })
       yield* TestClock.adjust(Duration.minutes(1))
       expect((yield* Fiber.join(recovered)).why).toMatchObject({ _tag: "Recovered" })
 
-      yield* access.observe(subscription.id, { ...failure, since: yield* DateTime.now })
       const flapping = yield* Effect.forkChild(wait(ownActor, { id: subscription.id }))
       yield* TestClock.adjust(Duration.minutes(30))
       expect(flapping.pollUnsafe()).toBeUndefined()

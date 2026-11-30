@@ -11,33 +11,32 @@ import { SubscriptionSignals } from "../Signals.ts"
 import { WaitNotices } from "../WaitNotices.ts"
 import { load } from "./shared.ts"
 
-/** A connector outage or a failing Watch stream becomes worth reporting with no change to the subscription, so waits recheck. */
 const recheck = Duration.minutes(1)
 
-/**
- * The failing or recovered notice the subscription's waiters are owed, recorded as told: a failure
- * once it lasted long enough, at most once an hour, then its recovery once the stream reads again.
- */
 const observationNotice = (subscription: Subscription.Subscription, pending: ReadonlyArray<Event.Event>, now: DateTime.Utc) =>
   Effect.gen(function*() {
+    if (subscription.state._tag !== "Active") return Option.none<Wake.WakeContent>()
     const access = yield* ConnectorAccess
     const notices = yield* WaitNotices
-    const history = yield* notices.history(subscription.id)
-    if (history.unresolved) {
-      if (subscription.state._tag !== "Active" || !(yield* access.reading(subscription.id))) return Option.none()
-      yield* notices.record(subscription.id, { ...history, unresolved: false })
+    const told = yield* notices.told(subscription.id)
+    const failure = yield* access.observation(subscription.id)
+    if (told.unresolved) {
+      const sameFailure = Option.exists(failure, (current) =>
+        Option.exists(told.failingSince, (since) => DateTime.isLessThanOrEqualTo(current.since, since)))
+      if (sameFailure || (Option.isNone(failure) && !(yield* access.reading(subscription.id)))) return Option.none<Wake.WakeContent>()
+      yield* notices.record(subscription.id, { ...told, unresolved: false, failingSince: Option.none() })
       return Option.some(Delivery.content(subscription, { _tag: "Recovered" }, pending))
     }
-    const failing = Option.flatMap(
-      yield* access.observation(subscription.id),
-      (failure) => Lifecycle.failingWake(subscription, failure, history, now)
-    )
-    if (Option.isNone(failing)) return Option.none()
-    yield* notices.record(subscription.id, { unresolved: true, lastFailingWake: Option.some(now) })
+    const failing = Option.flatMap(failure, (current) => Lifecycle.failingWake(subscription, current, told, now))
+    if (Option.isNone(failing)) return Option.none<Wake.WakeContent>()
+    yield* notices.record(subscription.id, {
+      unresolved: true,
+      lastFailingWake: Option.some(now),
+      failingSince: Option.map(failure, (current) => current.since)
+    })
     return Option.some(Delivery.content(subscription, failing.value, pending))
   })
 
-/** Blocks until the subscription has something to say and returns what its wake would contain. */
 export const wait = (_actor: Session.Actor, request: { readonly id: Ids.SubscriptionId }) =>
   Effect.scoped(Effect.gen(function*() {
     const changes = yield* (yield* SubscriptionSignals).listen(request.id)
@@ -53,8 +52,8 @@ export const wait = (_actor: Session.Actor, request: { readonly id: Ids.Subscrip
       const suspension: Option.Option<Wake.Why> = Option.isSome(connector)
         ? Lifecycle.suspensionWake(subscription, connector.value, Option.none(), now, limits)
         : Lifecycle.suspensionWakeWhen(subscription, yield* removed.find(subscription.connector), Option.none(), now, limits)
-      const stated = Delivery.waitContent(subscription, pending, suspension)
-      const content = Option.isSome(stated) ? stated : yield* observationNotice(subscription, pending, now)
+      const notice = yield* observationNotice(subscription, pending, now)
+      const content = Option.isSome(notice) ? notice : Delivery.waitContent(subscription, pending, suspension)
       if (Option.isSome(content)) return content.value
       yield* Effect.race(changes.next, Effect.sleep(recheck))
     }

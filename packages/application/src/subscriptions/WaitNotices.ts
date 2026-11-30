@@ -1,25 +1,25 @@
 import { Context, Effect, Layer, Option, Ref } from "effect"
+import type { DateTime } from "effect"
 import type { Ids, Lifecycle } from "@exangelos/domain"
 
-/**
- * What `wait` has told each subscription's waiters about its failing Watch stream, so it reports a
- * failure once, then its recovery, under the same limits as the failing wake. Kept in memory: after a
- * daemon restart a failure that still lasts is reported again.
- */
+export interface Told extends Lifecycle.FailingHistory {
+  readonly failingSince: Option.Option<DateTime.Utc>
+}
+
 export class WaitNotices extends Context.Service<WaitNotices, {
-  readonly history: (id: Ids.SubscriptionId) => Effect.Effect<Lifecycle.FailingHistory>
-  readonly record: (id: Ids.SubscriptionId, history: Lifecycle.FailingHistory) => Effect.Effect<void>
+  readonly told: (id: Ids.SubscriptionId) => Effect.Effect<Told>
+  readonly record: (id: Ids.SubscriptionId, told: Told) => Effect.Effect<void>
 }>()("@exangelos/application/WaitNotices") {}
 
-const untold: Lifecycle.FailingHistory = { unresolved: false, lastFailingWake: Option.none() }
+const nothing: Told = { unresolved: false, lastFailingWake: Option.none(), failingSince: Option.none() }
 
 export const layerWaitNotices: Layer.Layer<WaitNotices> = Layer.effect(
   WaitNotices,
   Effect.gen(function*() {
-    const told = yield* Ref.make<ReadonlyMap<Ids.SubscriptionId, Lifecycle.FailingHistory>>(new Map())
+    const told = yield* Ref.make<ReadonlyMap<Ids.SubscriptionId, Told>>(new Map())
     return {
-      history: (id) => Effect.map(Ref.get(told), (all) => all.get(id) ?? untold),
-      record: (id, history) => Ref.update(told, (all) => new Map(all).set(id, history))
+      told: (id) => Effect.map(Ref.get(told), (all) => all.get(id) ?? nothing),
+      record: (id, entry) => Ref.update(told, (all) => new Map(all).set(id, entry))
     }
   })
 )
