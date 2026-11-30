@@ -71,6 +71,47 @@ class PortableTests(unittest.TestCase):
             return
         return json.loads(proc.stdout)
 
+    def test_legacy_volume_enrollment_and_device_renumber(self):
+        device, volume = 11, None
+        acquire = b.acquire
+        def capture(*args):
+            (legacy, _), tables = acquire(*args)
+            return ([device, *legacy[1:]], volume), tables
+
+        def inspect(command, **request):
+            request['cachePath'] = str(self.cache)
+            stream = io.TextIOWrapper(io.BytesIO(json.dumps(request).encode()))
+            with patch.object(sys, 'stdin', stream):
+                return b.run(command)
+
+        with patch.dict(os.environ, self.env, clear=True), patch.object(sys, 'platform', 'darwin'), \
+             patch.object(b, 'acquire', side_effect=capture):
+            scope = inspect('resolve', selection=CHAT)['scope']
+            request = dict(scope=scope, includeMessagePreview=False)
+            original = inspect('configured-snapshot', **request)
+            baseline = ledger.reconcile(dict(snapshot=original, observedAt=1000))
+            volume, device = 'a'*32, 12
+            with self.assertRaises(b.native.Refusal) as changed:
+                inspect('configured-snapshot', **request)
+            self.assertEqual(changed.exception.code, 24)
+            device = 11
+            inspect('configured-snapshot', **request)
+            device = 12
+            resumed = inspect('configured-snapshot', **request)
+            self.assertEqual(resumed, original)
+            self.assertEqual(ledger.reconcile(dict(snapshot=resumed, cursor=baseline['cursor'], observedAt=1001)),
+                             {'events': [], 'cursor': baseline['cursor']})
+            self.assertEqual(inspect('resolve', selection=CHAT)['scope'], scope)
+            for device, volume in ((11, 'b'*32), (12, None)):
+                with self.assertRaises(b.native.Refusal) as replaced:
+                    inspect('configured-snapshot', **request)
+                self.assertEqual(replaced.exception.code, 24)
+            volume = 'a'*32
+            self.install(view(user=TENANT))
+            with self.assertRaises(b.native.Refusal) as switched:
+                inspect('configured-snapshot', **request)
+            self.assertEqual(switched.exception.code, 24)
+
     def test_independent_pins_physical_identity_and_account_switch(self):
         self.install(view([chain(),chain(CHANNEL)]))
         one = self.call(selection=CHAT)['scope']
