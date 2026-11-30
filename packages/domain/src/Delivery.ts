@@ -58,6 +58,11 @@ export const plan = (current: Option.Option<Wake>, request: Request, limits: Lim
   if (why._tag === "Events" && Option.isSome(inWindow)) {
     return [{ ...inWindow.value, through }]
   }
+  const observing = Option.filter(open, (wake) =>
+    wake.state === "waiting" && (wake.reason === "failing" || wake.reason === "recovered"))
+  if (why._tag === "Events" && Option.isSome(observing)) {
+    return [observing.value]
+  }
   const opensWindow = why._tag === "Events" && Option.isNone(open) && Lifecycle.pendingCount(subscription) === 1
   const next: Wake = {
     id,
@@ -66,7 +71,8 @@ export const plan = (current: Option.Option<Wake>, request: Request, limits: Lim
     through,
     state: "waiting",
     attempts: { count: 0, nextAttemptAt: opensWindow ? DateTime.addDuration(now, limits.wakeWindow) : now },
-    createdAt: now
+    createdAt: now,
+    ...(why._tag === "Failing" ? { failure: { category: why.category, reason: why.reason, since: why.since } } : {})
   }
   return Option.match(open, {
     onNone: () => [next],

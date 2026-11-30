@@ -35,7 +35,7 @@ export const deliveryTimeout = Duration.minutes(3)
 const isDue = (wake: Wake.Wake, now: DateTime.Utc): boolean =>
   wake.attempts.nextAttemptAt === undefined || DateTime.isLessThanOrEqualTo(wake.attempts.nextAttemptAt, now)
 
-type Decision =
+export type Decision =
   | { readonly _tag: "Send"; readonly content: Wake.WakeContent }
   | { readonly _tag: "Drop" }
   | { readonly _tag: "Wait" }
@@ -63,7 +63,7 @@ const suspensionOf = (
  * What to do with the wake now. A suspended wake of a removed connector waits while the connector half
  * has not yet said why it is gone after a restart.
  */
-const decide = (
+export const decide = (
   wake: Wake.Wake,
   subscription: Subscription.Subscription,
   pending: ReadonlyArray<Event.Event>,
@@ -76,6 +76,8 @@ const decide = (
     const available = Option.exists(connector, ConnectorRules.isAvailable)
     const send = (content: Option.Option<Wake.WakeContent>): Decision =>
       Option.match(content, { onNone: () => drop, onSome: (c) => ({ _tag: "Send", content: c }) })
+    const observing = wake.reason === "failing" || wake.reason === "recovered"
+    if (observing && subscription.state._tag === "Active" && !available) return wait
     if (!Delivery.hasSomethingToSayWhen(wake, subscription, available)) return drop
     switch (wake.reason) {
       case "events":
@@ -86,11 +88,11 @@ const decide = (
         return send(Option.map(why.value, (w) => Delivery.content(subscription, w, pending)))
       }
       case "failing": {
-        const failure = yield* (yield* ConnectorAccess).observation(subscription.id)
+        const current = yield* (yield* ConnectorAccess).observation(subscription.id)
+        const failure = Option.orElse(current, () => Option.fromUndefinedOr(wake.failure))
         return send(Option.map(failure, (f) => Delivery.content(subscription, { _tag: "Failing", ...f }, pending)))
       }
       case "recovered": {
-        if (!(yield* (yield* ConnectorAccess).reading(subscription.id))) return drop
         return send(Option.some(Delivery.content(subscription, { _tag: "Recovered" }, pending)))
       }
       default:
@@ -145,9 +147,10 @@ const settle = (wake: Wake.Wake) =>
       const current = yield* findWake(wake.subscription, wake.id)
       const recordable = Option.exists(current, (found) =>
         found.state === "sending" || (found.state === "replaced" && wake.state === "delivered"))
-      if (!recordable) return
+      if (!recordable || Option.isNone(current)) return
       const wakes = yield* WakeRepository
-      yield* wakes.update(wake)
+      const { readAgainAt } = current.value
+      yield* wakes.update(readAgainAt === undefined ? wake : { ...wake, readAgainAt })
     }))
 
 const attempt = (listed: Wake.Wake, now: DateTime.Utc, limits: Limits.Limits) =>
@@ -174,7 +177,7 @@ const attemptOnce = (listed: Wake.Wake, now: DateTime.Utc, limits: Limits.Limits
       }),
       Effect.andThen(Effect.flatMap(elapsed, (durationMs) =>
         Effect.logInfo("wake delivered").pipe(Effect.annotateLogs({ outcome: "ok", durationMs })))),
-      Effect.andThen(settle({ ...wake, state: "delivered" })),
+      Effect.andThen(Effect.flatMap(DateTime.now, (deliveredAt) => settle({ ...wake, state: "delivered", deliveredAt }))),
       Effect.catchTag("DeliveryFailed", (failure) =>
         elapsed.pipe(
           Effect.flatMap((durationMs) =>

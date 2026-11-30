@@ -1,18 +1,40 @@
 import { DateTime, Duration, Effect, Option } from "effect"
 import { Delivery, Lifecycle } from "@exangelos/domain"
-import type { Ids, Session, Wake } from "@exangelos/domain"
+import type { Event, Ids, Session, Subscription, Wake } from "@exangelos/domain"
 import { eventsForDisplay } from "../eventPreviews.ts"
 import { EventRepository } from "../../ports/EventRepository.ts"
 import { ConnectorRepository } from "../../ports/ConnectorRepository.ts"
+import { WakeRepository } from "../../ports/WakeRepository.ts"
+import { decide } from "../daemon/Delivery.ts"
+import { followRecovery, withSubscription } from "../daemon/Intake.ts"
 import { currentLimits } from "../Limits.ts"
 import { RemovedConnectors } from "../RemovedConnectors.ts"
 import { SubscriptionSignals } from "../Signals.ts"
 import { load } from "./shared.ts"
 
-/** A connector outage becomes worth reporting with no change to the subscription, so waits recheck. */
-const suspensionRecheck = Duration.minutes(1)
+const recheck = Duration.minutes(1)
 
-/** Blocks until the subscription has something to say and returns what its wake would contain. */
+const handOver = (subscription: Subscription.Subscription, pending: ReadonlyArray<Event.Event>) =>
+  Effect.gen(function*() {
+    const wakes = yield* WakeRepository
+    const open = Option.filter(yield* wakes.findUndelivered(subscription.id), (wake) =>
+      wake.state === "waiting" && (wake.reason === "failing" || wake.reason === "recovered"))
+    if (Option.isNone(open)) return Option.none<Wake.WakeContent>()
+    const now = yield* DateTime.now
+    const decision = yield* decide(open.value, subscription, pending, now, yield* currentLimits)
+    if (decision._tag === "Drop") yield* wakes.update({ ...open.value, state: "dropped" })
+    if (decision._tag !== "Send") return Option.none<Wake.WakeContent>()
+    yield* wakes.update({ ...open.value, state: "delivered", deliveredAt: now })
+    return Option.some(decision.content)
+  })
+
+const observationNotice = (id: Ids.SubscriptionId, pending: ReadonlyArray<Event.Event>) =>
+  Effect.gen(function*() {
+    const handed = Option.flatten(yield* withSubscription(id, (subscription) => handOver(subscription, pending)))
+    if (Option.isSome(handed)) yield* followRecovery(id)
+    return handed
+  })
+
 export const wait = (_actor: Session.Actor, request: { readonly id: Ids.SubscriptionId }) =>
   Effect.scoped(Effect.gen(function*() {
     const changes = yield* (yield* SubscriptionSignals).listen(request.id)
@@ -28,8 +50,9 @@ export const wait = (_actor: Session.Actor, request: { readonly id: Ids.Subscrip
       const suspension: Option.Option<Wake.Why> = Option.isSome(connector)
         ? Lifecycle.suspensionWake(subscription, connector.value, Option.none(), now, limits)
         : Lifecycle.suspensionWakeWhen(subscription, yield* removed.find(subscription.connector), Option.none(), now, limits)
-      const content = Delivery.waitContent(subscription, pending, suspension)
+      const notice = yield* observationNotice(subscription.id, pending)
+      const content = Option.isSome(notice) ? notice : Delivery.waitContent(subscription, pending, suspension)
       if (Option.isSome(content)) return content.value
-      yield* Effect.race(changes.next, Effect.sleep(suspensionRecheck))
+      yield* Effect.race(changes.next, Effect.sleep(recheck))
     }
   }))

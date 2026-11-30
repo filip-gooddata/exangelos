@@ -8,14 +8,15 @@ import { currentLimits } from "./Limits.ts"
 
 /**
  * Records the wake the subscription now owes its session, replacing or extending its undelivered
- * one as the domain plans. A pull-only subscription gets none; `wait` answers it.
+ * one as the domain plans. A pull-only subscription gets only failing and recovered wakes, which
+ * `wait` hands over.
  */
 export const requestWake = (
   subscription: Subscription.Subscription,
   why: Wake.Why
 ): Effect.Effect<void, never, WakeRepository | SettingsStore> =>
   Effect.gen(function*() {
-    if (subscription.wakeTarget === undefined) return
+    if (subscription.wakeTarget === undefined && why._tag !== "Failing" && why._tag !== "Recovered") return
     const wakes = yield* WakeRepository
     const limits = yield* currentLimits
     const current = yield* wakes.findUndelivered(subscription.id)

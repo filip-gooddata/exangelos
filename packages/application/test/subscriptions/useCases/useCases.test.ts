@@ -186,6 +186,27 @@ describe("subscription use cases", () => {
       expect((yield* Fiber.join(waiting)).why).toMatchObject({ _tag: "Suspended", problem: "it keeps failing" })
     }).pipe(Effect.provide(layerHarness)))
 
+  it.effect("wait hands over failing and recovered notices ahead of pending events, also on a pull-only subscription", () =>
+    Effect.gen(function*() {
+      const subscription = yield* subscribed({ target: { _tag: "PullOnly" } })
+      const access = yield* ConnectorAccessFake
+      const intake = yield* SubscriptionIntake
+      const failure = { category: "unavailable" as const, reason: "socket closed", since: yield* DateTime.now }
+      yield* access.observe(subscription.id, failure)
+      yield* TestClock.adjust(Duration.minutes(6))
+      yield* intake.observationFailing(subscription.id, failure)
+      yield* withEvents(subscription, 1)
+
+      expect(yield* wait(ownActor, { id: subscription.id })).toMatchObject({
+        why: { _tag: "Failing", reason: "socket closed" },
+        pending: [{ number: 1 }]
+      })
+      yield* access.observe(subscription.id, undefined)
+      yield* intake.observationRecovered(subscription.id)
+      expect((yield* wait(ownActor, { id: subscription.id })).why).toMatchObject({ _tag: "Recovered" })
+      expect((yield* wait(ownActor, { id: subscription.id })).why).toMatchObject({ _tag: "Events" })
+    }).pipe(Effect.provide(layerWithIntake)))
+
   it.effect("wait reports a removed connector once it has been gone long enough", () =>
     Effect.gen(function*() {
       const subscription = yield* subscribed({ target: { _tag: "PullOnly" } })

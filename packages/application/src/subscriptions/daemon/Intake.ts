@@ -224,7 +224,10 @@ const observationFailing = (id: Ids.SubscriptionId, failure: Connector.Observati
       const all = yield* wakes.list(subscription.id)
       const history: Lifecycle.FailingHistory = {
         unresolved: Option.exists(latestObservationWake(all), (wake) => wake.reason === "failing"),
-        lastFailingWake: Option.map(Arr.findLast(all, (wake) => wake.reason === "failing"), (wake) => wake.createdAt)
+        lastFailingWake: Option.map(
+          Arr.findLast(all, (wake) => wake.reason === "failing" && wake.state === "delivered"),
+          (wake) => wake.deliveredAt ?? wake.createdAt
+        )
       }
       const why = Lifecycle.failingWake(subscription, failure, history, yield* DateTime.now)
       if (Option.isNone(why)) return
@@ -246,7 +249,8 @@ const followRecoveryLocked = (subscription: Subscription.Subscription) =>
       (wake) => wake.state === "delivered" && (wake.reason === "failing" || wake.reason === "recovered")
     )
     if (!Option.exists(told, (wake) => wake.reason === "failing")) return
-    if (!(yield* (yield* ConnectorAccess).reading(subscription.id))) return
+    const readAgain = Option.exists(told, (wake) => wake.readAgainAt !== undefined)
+    if (!readAgain && !(yield* (yield* ConnectorAccess).reading(subscription.id))) return
     yield* requestWake(subscription, { _tag: "Recovered" })
     yield* Effect.logInfo("recovered wake requested")
   }).pipe(Effect.annotateLogs(logAnnotations(subscription)))
@@ -254,16 +258,14 @@ const followRecoveryLocked = (subscription: Subscription.Subscription) =>
 /** Follows the subscription's recovered wake after a delivery attempt frees its queue. */
 export const followRecovery = (id: Ids.SubscriptionId) => Effect.asVoid(withSubscription(id, followRecoveryLocked))
 
-/** Drops a failing wake not yet sent, which has nothing left to say, then follows the recovered wake. */
 const observationRecovered = (id: Ids.SubscriptionId) =>
   withSubscription(id, (subscription) =>
     Effect.gen(function*() {
       const wakes = yield* WakeRepository
-      const waiting = Option.filter(yield* wakes.findUndelivered(subscription.id), (wake) =>
-        wake.reason === "failing" && wake.state === "waiting")
-      if (Option.isSome(waiting)) {
-        yield* wakes.update({ ...waiting.value, state: "dropped" })
-        yield* Effect.logDebug("failing wake dropped").pipe(Effect.annotateLogs("wake", waiting.value.id))
+      const failing = Arr.findLast(yield* wakes.list(subscription.id), (wake) =>
+        wake.reason === "failing" && wake.state !== "dropped" && wake.state !== "replaced")
+      if (Option.isSome(failing) && failing.value.readAgainAt === undefined) {
+        yield* wakes.update({ ...failing.value, readAgainAt: yield* DateTime.now })
       }
       yield* followRecoveryLocked(subscription)
     }))

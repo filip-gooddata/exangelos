@@ -27,10 +27,7 @@ export const interpret = (outcome: Outcome): Verdict => {
     case "NotStarted":
       return failed(`t3 could not start: ${outcome.reason}`)
     case "TimedOut":
-      // A send killed at the limit may already have reached the thread: on 2026-11-25 one arrived six
-      // seconds before its timeout. t3 0.1.7 takes no request id to dedupe a resend on, so the wake
-      // counts as sent rather than risk running it twice.
-      return delivered(`${timedOutReason("t3", outcome)}; the wake may not have arrived and is not resent`)
+      return failed(`${timedOutReason("t3", outcome)}; the wake may not have arrived and is sent again`)
     case "Exited":
       // Seen with t3 0.1.7 (hand check, 2026-11-12): an idle thread exits 0, prints "Sent." and
       // runs the text as its next turn. A busy thread exits 0, prints "Queued." and runs it after
