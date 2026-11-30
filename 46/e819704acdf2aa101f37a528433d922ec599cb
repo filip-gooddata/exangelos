@@ -1,0 +1,37 @@
+apps/daemon/src/Daemon.ts
+  s_81a17864aff105::t_ba88c3be2f431e 198
+docs/spec.md
+  s_81a17864aff105::t_5b4188af262a7b 214
+packages/application/src/subscriptions/Wakes.ts
+  s_81a17864aff105::t_fea6a8d7d5783e 11-12,19
+packages/application/src/subscriptions/daemon/Delivery.ts
+  s_81a17864aff105::t_127849b1817210 38,66,79-80,91-92,180
+packages/application/src/subscriptions/daemon/Intake.ts
+  s_81a17864aff105::t_dcadc20b819a04 229,260
+packages/application/src/subscriptions/useCases/wait.ts
+  s_81a17864aff105::t_962d3cfccca211 7-9,17,19-35,53
+packages/application/test/subscriptions/endToEnd.test.ts
+  s_81a17864aff105::t_dfcc5557f22008 157,181,183,187-191
+packages/application/test/subscriptions/useCases/useCases.test.ts
+  s_81a17864aff105::t_bb2a0241af97e3 189,191,193,197,200-208
+packages/domain/src/Delivery.ts
+  s_81a17864aff105::t_08e6fa7b9484c5 69-70
+packages/domain/src/Wake.ts
+  s_81a17864aff105::t_748690f4bcb95a 27-29
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "46e819704acdf2aa101f37a528433d922ec599cb",
+  "prompts": {},
+  "sessions": {
+    "s_81a17864aff105": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "412349b2-ec6c-4cfe-bcd4-208c287b0e86",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    }
+  }
+}
