@@ -142,6 +142,18 @@ const knownSecrets = (store: Choices["secretStore"]) =>
     })
   ).pipe(Layer.provide(store))
 
+const connectorRuntime = (options: Options) =>
+  Layer.unwrap(
+    Effect.gen(function*() {
+      const paths = yield* Paths.Paths
+      const path = yield* Path.Path
+      return StdioConnectorRuntime.layer({
+        processRecords: path.join(paths.stateDir, "connector-processes"),
+        ...options.runtime
+      })
+    })
+  )
+
 const ports = (options: Options) =>
   Layer.mergeAll(
     officialConnectors(options),
@@ -150,7 +162,7 @@ const ports = (options: Options) =>
     options.serviceManager,
     options.wakeTarget,
     options.sessionTitles,
-    StdioConnectorRuntime.layer(options.runtime)
+    connectorRuntime(options)
   ).pipe(
     Layer.provideMerge(Layer.mergeAll(settings, knownSecrets(options.secretStore), ConnectorDirectoryLive.layer))
   )

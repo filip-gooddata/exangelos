@@ -1,13 +1,16 @@
 import { BunServices } from "@effect/platform-bun"
 import { describe, expect, it } from "@effect/vitest"
-import { Effect, Exit, Fiber, Layer, Logger, Option, References, Schema, Scope, Stream } from "effect"
+import { Effect, Exit, Fiber, Layer, Logger, Option, References, Schedule, Schema, Scope, Stream } from "effect"
 import { ChildProcessSpawner } from "effect/process"
 import type { ChildProcessHandle } from "effect/process/ChildProcessSpawner"
 import { dirname } from "node:path"
 import { fileURLToPath } from "node:url"
 import { ConnectorRuntime } from "@exangelos/application"
-import { ConnectorIcon, StdioConnectorRuntime } from "@exangelos/connector-runtime"
+import { ConnectorIcon, ProcessTree, StdioConnectorRuntime } from "@exangelos/connector-runtime"
+import { spawn } from "node:child_process"
 import * as Fs from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { Template } from "@exangelos/connector-template"
 
 const templateDirectory = dirname(dirname(fileURLToPath(import.meta.resolve("@exangelos/connector-template"))))
@@ -182,6 +185,89 @@ describe("StdioConnectorRuntime", { timeout: 30_000 }, () => {
       yield* Fiber.join(closing).pipe(Effect.timeout("3 seconds"))
       expect(yield* stubborn.isRunning).toBe(false)
     }).pipe(Effect.scoped, Effect.provide(hastyRuntime)))
+
+  const isGone = (pid: number) =>
+    Effect.sync(() => {
+      try {
+        process.kill(pid, 0)
+        return false
+      } catch {
+        return true
+      }
+    }).pipe(Effect.repeat({ until: (gone) => gone, schedule: Schedule.spaced("50 millis"), times: 40 }))
+
+  const tempDirectory = Effect.acquireRelease(
+    Effect.promise(() => Fs.mkdtemp(join(tmpdir(), "exangelos-runtime-"))),
+    (directory) => Effect.promise(() => Fs.rm(directory, { recursive: true, force: true }))
+  )
+
+  it.live("stops the helpers a connector runs in groups of their own, also one started as it stops", () =>
+    Effect.gen(function*() {
+      const directory = yield* tempDirectory
+      const pidFile = join(directory, "helpers")
+      const helpers = Effect.promise(() => Fs.readFile(pidFile, "utf8")).pipe(
+        Effect.map((text) => text.trim().split("\n").map(Number))
+      )
+      const forking = StdioConnectorRuntime.layer({
+        stopTimeout: "500 millis",
+        commandFor: (launch) => {
+          const command = StdioConnectorRuntime.defaultCommand(launch)
+          return { ...command, env: { ...command.env, HELPER_PID_FILE: pidFile } }
+        }
+      }).pipe(Layer.provide(BunServices.layer))
+      const scope = yield* Scope.make()
+      yield* start(launch(`${import.meta.dirname}/fixture`, "forking.ts")).pipe(Scope.provide(scope), Effect.provide(forking))
+      yield* Effect.addFinalizer(() =>
+        Effect.orDie(helpers).pipe(
+          Effect.flatMap((pids) => Effect.sync(() => pids.forEach((pid) => Effect.runSync(Effect.ignore(Effect.try(() => process.kill(-pid, "SIGKILL"))))))),
+          Effect.ignore
+        )
+      )
+      const [first] = yield* helpers
+      expect(yield* isGone(first!)).toBe(false)
+      yield* Scope.close(scope, Exit.void)
+      const all = yield* helpers
+      expect(all).toHaveLength(2)
+      for (const pid of all) expect(yield* isGone(pid)).toBe(true)
+    }).pipe(Effect.scoped))
+
+  it.live("stops what an earlier runtime recorded, also a helper whose connector has exited", () =>
+    Effect.gen(function*() {
+      const directory = yield* tempDirectory
+      const marker = "test-" + Date.now()
+      const pidFile = join(directory, "orphan")
+      // The parent shell exits at once, leaving its helper reparented and only carrying the marker.
+      spawn("sh", ["-c", `"$0" -e 'setInterval(() => {}, 1 << 30)' & echo $! > ${pidFile}`, process.execPath], {
+        detached: true,
+        stdio: "ignore",
+        env: { ...process.env, BUN_BE_BUN: "1", [ProcessTree.markerVariable]: marker }
+      })
+      const orphan = yield* Effect.tryPromise(() => Fs.readFile(pidFile, "utf8")).pipe(
+        Effect.map((text) => Number(text.trim())),
+        Effect.retry({ schedule: Schedule.spaced("50 millis"), times: 40 }),
+        Effect.filterOrFail((pid) => pid > 0)
+      )
+      yield* Effect.addFinalizer(() => Effect.ignore(Effect.try(() => process.kill(orphan, "SIGKILL"))))
+      // An unrelated process that only mentions the marker within longer arguments.
+      const tag = `${ProcessTree.markerVariable}=${marker}`
+      // A single process: the shell waits in its builtin read on a pipe nobody writes to.
+      const bystander = spawn("sh", ["-c", "read line", `x${tag}`, `${tag}-other`], { stdio: ["pipe", "ignore", "ignore"] })
+      yield* Effect.addFinalizer(() => Effect.ignore(Effect.try(() => bystander.kill("SIGKILL"))))
+      const records = join(directory, "records")
+      yield* Effect.promise(async () => {
+        await Fs.mkdir(records)
+        await Fs.writeFile(join(records, `${marker}.json`), JSON.stringify({ connector: "template", marker }))
+      })
+      yield* Layer.build(
+        StdioConnectorRuntime.layer({ processRecords: records, stopTimeout: "1 second" }).pipe(
+          Layer.provide(BunServices.layer)
+        )
+      )
+      expect(yield* isGone(orphan)).toBe(true)
+      expect(bystander.exitCode).toBeNull()
+      expect(bystander.signalCode).toBeNull()
+      expect(yield* Effect.promise(() => Fs.readdir(records))).toEqual([])
+    }).pipe(Effect.scoped))
 
   it.live("refuses a connector that speaks another protocol version", () =>
     Effect.gen(function*() {
