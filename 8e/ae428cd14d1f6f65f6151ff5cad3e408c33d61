@@ -1,0 +1,27 @@
+adapters/wake-targets/src/T3.ts
+  s_81a17864aff105::t_ba89cff705ce15 30
+adapters/wake-targets/test/harnesses.test.ts
+  s_81a17864aff105::t_cbfd303c1dc5ee 37-38,49,63
+packages/application/src/subscriptions/WaitNotices.ts
+  s_81a17864aff105::t_6ecb7932138c58 2,5-8,10-11,14,19,21-22
+packages/application/src/subscriptions/useCases/wait.ts
+  s_81a17864aff105::t_c727f5f78b61c0 18,21-27,30-36,55-56
+packages/application/test/subscriptions/useCases/useCases.test.ts
+  s_81a17864aff105::t_df126bd5ecdcd5 189,195-196,199-200,205
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e66c1fb9ae675d53f813ebab666155d53e7ea714",
+  "prompts": {},
+  "sessions": {
+    "s_81a17864aff105": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "412349b2-ec6c-4cfe-bcd4-208c287b0e86",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    }
+  }
+}
