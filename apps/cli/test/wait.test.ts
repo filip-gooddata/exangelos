@@ -2,6 +2,7 @@
 import { mkdtempSync, rmSync } from "node:fs"
 import { afterAll, describe, expect, it } from "@effect/vitest"
 import { Deferred, Duration, Effect, Exit, Fiber, Layer, Runtime, Scope } from "effect"
+import { Reconnect } from "@exangelos/daemon-client"
 import { daemonServer, run } from "./harness.ts"
 
 const directory = mkdtempSync("/tmp/xng-wait-")
@@ -85,6 +86,26 @@ describe("wait across a daemon restart", () => {
     expect(JSON.parse(result.stdout).error._tag).toBe("DaemonUnreachable")
     expect(result.stderr.split("\n")).toHaveLength(1)
     expect(result.stderr).toMatch(/^The Exangelos daemon has not answered for 1s/)
+    expect(exitCode(result.exit)).toBe(4)
+  }, 20_000)
+
+  it("keeps waiting past the deadline while a daemon process holds the lock, and gives up once it is gone", async () => {
+    const path = `${directory}/stuck.sock`
+    const started = Date.now()
+    const result = await Effect.gen(function*() {
+      const stuck = yield* Scope.make()
+      yield* Layer.buildWithScope(daemonServer(path, { Wait: () => Effect.interrupt, ServiceStatus: () => Effect.never }), stuck)
+      yield* Effect.forkChild(Effect.andThen(Effect.sleep("2500 millis"), Scope.close(stuck, Exit.void)))
+      return yield* Effect.promise(() =>
+        run(["wait", "sub_7f3k"], {
+          socket: { path, serve: false },
+          patience: Duration.seconds(1),
+          daemonAlive: Reconnect.holdsSocketLock(path)
+        })
+      )
+    }).pipe(Effect.scoped, Effect.runPromise)
+    expect(Date.now() - started).toBeGreaterThan(2_500)
+    expect(result.stderr).toMatch(/^The Exangelos daemon has not answered for 3s/)
     expect(exitCode(result.exit)).toBe(4)
   }, 20_000)
 })
