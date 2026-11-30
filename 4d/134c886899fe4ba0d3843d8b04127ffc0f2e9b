@@ -1,0 +1,33 @@
+connectors/teams/README.md
+  s_d58aa2b6c7a621::t_f7cb483db592b9 60-67
+connectors/teams/connector.json
+  s_d58aa2b6c7a621::t_df9f88b8c97854 3
+connectors/teams/runtime/bridge.py
+  s_792cf20ed3ffee::t_2f8a8d6a87ff94 6-7,182-194,205,289-304,513-519,521,548,555-556,563-564
+connectors/teams/runtime/test_portable.py
+  s_792cf20ed3ffee::t_6427688734ba09 74-114
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4d134c886899fe4ba0d3843d8b04127ffc0f2e9b",
+  "prompts": {},
+  "sessions": {
+    "s_792cf20ed3ffee": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a21764-0a1a-7de2-9106-46f5bf64da74",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    },
+    "s_d58aa2b6c7a621": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a22cb4-8ad3-7ff1-9545-3a79611662a6",
+        "model": "gpt-6-luna"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    }
+  }
+}
