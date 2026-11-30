@@ -250,7 +250,8 @@ describe("StdioConnectorRuntime", { timeout: 30_000 }, () => {
       yield* Effect.addFinalizer(() => Effect.ignore(Effect.try(() => process.kill(orphan, "SIGKILL"))))
       // An unrelated process that only mentions the marker within longer arguments.
       const tag = `${ProcessTree.markerVariable}=${marker}`
-      const bystander = spawn("sh", ["-c", "sleep 600; :", `x${tag}`, `${tag}-other`], { stdio: "ignore" })
+      // A single process: the shell waits in its builtin read on a pipe nobody writes to.
+      const bystander = spawn("sh", ["-c", "read line", `x${tag}`, `${tag}-other`], { stdio: ["pipe", "ignore", "ignore"] })
       yield* Effect.addFinalizer(() => Effect.ignore(Effect.try(() => bystander.kill("SIGKILL"))))
       const records = join(directory, "records")
       yield* Effect.promise(async () => {
