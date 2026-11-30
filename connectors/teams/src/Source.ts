@@ -55,15 +55,17 @@ const processOutcome = (stage: "spawn" | "stdout" | "exit", error: PlatformError
 
 const deadlineMs = 45_000
 
-const awakeDeadline = (expires: number) => Effect.gen(function*() {
+type ReadProgress = { opening: boolean; expires: number; maximum: number }
+
+const awakeDeadline = (progress: ReadProgress) => Effect.gen(function*() {
   let remaining
-  while ((remaining = expires - performance.now()) > 0) {
+  while ((remaining = progress.expires - performance.now()) > 0) {
     yield* Effect.sleep(Math.ceil(remaining))
   }
   return yield* Effect.fail<Outcome>({ stage: "deadline", exception: "TimeoutError" })
 })
 
-const runBridge = (command: Operation, request: unknown, progress: { opening: boolean }) => Effect.gen(function*() {
+const runBridge = (command: Operation, request: unknown, progress: ReadProgress) => Effect.gen(function*() {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
   const child = yield* spawner.spawn(ChildProcess.make("python3", [
     fileURLToPath(new URL("../runtime/bridge.py", import.meta.url)), command, "--diagnostic", "--progress"
@@ -73,7 +75,17 @@ const runBridge = (command: Operation, request: unknown, progress: { opening: bo
     stderr: "pipe", forceKillAfter: "1 second"
   })).pipe(Effect.mapError(error => processOutcome("spawn", error)))
   yield* child.stderr.pipe(Stream.runForEach(chunk => Effect.sync(() => {
-    progress.opening = chunk.length > 0 && chunk.every(byte => byte === 1 || byte === 2) && chunk[chunk.length - 1] === 1
+    if (!chunk.every(byte => byte === 1 || byte === 2 || byte === 3)) {
+      progress.opening = false
+      return
+    }
+    for (const byte of chunk) {
+      progress.opening = byte === 1
+      if (byte === 3 && command === "configured-snapshot") {
+        const now = performance.now()
+        if (now < progress.expires) progress.expires = Math.min(progress.maximum, now + deadlineMs)
+      }
+    }
   })), Effect.ignore, Effect.forkScoped)
   let bytes = 0
   const decoder = new TextDecoder("utf-8", { fatal: true })
@@ -97,9 +109,9 @@ const bridge = <A, E>(command: Operation, request: unknown, decode: (input: unkn
   Effect.gen(function*() {
     const attempt = Effect.suspend(() => {
       const started = { wall: Date.now(), monotonic: performance.now() }
-      const progress = { opening: false }
+      const progress = { opening: false, expires: started.monotonic + deadlineMs, maximum: started.monotonic + deadlineMs + 40_000 }
       return runBridge(command, request, progress).pipe(
-        Effect.raceFirst(awakeDeadline(started.monotonic + deadlineMs)),
+        Effect.raceFirst(awakeDeadline(progress)),
         Effect.mapError((outcome): Outcome => outcome.stage === "deadline" && progress.opening
           ? { ...outcome, stage: "profile-open" } : outcome),
         Effect.tapError(outcome => Effect.sync(() => recordFailure(command, started, outcome))),

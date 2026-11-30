@@ -36,6 +36,22 @@ class PortableTests(unittest.TestCase):
             with self.assertRaises(b.ReadDeadline):
                 callback()
 
+    def test_verified_progress_extends_read_only_to_original_hard_limit(self):
+        with patch.object(b.time, 'monotonic', side_effect=[0, 4, 30, 40, 65, 80]), \
+             patch.object(b.signal, 'signal') as install, patch.object(b.signal, 'setitimer') as timer, \
+             patch.object(b.os, 'write') as marker:
+            progress = b.arm_read_deadline(40)
+            alarm = install.call_args.args[1]
+            progress()
+            marker.assert_not_called()
+            progress()
+            marker.assert_called_once_with(2, b'\x03')
+            alarm()
+            timer.assert_called_with(b.signal.ITIMER_REAL, 30)
+            progress()
+            with self.assertRaises(b.ReadDeadline):
+                alarm()
+
     def install(self, data=None, path=None):
         path = path or self.cache
         path.mkdir(parents=True,exist_ok=True)
