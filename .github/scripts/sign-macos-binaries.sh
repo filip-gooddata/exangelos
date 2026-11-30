@@ -14,6 +14,9 @@ set -euo pipefail
 identity=$1
 release=$2
 identifier=dev.exangelos.cli
+team=54C226MZF6
+# Must hold for every release, so a certificate from another team cannot change the designated requirement.
+requirement="identifier \"$identifier\" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] and certificate leaf[field.1.2.840.113635.100.6.1.13] and certificate leaf[subject.OU] = \"$team\""
 entitlements=$(cd "$(dirname "$0")/../.." && pwd)/packaging/macos/cli.entitlements
 version=$(sed -n 's/^.*  exangelos-\(.*\)-darwin-arm64\.tar\.gz$/\1/p' "$release/SHA256SUMS")
 test -n "$version" || { echo "SHA256SUMS lists no darwin-arm64 archive" >&2; exit 1; }
@@ -38,12 +41,14 @@ for arch in arm64 x64; do
 
   codesign --verify --strict --verbose=2 "$binary"
   details=$(codesign -dvv "$binary" 2>&1)
-  grep -E '^(Identifier|CodeDirectory|Signature|Authority|Timestamp|TeamIdentifier)=?' <<< "$details" || true
+  grep -E '^(Identifier|CodeDirectory|Signature|Timestamp|TeamIdentifier)=?' <<< "$details" || true
   grep -qxF "Identifier=$identifier" <<< "$details" || { echo "$archive: wrong identifier" >&2; exit 1; }
   grep -qE '^CodeDirectory .*flags=0x[0-9a-f]+\([^)]*runtime' <<< "$details" || { echo "$archive: no hardened runtime" >&2; exit 1; }
   if [ "$identity" != - ]; then
     grep -qxF "Authority=$identity" <<< "$details" || { echo "$archive: not signed by the expected identity" >&2; exit 1; }
     grep -q '^Timestamp=' <<< "$details" || { echo "$archive: no secure timestamp" >&2; exit 1; }
+    codesign --verify --strict -R="$requirement" "$binary" ||
+      { echo "$archive: does not satisfy the fixed Developer ID requirement for team $team" >&2; exit 1; }
   fi
   echo "Designated requirement of $archive:"
   codesign -d -r- "$binary" 2>&1 | grep -E '^(# )?designated'
