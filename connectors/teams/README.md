@@ -57,3 +57,11 @@ On macOS and Linux, a failed cache inspection saves the latest failure in `diagn
 On macOS the connector reads the icon from the installed Microsoft Teams app bundle without opening the app. It looks for the current Teams app first, then classic Teams. It converts the icon in memory and serves a 128 × 128 PNG to the panel. If the icon is unavailable, the panel shows initials.
 
 The connector ships without vendor artwork. The Teams icon is a trademark of Microsoft. Displaying it from a local installation still carries trademark risk and does not imply endorsement.
+
+On supported macOS volumes, Teams 0.4.5 records the volume UUID when it
+verifies a selection. A reboot can then change the device number while the
+same directory, account, subscription and cursor remain valid. An older pin
+can acquire this binding only while its original directory identity still
+matches. If the device number changed before that happened, select the
+original conversation again and create a subscription for a fresh baseline.
+That baseline can miss events since the previous cursor.

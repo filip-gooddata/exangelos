@@ -3,6 +3,8 @@ import sys
 try:
     import resource
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    import ctypes
+    import struct
     import fcntl
     import json
     import os
@@ -177,6 +179,19 @@ def open_profile(path):
             os.write(2, b'\x02')
 
 
+def volume_uuid(directory):
+    if sys.platform != 'darwin':
+        return None
+    # sys/attr.h: ATTR_VOL_INFO | ATTR_VOL_UUID on the already verified descriptor.
+    attrs = struct.pack('=HHIIIII', 5, 0, 0, 0x80040000, 0, 0, 0)
+    result = ctypes.create_string_buffer(20)
+    libc = ctypes.CDLL(None)
+    if not hasattr(libc, 'fgetattrlist') or libc.fgetattrlist(directory, attrs, result, len(result), 0) != 0:
+        return None
+    size, uuid = struct.unpack('=I16s', result.raw)
+    return uuid.hex() if size == len(result) and any(uuid) else None
+
+
 def acquire(path, reuse=None, on_progress=None):
     directory = open_profile(path)
     try:
@@ -187,6 +202,7 @@ def acquire(path, reuse=None, on_progress=None):
         identity = [info.st_dev, info.st_ino]
         if hasattr(info, 'st_birthtime'):
             identity.append(info.st_birthtime)
+        identity = identity, volume_uuid(directory)
         if view is None:
             require(reuse is not None and storage['reused'])
             return identity, None
@@ -268,6 +284,22 @@ def binding(fd, key, kind, scope, value=None):
         if value:
             save_config(fd, name, [value, native.token(key, kind+'-v1', scope, value)])
         return value
+
+
+def physical_epoch(fd, key, path, observed, *, enroll=False):
+    legacy, volume = observed
+    if sys.platform != 'darwin':
+        return legacy
+    # The numeric device remains part of existing HMAC inputs. Remember which
+    # volume owned that number for this directory; a clone gets a distinct epoch.
+    slot = native.token(key, 'physical-slot-v1', str(path), legacy[1:])
+    saved = binding(fd, key, 'volume', slot)
+    if saved is None:
+        if enroll and volume is not None:
+            binding(fd, key, 'volume', slot, [volume, legacy[0]])
+        return legacy
+    native.check(volume is not None, 24)
+    return [saved[1] if volume == saved[0] else volume, *legacy[1:]]
 
 
 def message_parent(fd, key, pin, message, parent=None):
@@ -478,8 +510,15 @@ def run(command, on_progress=None):
             native.check(read_config(fd, state.name) == key.hex(), 24)
             return result
 
+        observations = {}
+
+        def profile_identity(path, result):
+            observed, tables = result
+            observations[str(path)] = observed
+            return physical_epoch(fd, key, path, observed), tables
+
         def read_profile(path):
-            return outside_state_lock(acquire, path)
+            return profile_identity(path, outside_state_lock(acquire, path))
 
         if reference:
             pin, name, verified_group = resolve(fd, key, reference, outside_state_lock(choices, cache), account, read_profile)
@@ -506,21 +545,23 @@ def run(command, on_progress=None):
                 result = outside_state_lock(lambda p: acquire(p, reuse if conditional else None, on_progress), path)
                 if conditional:
                     native.check(bound == group_binding(), 33)
-                return result
+                return profile_identity(path, result)
 
             name, rows, status = pinned(fd,key,scope,pin,cache,account,consent,read_pinned_profile)
-            if rows is None:
-                return {'unchanged': request['previous']}
             if capture_digest is not None:
                 status['generation'] = native.token(key, 'snapshot-v1', scope, consent, group_binding(), capture_digest)
             if command == 'resolve':
                 check_description(status)
+        epoch = physical_epoch(fd, key, pin['cache'], observations[pin['cache']], enroll=True)
+        native.check(epoch == pin['physical'], 24)
         if command == 'resolve':
             if 'message' in pin and pin['root']:
                 name = f"Thread for message {pin['message']} in {name}"
             elif pin['root']:
                 name = f"Replies in {name} (root {pin['root']})"
             return {'scope':scope,'label':name}
+        if rows is None:
+            return {'unchanged': request['previous']}
         return {'scope':scope,'includeMessagePreview':consent,'messages':rows,
                 **status}
     finally:
