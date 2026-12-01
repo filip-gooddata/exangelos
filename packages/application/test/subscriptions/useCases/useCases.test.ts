@@ -283,20 +283,24 @@ describe("subscription use cases", () => {
 
   it.effect("renew keeps a waiter running past the old deadline and moves the update cap and expiry sweep", () =>
     Effect.gen(function*() {
+      const settings = yield* SettingsStore
+      const current = yield* settings.read
+      const lifetime = Duration.minutes(3)
+      yield* settings.write({ ...current, limits: { ...current.limits, lifetime } })
       const now = yield* DateTime.now
-      const oldExpiry = DateTime.addDuration(now, Duration.hours(2))
+      const oldExpiry = DateTime.addDuration(now, Duration.minutes(2))
       const { id } = yield* subscribed({ until: oldExpiry })
       const waiting = yield* Effect.forkChild(wait(ownActor, { id }))
-      yield* TestClock.adjust(Duration.hours(1))
+      yield* TestClock.adjust(Duration.minutes(1))
       const renewedAt = yield* DateTime.now
       const renewed = yield* renew(ownActor, { id })
 
-      expect(renewed.expiresAt).toEqual(DateTime.addDuration(renewedAt, Duration.days(7)))
+      expect(renewed.expiresAt).toEqual(DateTime.addDuration(renewedAt, lifetime))
       expect(yield* wakeReasons(id)).toEqual([])
       const updated = yield* update(ownActor, { id, until: DateTime.addDuration(now, Duration.days(30)) })
       expect(updated.expiresAt).toEqual(renewed.expiresAt)
 
-      yield* TestClock.adjust(Duration.hours(1))
+      yield* TestClock.adjust(Duration.minutes(1))
       yield* sweepLimits
       expect((yield* stored(id)).state._tag).toBe("Active")
       expect(waiting.pollUnsafe()).toBeUndefined()
