@@ -1,0 +1,43 @@
+apps/cli/src/commands/Output.ts
+  s_620783067c497e::t_568c28205fa75f 1,41,93-94
+apps/cli/test/agent.test.ts
+  s_620783067c497e::t_2a43db150e3357 136-145
+apps/daemon/src/ContractErrors.ts
+  s_620783067c497e::t_fe420a3b28c430 108-112,115-117
+apps/daemon/src/Handlers.ts
+  s_620783067c497e::t_dae16b474aa39d 147-151
+apps/daemon/test/Daemon.test.ts
+  s_620783067c497e::t_24e9268d66f44c 139-145
+docs/spec.md
+  s_620783067c497e::t_5c46ddece827df 193
+packages/application/src/subscriptions/useCases/control.ts
+  s_620783067c497e::t_0b3dc050daf1c1 2,8,40-46
+packages/application/test/subscriptions/useCases/useCases.test.ts
+  s_620783067c497e::t_6c5458a89eacab 9,312-344
+packages/contracts/src/DaemonContract.ts
+  s_620783067c497e::t_cb72fde275b6f3 49-52,204
+packages/domain/src/Lifecycle.ts
+  s_620783067c497e::t_2c24a147fbe7e7 7,141-145,149-153
+packages/domain/src/Refusal.ts
+  s_620783067c497e::t_3dbe14f8b4eb60 37-40
+packages/domain/test/Lifecycle.test.ts
+  s_620783067c497e::t_4c692d81ef7bb9 102-109
+skills/exangelos/SKILL.md
+  s_620783067c497e::t_711b11612fb4dd 87
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "103c06c633aab54f39655ee7eaf0e26187558483",
+  "prompts": {},
+  "sessions": {
+    "s_620783067c497e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23238-23f7-78b0-b2ad-fbae21c3f76f",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    }
+  }
+}
