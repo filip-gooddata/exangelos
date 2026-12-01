@@ -70,6 +70,7 @@ export const handlers = DaemonContract.AgentGroup.toLayer({
       id,
       wakeTarget: { harness: id === "sub_cc" ? "claude-code" as const : "t3" as const, sessionId: "s-1" }
     }),
+  Renew: notFaked,
   Retarget: notFaked,
   Cancel: notFaked,
   SetEventAlerts: ({ id, eventAlerts }) =>

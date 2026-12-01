@@ -1,4 +1,4 @@
-import { Console, Data, Effect, Runtime, Schema } from "effect"
+import { Console, Data, DateTime, Effect, Runtime, Schema } from "effect"
 import { Flag, GlobalFlag } from "effect/cli"
 import type { RpcClientError } from "effect/rpc"
 import { DaemonContract, WakeText } from "@exangelos/contracts"
@@ -38,6 +38,7 @@ const ContractError = Schema.Union([
   DaemonContract.SimilarSubscriptions,
   DaemonContract.SubjectChanged,
   DaemonContract.TransitionRefused,
+  DaemonContract.ExpiryWouldNotExtend,
   DaemonContract.BacklogOverLimit,
   DaemonContract.OfficialFetchFailed,
   DaemonContract.ImportFailed,
@@ -89,6 +90,8 @@ export const failureMessage = (failure: Failure, subscription?: string): string 
       return `${failure.message} The subscription is ${failure.state._tag.toLowerCase()}; run \`${command} show ${
         subscription ?? "<subscription>"
       }\` to see it.`
+    case "ExpiryWouldNotExtend":
+      return `The current expiry of ${DateTime.formatIso(failure.expiresAt)} already covers a full configured lifetime from now.`
     case "BacklogOverLimit":
       return backlogOverLimitMessage(subscription ?? "<subscription>", failure)
     case "OfficialFetchFailed":

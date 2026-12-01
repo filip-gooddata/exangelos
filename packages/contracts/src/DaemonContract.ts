@@ -46,6 +46,10 @@ export class TransitionRefused extends Schema.TaggedError<TransitionRefused>()("
   message: Schema.String
 }) {}
 
+export class ExpiryWouldNotExtend extends Schema.TaggedError<ExpiryWouldNotExtend>()("ExpiryWouldNotExtend", {
+  expiresAt: Schema.DateTimeUtc
+}) {}
+
 export class BacklogOverLimit extends Schema.TaggedError<BacklogOverLimit>()("BacklogOverLimit", {
   pending: Schema.Int,
   limit: Schema.Int,
@@ -194,6 +198,12 @@ export class Resume extends Rpc.make("Resume", {
   error: Schema.Union([SubscriptionNotFound, InvalidRequest, TransitionRefused, BacklogOverLimit])
 }) {}
 
+export class Renew extends Rpc.make("Renew", {
+  payload: id,
+  success: Subscription.Subscription,
+  error: Schema.Union([SubscriptionNotFound, InvalidRequest, TransitionRefused, ExpiryWouldNotExtend])
+}) {}
+
 export class Retarget extends Rpc.make("Retarget", {
   payload: { ...id, target: TargetChoice },
   success: Subscription.Subscription,
@@ -223,6 +233,7 @@ export class AgentGroup extends RpcGroup.make(
   Wait,
   Pause,
   Resume,
+  Renew,
   Retarget,
   Cancel,
   SetEventAlerts

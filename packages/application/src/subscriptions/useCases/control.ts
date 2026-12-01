@@ -1,10 +1,11 @@
 import { DateTime, Effect, Option } from "effect"
-import { Lifecycle, Session, Subscribe } from "@exangelos/domain"
+import { Lifecycle, Refusal, Session, Subscribe } from "@exangelos/domain"
 import type { Ids, Subscription } from "@exangelos/domain"
 import { EventRepository } from "../../ports/EventRepository.ts"
 import { SubscriptionRepository } from "../../ports/SubscriptionRepository.ts"
 import { HumanRequired } from "../Errors.ts"
 import { currentLimits } from "../Limits.ts"
+import { commit } from "../Transitions.ts"
 import { load, locked, record, type Target, targetFlag } from "./shared.ts"
 import { requireKnown } from "../../settings/harnesses.ts"
 
@@ -29,6 +30,22 @@ export const resume = (actor: Session.Actor, request: ById) =>
       Lifecycle.resume(subscription, oldestPending, yield* DateTime.now, yield* currentLimits)
     )
     return yield* record(actor, "resume", Option.some(subscription), step)
+  }))
+
+export const renew = (actor: Session.Actor, request: ById) =>
+  locked(request.id, Effect.gen(function*() {
+    const subscription = yield* load(request.id)
+    const limits = yield* currentLimits
+    const now = yield* DateTime.now
+    if (subscription.state._tag === "Active") {
+      const expired = Lifecycle.expire(subscription, now)
+      if (Option.isSome(expired)) {
+        yield* Effect.uninterruptible(commit(Option.some(subscription), expired.value))
+        return yield* new Refusal.NotAllowed({ action: "renew", state: "Expired" })
+      }
+    }
+    const step = yield* Effect.fromResult(Lifecycle.renew(subscription, now, limits))
+    return yield* record(actor, "renew", Option.some(subscription), step, { at: now })
   }))
 
 export const cancel = (actor: Session.Actor, request: ById) =>
@@ -77,5 +94,5 @@ export const setEventAlerts = (actor: Session.Actor, request: ById & { readonly 
     return yield* record(actor, "eventAlerts", Option.some(subscription), {
       subscription: { ...subscription, eventAlerts: request.eventAlerts },
       wake: Option.none()
-    }, request.eventAlerts ? "on" : "off")
+    }, { detail: request.eventAlerts ? "on" : "off" })
   }))

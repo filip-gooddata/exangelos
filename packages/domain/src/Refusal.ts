@@ -34,7 +34,11 @@ export class BacklogOverLimit extends Schema.TaggedError<BacklogOverLimit>()("Ba
   through: Schema.Int
 }) {}
 
+export class ExpiryWouldNotExtend extends Schema.TaggedError<ExpiryWouldNotExtend>()("ExpiryWouldNotExtend", {
+  expiresAt: Schema.DateTimeUtc
+}) {}
+
 export class NotAllowed extends Schema.TaggedError<NotAllowed>()("NotAllowed", {
-  action: Schema.Literals(["pause", "resume", "end", "cancel"]),
+  action: Schema.Literals(["pause", "resume", "renew", "end", "cancel"]),
   state: Schema.String
 }) {}

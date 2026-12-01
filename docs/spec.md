@@ -14,7 +14,7 @@ Exangelos is a daemon on your machine that agents subscribe through. An agent se
 
 Agents reach the daemon through the `exangelos` command (alias `xng`) and through an MCP server. You reach it through a menu bar panel on macOS, a window on Linux, and the same command. The panel shows every subscription with its intent, its events, its wakes and its history, and it is where you import, enable and configure connectors. You get a desktop alert only when something needs you.
 
-Subscriptions cannot pile up unnoticed. Each one expires after at most 7 days unless resumed, pauses when its backlog grows past 20 events or 24 hours, and tells its session once when it stops for any reason the session did not cause.
+Subscriptions cannot pile up unnoticed. Each one expires after at most one configured lifetime (7 days by default) unless renewed or resumed, pauses when its backlog grows past 20 events or 24 hours, and tells its session once when it stops for any reason the session did not cause.
 
 Version 1 ships six official connectors (github-pr, github-repo, jira, file-watch, slack, teams) and a connector template, and it replaces pr-watch for you.
 
@@ -178,7 +178,7 @@ The application uses Effect's clock and scheduling for every timer, so tests dri
 The daemon stores four records. Fields are as in the domain model:
 
 - Connector: name and version from the manifest; origin (official release, archive file, https link, directory, git repository at a ref, dev link); digest (sha256 of its files); trust (inert, enabled, dev); catalogue (event types, subscription parameters, configuration fields); configuration (one per connector: missing, set, or rejected by the source); process (stopped, running, restarting, failing). A connector is available when it is enabled or dev, its configuration is set and its process runs.
-- Subscription: id `sub_…`; connector by name; parameters validated and normalised by the connector; subject and label named by the connector; intent (required, one line); selected event types (all by default); wake target (harness and session id, or none); expires at (at most 7 days after the start or the last resume); max events (optional); state with reason (active, paused, expired, ended, cancelled); cursor; waiting (why the connector waits for the subject to appear, while it does); acked through; changes (each create, update, ack, pause, resume, retarget, cancel and event alerts change with actor and time).
+- Subscription: id `sub_…`; connector by name; parameters validated and normalised by the connector; subject and label named by the connector; intent (required, one line); selected event types (all by default); wake target (harness and session id, or none); expires at (at most one configured lifetime after creation, renewal or resume); max events (optional); state with reason (active, paused, expired, ended, cancelled); cursor; waiting (why the connector waits for the subject to appear, while it does); acked through; changes (each create, update, ack, pause, resume, renew, retarget, cancel and event alerts change with actor and time).
 - Event: id `evt_…`; number (1, 2, 3 within its subscription); type; occurred at; received at; one-line summary from the connector; payload in the shape its event type declares; optional link; dedupe key. An event is pending while its number is above the subscription's acked through.
 - Wake: subscription; reason (events, paused, expired, suspended, ended, cancelled); through (the last event number it covers); state (waiting, sending, delivered, replaced, dropped); attempts (count, last error, time of the next attempt). A subscription has at most one undelivered wake. A wake describes the subscription as it is when sent and never carries the intent.
 
@@ -190,6 +190,7 @@ Only an active subscription is watched. Active, paused and expired are open; end
 | active | The backlog reaches 20 events, or its oldest event is 24 hours old. | paused | one, with the ack and resume commands |
 | active | An actor pauses it. | paused | one, unless its own session paused it |
 | paused, expired | An actor resumes it and the backlog is under the limit. | active | none |
+| active | An actor renews it before its expiry time and the new deadline is later. | active | none |
 | active | The expiry time passes. | expired | one, with the resume command |
 | paused | The expiry time passes. | expired | none, it was told when it paused |
 | active | The connector ends it, or it reaches its max events. | ended | one, with the reason |
@@ -203,7 +204,7 @@ The daemon enforces rules 1 to 21 of the confirmed domain model:
 1. A subscribe call needs an available connector and an intent. The connector validates the parameters and names the subject. If the connector is an official one that is not installed yet, that call downloads, checks and enables it. The tray shows the intent on every subscription. The daemon returns it when a session shows or lists subscriptions and never repeats it in a wake.
 2. The CLI and the MCP server read the calling session from the environment and store it as the wake target. A T3 Code thread wins when sessions are nested. One flag names another target, and another makes the subscription pull-only. With no session and no flag the call fails and says why.
 3. The daemon refuses a subscribe call when an open subscription has the same connector, subject and wake session, and lists what it found with each one's parameters. Resubmitting with those ids creates the second subscription, provided the ids cover every match at that moment. Subscriptions of other sessions do not count.
-4. A subscription expires 7 days after it starts or was last resumed. The agent can ask for less with an end time, a number of events, or a single event.
+4. A subscription expires one configured lifetime after creation, renewal or resume (7 days by default). The agent can ask for less with an end time, a number of events, or a single event.
 5. An agent can change a subscription's event types, limits, intent and parameters, as long as the connector still reports the same subject.
 6. The daemon keeps a reported event when its type is selected and its dedupe key is new for that subscription. It numbers the event and stores it together with the connector's cursor.
 7. An event stays pending until an actor acknowledges up to its number or beyond.
@@ -217,7 +218,7 @@ The daemon enforces rules 1 to 21 of the confirmed domain model:
 15. A paused or expired subscription is not watched. The daemon stops the connector's watch and keeps the cursor. On resume the connector continues from the cursor and reports what changed meanwhile, where the source can tell.
 16. While a connector is unavailable its active subscriptions are suspended, and they continue from their cursors when it returns. A connector is unavailable when it is inert after a file change, disabled or removed by you, crash-looping, or its configuration is missing or rejected. After 1 hour each affected session gets one wake.
 17. The connector ends a subscription when its subject is finished or can no longer be watched. The daemon ends it at the requested number of events.
-18. Every session can see every subscription, and the default list shows its own. Any session may update, acknowledge, pause, resume, retarget or cancel any subscription. The daemon records who did. This is a convention, not a security boundary.
+18. Every session can see every subscription, and the default list shows its own. Any session may update, acknowledge, pause, resume, renew, retarget or cancel any subscription. The daemon records who did. This is a convention, not a security boundary.
 19. Only you import, enable, disable and remove connectors, in the tray or the CLI. A third-party connector starts inert and returns to inert when its files change. An official connector is enabled once its checksum matches the one the binary carries.
 20. Connectors are configured in the tray or through the CLI. The CLI reads each secret from a command, a file, or a hidden prompt for you. An agent names the command or the file, such as `gh auth token` or the file T3's secret input writes, so it sets a secret without seeing it. The MCP server has no tools for connector management or configuration.
 21. You get a desktop alert when a connector waits to be enabled, keeps failing or has its credentials rejected, and when an official connector's checksum does not match. A wake target that stays unreachable raises no alert. The tray shows the waiting wake, and the backlog rule catches a session that is gone for good. Event alerts are off unless a setting turns them on, globally or for one subscription. You may switch them for any subscription; a session may switch them only for a subscription it created. Only you change settings, including the global event alerts setting and the default limits, in the tray or the CLI. The daemon refuses a change from an agent session, as with connectors (rule 19). Sessions can still read settings.
@@ -384,6 +385,7 @@ Agent and person commands (daemon service contract):
 | `exangelos ack <sub> --through N` | acknowledge through event N |
 | `exangelos wait <sub>` | block until there is something to say; print the wake text. Keeps waiting across a daemon restart; exits 3 when the subscription is gone and 4 when no daemon answers for 5 minutes and no daemon process is alive |
 | `exangelos pause <sub>`, `resume <sub>`, `cancel <sub>` | change state |
+| `exangelos renew <sub>` | give an active subscription a fresh configured lifetime before it expires |
 | `exangelos retarget <sub>` | set a new wake target with `--target`, or make it pull-only with `--pull-only` |
 
 Commands for you only (not offered through MCP):

@@ -104,6 +104,17 @@ export const transitionRefused = (id: Ids.SubscriptionId) => (e: Refusal.NotAllo
     })
   })
 
+export const renewalRefused = (id: Ids.SubscriptionId) => (error: Refusal.NotAllowed) =>
+  error.state === "Expired"
+    ? Effect.fail(new Contract.TransitionRefused({
+      state: { _tag: "Expired" },
+      message: "Cannot renew a subscription that has expired."
+    }))
+    : transitionRefused(id)(error)
+
+export const expiryWouldNotExtend = (error: Refusal.ExpiryWouldNotExtend) =>
+  Effect.fail(new Contract.ExpiryWouldNotExtend({ expiresAt: error.expiresAt }))
+
 export const backlogOverLimit = (e: Refusal.BacklogOverLimit) =>
   Effect.gen(function*() {
     const limits = yield* currentLimits

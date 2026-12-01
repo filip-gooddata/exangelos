@@ -4,7 +4,7 @@ import type { EventType, ConnectorName, SubscriptionId } from "./Ids.ts"
 import type { Limits } from "./Limits.ts"
 import type { Connector, ObservationFailure } from "./Connector.ts"
 import * as ConnectorRules from "./ConnectorRules.ts"
-import { BacklogOverLimit, NotAllowed } from "./Refusal.ts"
+import { BacklogOverLimit, ExpiryWouldNotExtend, NotAllowed } from "./Refusal.ts"
 import { type Actor, sameSession, type Target } from "./Session.ts"
 import type { EndReason, PauseReason, State, Subscription } from "./Subscription.ts"
 import type { Why } from "./Wake.ts"
@@ -136,6 +136,21 @@ export const resume = (
     },
     wake: Option.none()
   })
+}
+
+export const renew = (
+  subscription: Subscription,
+  now: DateTime.Utc,
+  limits: Limits
+): Result.Result<Step, NotAllowed | ExpiryWouldNotExtend> => {
+  if (subscription.state._tag !== "Active" || DateTime.isGreaterThanOrEqualTo(now, subscription.expiresAt)) {
+    return notAllowed("renew", subscription)
+  }
+  const expiresAt = DateTime.addDuration(now, limits.lifetime)
+  if (DateTime.isLessThanOrEqualTo(expiresAt, subscription.expiresAt)) {
+    return Result.fail(new ExpiryWouldNotExtend({ expiresAt: subscription.expiresAt }))
+  }
+  return Result.succeed({ subscription: { ...subscription, expiresAt }, wake: Option.none() })
 }
 
 export const expire = (subscription: Subscription, now: DateTime.Utc): Option.Option<Step> => {

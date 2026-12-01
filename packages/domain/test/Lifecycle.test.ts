@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest"
-import { Option, Result } from "effect"
+import { Duration, Option, Result } from "effect"
 import { Ids, Lifecycle } from "../src/index.ts"
 import { alice, at, bob, later, limits, connector, start, subscription } from "./fixtures.ts"
 
@@ -80,6 +80,49 @@ describe("Lifecycle", () => {
       pending: 20,
       through: 20
     })
+  })
+
+  it("renews from now using the configured lifetime and preserves the rest of the watch", () => {
+    const active = subscription({
+      expiresAt: later(now, "1 hour"),
+      cursor: "c-41",
+      waiting: "Waiting for the subject",
+      eventTypes: [Ids.EventType.make("checks.failed")],
+      maxEvents: 8,
+      lastNumber: 4,
+      ackedThrough: 2,
+      eventAlerts: true
+    })
+    expect(step(Lifecycle.renew(active, now, { ...limits, lifetime: Duration.days(3) }))).toEqual({
+      subscription: { ...active, expiresAt: later(now, "3 days") },
+      wake: Option.none()
+    })
+  })
+
+  it("refuses renewal when a fresh lifetime would leave the expiry equal or earlier", () => {
+    const active = subscription({ expiresAt: later(now, "1 hour") })
+    for (const lifetime of [Duration.minutes(59), Duration.hours(1)]) {
+      expect(Result.flip(Lifecycle.renew(active, now, { ...limits, lifetime })).pipe(Result.getOrThrow))
+        .toMatchObject({ _tag: "ExpiryWouldNotExtend", expiresAt: active.expiresAt })
+    }
+  })
+
+  it("refuses renewal at the deadline and outside the active state", () => {
+    const unavailable = [
+      subscription({ expiresAt: now }),
+      subscription({ expiresAt: start }),
+      subscription({ state: { _tag: "Paused", reason: { _tag: "Actor", actor: byAlice } } }),
+      subscription({ state: { _tag: "Expired" } }),
+      subscription({ state: { _tag: "Ended", reason: { _tag: "MaxEvents" } } }),
+      subscription({ state: { _tag: "Cancelled", actor: byAlice } })
+    ]
+    for (const watch of unavailable) {
+      expect(Result.flip(Lifecycle.renew(watch, now, limits)).pipe(Result.getOrThrow)).toMatchObject({
+        _tag: "NotAllowed",
+        action: "renew",
+        state: watch.state._tag
+      })
+    }
   })
 
   it("active -> expired: passing the expiry time wakes with the resume command", () => {

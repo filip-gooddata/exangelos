@@ -84,7 +84,8 @@ A push needs no new subscription: the subscription follows the new head.
 - Merged or closed PR, or a Jira issue that is gone: the connector ends the subscription and the wake gives the reason.
 - Work done, or the human says stop: `exangelos cancel <sub>`.
 - Backlog: at 20 unacknowledged events, or the oldest 24 hours old, the subscription pauses. Ack, then `exangelos resume <sub>`.
-- Expiry: a subscription lasts 7 days. The expiry wake ends with `exangelos resume <sub>`: ack the backlog, then resume if the watch is still needed, or subscribe again with current parameters.
+- Before expiry, run `exangelos renew <sub>` if the watch is still needed. This sets its expiry to one configured lifetime from now (7 days by default) and keeps the same watch, events and acknowledgements. Renewal requires the new expiry to be later than the current one.
+- At expiry, the wake ends with `exangelos resume <sub>`: ack the backlog, then resume if the watch is still needed, or subscribe again with current parameters.
 - A refused credential suspends the subscription and wakes you. Tell the human; reconfiguring the connector is their step.
 
 ## Inspect

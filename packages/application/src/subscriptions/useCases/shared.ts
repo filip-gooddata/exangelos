@@ -25,15 +25,14 @@ export const record = (
   kind: Subscription.ChangeKind,
   before: Option.Option<Subscription.Subscription>,
   step: Lifecycle.Step,
-  detail?: string
+  { at, detail }: { readonly at?: DateTime.Utc; readonly detail?: string } = {}
 ) =>
   Effect.gen(function*() {
-    const at = yield* DateTime.now
     const change: Subscription.Change = {
       subscription: step.subscription.id,
       kind,
       actor,
-      at,
+      at: at ?? (yield* DateTime.now),
       ...(detail === undefined ? {} : { detail })
     }
     yield* commit(before, { subscription: step.subscription, wake: step.wake, change })

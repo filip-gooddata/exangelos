@@ -1,4 +1,4 @@
-import { Effect, Option, Schema } from "effect"
+import { DateTime, Effect, Option, Schema } from "effect"
 import { Argument, Command, Flag } from "effect/cli"
 import { DaemonContract, WakeText } from "@exangelos/contracts"
 import { Reconnect } from "@exangelos/daemon-client"
@@ -262,6 +262,17 @@ const stateChange = <E extends Failure>(
       })
     })).pipe(Command.withDescription(description))
 
+const renew = Command.make("renew", { subscription: subscriptionArgument }, ({ subscription }) =>
+  Effect.gen(function*() {
+    const client = yield* Connection
+    const work = Effect.flatMap(Input.subscriptionId(subscription), (id) => client.Renew({ id }))
+    yield* respond(work, {
+      schema: SubscriptionSchema,
+      text: (changed) => `${changed.id} renewed until ${DateTime.formatIso(changed.expiresAt)}.`,
+      subscription
+    })
+  })).pipe(Command.withDescription("Renew an active subscription before it expires for a fresh configured lifetime"))
+
 const retarget = Command.make(
   "retarget",
   { subscription: subscriptionArgument, target: targetFlag, pullOnly: pullOnlyFlag },
@@ -301,6 +312,7 @@ export const commands = [
   stateChange("resume", "Resume a subscription with a fresh expiry", (client, id) => client.Resume({ id }), {
     hint: true
   }),
+  renew,
   retarget,
   stateChange("cancel", "Cancel a subscription", (client, id) => client.Cancel({ id }))
 ] as const
