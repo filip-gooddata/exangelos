@@ -31,7 +31,6 @@ export const resume = (actor: Session.Actor, request: ById) =>
     return yield* record(actor, "resume", Option.some(subscription), step)
   }))
 
-/** Renews an active subscription under the same lock as event intake, acknowledgement and expiry. */
 export const renew = (actor: Session.Actor, request: ById) =>
   locked(request.id, Effect.gen(function*() {
     const subscription = yield* load(request.id)
