@@ -99,6 +99,14 @@ describe("Lifecycle", () => {
     })
   })
 
+  it("refuses renewal when a fresh lifetime would leave the expiry equal or earlier", () => {
+    const active = subscription({ expiresAt: later(now, "1 hour") })
+    for (const lifetime of [Duration.minutes(59), Duration.hours(1)]) {
+      expect(Result.flip(Lifecycle.renew(active, now, { ...limits, lifetime })).pipe(Result.getOrThrow))
+        .toMatchObject({ _tag: "ExpiryWouldNotExtend", expiresAt: active.expiresAt })
+    }
+  })
+
   it("refuses renewal at the deadline and outside the active state", () => {
     const unavailable = [
       subscription({ expiresAt: now }),

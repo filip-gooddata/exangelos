@@ -136,6 +136,13 @@ describe("Daemon", () => {
       expect(renewed.expiresAt).toEqual(DateTime.addDuration(renewal!.at, lifetime))
       expect(yield* Effect.promise(() => Fs.access(wakes).then(() => true, () => false))).toBe(false)
 
+      yield* quickWakes(client, { lifetime: Duration.days(1) })
+      expect(yield* Effect.flip(client.Renew({ id: subscription.id }))).toMatchObject({
+        _tag: "ExpiryWouldNotExtend",
+        expiresAt: renewed.expiresAt
+      })
+      expect((yield* client.Show({ id: subscription.id })).changes).toEqual(shown.changes)
+
       yield* client.Pause({ id: subscription.id })
       expect(yield* Effect.flip(client.Renew({ id: subscription.id }))).toMatchObject({
         _tag: "TransitionRefused",

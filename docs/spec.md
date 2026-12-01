@@ -190,7 +190,7 @@ Only an active subscription is watched. Active, paused and expired are open; end
 | active | The backlog reaches 20 events, or its oldest event is 24 hours old. | paused | one, with the ack and resume commands |
 | active | An actor pauses it. | paused | one, unless its own session paused it |
 | paused, expired | An actor resumes it and the backlog is under the limit. | active | none |
-| active | An actor renews it before its expiry time. | active | none |
+| active | An actor renews it before its expiry time and the new deadline is later. | active | none |
 | active | The expiry time passes. | expired | one, with the resume command |
 | paused | The expiry time passes. | expired | none, it was told when it paused |
 | active | The connector ends it, or it reaches its max events. | ended | one, with the reason |

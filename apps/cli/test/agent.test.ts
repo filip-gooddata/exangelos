@@ -133,6 +133,16 @@ describe("agent commands", () => {
     })
   })
 
+  it("prints the current expiry when renewal would give no extension", async () => {
+    const { expiresAt } = subscription()
+    const handlers = { Renew: () => Effect.fail(new DaemonContract.ExpiryWouldNotExtend({ expiresAt })) }
+    const result = await run(["renew", "sub_7f3k"], { handlers })
+    expect(result.exit._tag).toBe("Failure")
+    expect(result.stderr).toBe(
+      "The current expiry of 2026-11-19T10:00:00.000Z already covers a full configured lifetime from now."
+    )
+  })
+
   it("turns event alerts off for one subscription and prints it", async () => {
     const result = await run(["alerts", "sub_7f3k", "off"])
     expect(result.exit._tag).toBe("Success")

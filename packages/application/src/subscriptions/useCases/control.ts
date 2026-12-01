@@ -1,10 +1,11 @@
 import { DateTime, Effect, Option } from "effect"
-import { Lifecycle, Session, Subscribe } from "@exangelos/domain"
+import { Lifecycle, Refusal, Session, Subscribe } from "@exangelos/domain"
 import type { Ids, Subscription } from "@exangelos/domain"
 import { EventRepository } from "../../ports/EventRepository.ts"
 import { SubscriptionRepository } from "../../ports/SubscriptionRepository.ts"
 import { HumanRequired } from "../Errors.ts"
 import { currentLimits } from "../Limits.ts"
+import { commit } from "../Transitions.ts"
 import { load, locked, record, type Target, targetFlag } from "./shared.ts"
 import { requireKnown } from "../../settings/harnesses.ts"
 
@@ -36,6 +37,13 @@ export const renew = (actor: Session.Actor, request: ById) =>
     const subscription = yield* load(request.id)
     const limits = yield* currentLimits
     const now = yield* DateTime.now
+    if (subscription.state._tag === "Active") {
+      const expired = Lifecycle.expire(subscription, now)
+      if (Option.isSome(expired)) {
+        yield* Effect.uninterruptible(commit(Option.some(subscription), expired.value))
+        return yield* new Refusal.NotAllowed({ action: "renew", state: "Expired" })
+      }
+    }
     const step = yield* Effect.fromResult(Lifecycle.renew(subscription, now, limits))
     return yield* record(actor, "renew", Option.some(subscription), step, { at: now })
   }))

@@ -6,6 +6,7 @@ import type { Catalogue, Event, Session, Subscription } from "@exangelos/domain"
 import { ConnectorAccessFake } from "@exangelos/application/testing"
 import { ConnectorRepository } from "../../../src/ports/ConnectorRepository.ts"
 import { SubscriptionIntake } from "../../../src/seam/SubscriptionIntake.ts"
+import { SettingsStore } from "../../../src/ports/SettingsStore.ts"
 import { type Filter, SubscriptionRepository } from "../../../src/ports/SubscriptionRepository.ts"
 import { WakeRepository } from "../../../src/ports/WakeRepository.ts"
 import { sweepLimits } from "../../../src/subscriptions/daemon/Sweeps.ts"
@@ -303,10 +304,41 @@ describe("subscription use cases", () => {
       expect(yield* (yield* ConnectorAccessFake).rewatched).toEqual([])
 
       yield* TestClock.setTime(DateTime.toEpochMillis(renewed.expiresAt))
-      expect(yield* Effect.flip(renew(ownActor, { id }))).toMatchObject({ _tag: "NotAllowed", state: "Active" })
-      expect(yield* wakeReasons(id)).toEqual([])
       yield* sweepLimits
       expect((yield* Fiber.join(waiting)).why).toEqual({ _tag: "Expired" })
+      expect(yield* wakeReasons(id)).toEqual(["expired"])
+    }).pipe(Effect.provide(layerHarness)))
+
+  it.effect("renew with a shorter lifetime leaves the existing expiry and its history unchanged", () =>
+    Effect.gen(function*() {
+      const subscription = yield* subscribed()
+      const settings = yield* SettingsStore
+      const current = yield* settings.read
+      yield* settings.write({ ...current, limits: { ...current.limits, lifetime: Duration.days(3) } })
+      yield* TestClock.adjust(Duration.hours(1))
+
+      expect(yield* Effect.flip(renew(ownActor, { id: subscription.id }))).toMatchObject({
+        _tag: "ExpiryWouldNotExtend",
+        expiresAt: subscription.expiresAt
+      })
+      expect(yield* stored(subscription.id)).toEqual(subscription)
+      const changes = yield* (yield* SubscriptionRepository).changes(subscription.id)
+      expect(changes.map((change) => change.kind)).toEqual(["create"])
+      expect(yield* wakeReasons(subscription.id)).toEqual([])
+    }).pipe(Effect.provide(layerHarness)))
+
+  it.effect("renew at an unswept deadline expires the subscription once and allows immediate resume", () =>
+    Effect.gen(function*() {
+      const { id, expiresAt } = yield* subscribed()
+      yield* TestClock.setTime(DateTime.toEpochMillis(expiresAt))
+
+      expect(yield* Effect.flip(renew(ownActor, { id }))).toMatchObject({ _tag: "NotAllowed", state: "Expired" })
+      expect((yield* stored(id)).state).toEqual({ _tag: "Expired" })
+      expect(yield* wakeReasons(id)).toEqual(["expired"])
+      expect((yield* (yield* SubscriptionRepository).changes(id)).map((change) => change.kind)).toEqual(["create"])
+
+      expect((yield* resume(ownActor, { id })).state).toEqual({ _tag: "Active" })
+      yield* sweepLimits
       expect(yield* wakeReasons(id)).toEqual(["expired"])
     }).pipe(Effect.provide(layerHarness)))
 

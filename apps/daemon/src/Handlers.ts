@@ -144,7 +144,11 @@ export const layer = DaemonContract.DaemonContract.toLayer(instrumented({
     ),
   Renew: (payload, caller) =>
     Subscriptions.renew(actor(caller), payload).pipe(
-      Effect.catchTags({ ...lookup, NotAllowed: Errors.renewalRefused(payload.id) })
+      Effect.catchTags({
+        ...lookup,
+        NotAllowed: Errors.renewalRefused(payload.id),
+        ExpiryWouldNotExtend: Errors.expiryWouldNotExtend
+      })
     ),
   Retarget: (payload, caller) =>
     Subscriptions.retarget(actor(caller), payload, detected(caller)).pipe(
