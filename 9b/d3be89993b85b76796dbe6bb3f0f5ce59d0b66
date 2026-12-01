@@ -1,0 +1,63 @@
+adapters/daemon-client/test/DaemonTransport.test.ts
+  s_620783067c497e::t_8b54ecaf9e81f5 32
+apps/cli/src/commands/Agent.ts
+  s_620783067c497e::t_e4eeced4fe843e 1,265-275,315
+apps/cli/test/agent.test.ts
+  s_620783067c497e::t_36047da9439c9f 103-108,123-135
+apps/cli/test/harness.ts
+  s_620783067c497e::t_2e1e52fbc80902 82
+apps/daemon/src/ContractErrors.ts
+  s_620783067c497e::t_b532c41faa520e 107-111
+apps/daemon/src/Handlers.ts
+  s_620783067c497e::t_71d429ee23a9eb 145-148
+apps/daemon/test/Daemon.test.ts
+  s_620783067c497e::t_ed7d004962ff9e 91,97-98,109,118-120,132,134-136,138-143
+apps/mcp/test/daemon.ts
+  s_620783067c497e::t_5d9c4860eee913 73
+apps/tray/src/view/Facts.ts
+  s_620783067c497e::t_eb6619ff676593 212
+apps/tray/test/DaemonClient.test.ts
+  s_620783067c497e::t_ef8a3ea797e97a 38
+docs/spec.md
+  s_620783067c497e::t_777910bdc5a109 17,181,193,207,221,388
+packages/application/src/subscriptions/useCases/acknowledge.ts
+  s_620783067c497e::t_2c03231ee28fab 19
+packages/application/src/subscriptions/useCases/control.ts
+  s_620783067c497e::t_f3684d4d414e3a 34-43,90
+packages/application/src/subscriptions/useCases/index.ts
+  s_620783067c497e::t_c155196def17ea 2
+packages/application/src/subscriptions/useCases/shared.ts
+  s_620783067c497e::t_8480f5ee8b44ad 28,35
+packages/application/src/subscriptions/useCases/update.ts
+  s_620783067c497e::t_0c5f84ac9c08aa 43-45
+packages/application/test/subscriptions/useCases/useCases.test.ts
+  s_620783067c497e::t_3884d25529ed9b 11,17,27,283-338
+packages/contracts/src/DaemonContract.ts
+  s_620783067c497e::t_ad71216512335c 197-202,232
+packages/domain/src/Lifecycle.ts
+  s_620783067c497e::t_05df79f11874c6 141-150
+packages/domain/src/Refusal.ts
+  s_620783067c497e::t_6e16417d360154 38
+packages/domain/src/Subscription.ts
+  s_620783067c497e::t_bcf218f55e2d6d 69
+packages/domain/test/Lifecycle.test.ts
+  s_620783067c497e::t_3059583f621992 2,85-119
+skills/exangelos/SKILL.md
+  s_620783067c497e::t_f35c626f9575df 87-88
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9bd3be89993b85b76796dbe6bb3f0f5ce59d0b66",
+  "prompts": {},
+  "sessions": {
+    "s_620783067c497e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23238-23f7-78b0-b2ad-fbae21c3f76f",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    }
+  }
+}
