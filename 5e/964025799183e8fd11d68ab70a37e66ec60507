@@ -1,0 +1,21 @@
+packages/application/src/connectors/ConnectorSupervisor.ts
+  s_620783067c497e::t_e47e86834bd959 139,434-438,775-793,817
+packages/application/test/connectors/supervision.test.ts
+  s_620783067c497e::t_1cdafdd4c477de 2,4,9-11,72-121
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5e964025799183e8fd11d68ab70a37e66ec60507",
+  "prompts": {},
+  "sessions": {
+    "s_620783067c497e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23238-23f7-78b0-b2ad-fbae21c3f76f",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    }
+  }
+}
