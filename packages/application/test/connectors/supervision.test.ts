@@ -1,11 +1,14 @@
 import { describe, expect, it } from "@effect/vitest"
-import { Deferred, Duration, Effect, Layer, Option, Ref } from "effect"
+import { DateTime, Deferred, Duration, Effect, Layer, Option, Ref } from "effect"
 import { TestClock } from "effect/testing"
-import { devLink, enableConnector, importConnector, listConnectors, ConnectorAccess, setSettings } from "@exangelos/application"
+import { devLink, enableConnector, importConnector, listConnectors, ConnectorAccess, setSettings, SubscriptionRepository, Subscriptions } from "@exangelos/application"
 import { AlertSinkFake, ConnectorFilesFake, ConnectorRuntimeFake, SubscriptionIntakeFake } from "@exangelos/application/testing"
 import { type Connector, Settings } from "@exangelos/domain"
 import { SettingsStore } from "../../src/ports/SettingsStore.ts"
 import { SourceFailed } from "../../src/ports/ConnectorRuntime.ts"
+import { SubscriptionIntake } from "../../src/seam/SubscriptionIntake.ts"
+import { layerSubscriptionLocks } from "../../src/subscriptions/Locks.ts"
+import { layerSubscriptionSignals } from "../../src/subscriptions/Signals.ts"
 import { activeSubscription, catalogue, installed, name, connectorOf, settle, tick, unavailableReports, withConnectors, withConnectorsOver, you } from "./harness.ts"
 
 /** Alerts other than the one an import raises while it waits to be enabled. */
@@ -65,6 +68,56 @@ describe("connector supervision", () => {
       yield* settle
       expect(yield* runtime.openStreams(acme)).toBe(0)
     })))
+
+  it.effect("opens one replacement Watch after an overdue renewal and immediate resume during teardown", () =>
+    Effect.gen(function*() {
+      const reading = yield* Deferred.make<void>()
+      const release = yield* Deferred.make<void>()
+      const delivered = yield* Deferred.make<void>()
+      const intake = Layer.succeed(SubscriptionIntake, {
+        ingest: (_id, item) => Effect.gen(function*() {
+          if (item._tag === "Cursor" && item.cursor === "held") {
+            yield* Deferred.succeed(reading, undefined)
+            yield* Deferred.await(release)
+          } else {
+            yield* Deferred.succeed(delivered, undefined)
+          }
+          return "continue" as const
+        }),
+        connectorChanged: () => Effect.void,
+        connectorRemoved: () => Effect.void,
+        observationFailing: () => Effect.void,
+        observationRecovered: () => Effect.void
+      })
+      yield* withConnectorsOver(Layer.mergeAll(intake, layerSubscriptionLocks, layerSubscriptionSignals))(
+        Effect.gen(function*() {
+          yield* running
+          const access = yield* ConnectorAccess.ConnectorAccess
+          const runtime = yield* ConnectorRuntimeFake
+          const repository = yield* SubscriptionRepository.SubscriptionRepository
+          const id = yield* activeSubscription("acme", "sub_one", "c1")
+          const subscription = Option.getOrThrow(yield* repository.find(id))
+          yield* access.watch(id)
+          yield* settle
+          yield* runtime.emit(acme, { _tag: "Cursor", cursor: "held" })
+          yield* Deferred.await(reading)
+          yield* TestClock.setTime(DateTime.toEpochMillis(subscription.expiresAt))
+
+          expect(yield* Effect.flip(Subscriptions.renew(you, { id }))).toMatchObject({ state: "Expired" })
+          expect((yield* Subscriptions.resume(you, { id })).state).toEqual({ _tag: "Active" })
+          yield* access.watch(id)
+          expect(yield* runtime.watches(acme)).toHaveLength(1)
+
+          yield* Deferred.succeed(release, undefined)
+          yield* settle
+          expect(yield* runtime.openStreams(acme)).toBe(1)
+          expect(yield* runtime.watches(acme)).toMatchObject([{ cursor: "c1" }, { cursor: "c1" }])
+          yield* runtime.emit(acme, { _tag: "Cursor", cursor: "replacement" })
+          yield* settle
+          expect(yield* Deferred.isDone(delivered)).toBe(true)
+        }).pipe(Effect.ensuring(Effect.asVoid(Deferred.succeed(release, undefined))))
+      )
+    }))
 
   it.effect("opens a Watch with the wake window setting and reopens it when the setting changes", () =>
     withConnectors(Effect.gen(function*() {

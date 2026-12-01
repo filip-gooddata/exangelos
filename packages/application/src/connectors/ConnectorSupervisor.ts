@@ -136,6 +136,7 @@ export const layerConnectorSupervisor: Layer.Layer<
   const fileWatches = yield* FiberMap.make<Ids.ConnectorName>()
   const timers = yield* FiberMap.make<Ids.ConnectorName>()
   const streams = yield* FiberMap.make<Ids.SubscriptionId>()
+  const stoppingStreams = new Map<Ids.SubscriptionId, { reopen: boolean }>()
   const processes = yield* Ref.make<ReadonlyMap<Ids.ConnectorName, ConnectorProcess>>(new Map())
   const changed = yield* Ref.make(yield* Deferred.make<void>())
   const writes = yield* Semaphore.make(1)
@@ -430,6 +431,11 @@ export const layerConnectorSupervisor: Layer.Layer<
 
   const openStream = (id: Ids.SubscriptionId): Effect.Effect<void> =>
     Effect.gen(function*() {
+      const stopping = stoppingStreams.get(id)
+      if (stopping !== undefined) {
+        stopping.reopen = true
+        return
+      }
       const subscription = yield* subscriptions.find(id)
       if (Option.isNone(subscription) || subscription.value.state._tag !== "Active") return
       const name = subscription.value.connector
@@ -766,6 +772,25 @@ export const layerConnectorSupervisor: Layer.Layer<
   const startedSignal = yield* Deferred.make<void>()
   yield* Effect.forkScoped(Effect.ensuring(startup, Deferred.succeed(startedSignal, undefined)))
 
+  const unwatch = (id: Ids.SubscriptionId) =>
+    Effect.suspend(() => {
+      const pending = stoppingStreams.get(id)
+      if (pending !== undefined) {
+        pending.reopen = false
+        return Effect.void
+      }
+      const stream = FiberMap.getUnsafe(streams, id)
+      if (Option.isNone(stream)) return Effect.void
+      const stopping = { reopen: false }
+      stoppingStreams.set(id, stopping)
+      const stop = Effect.gen(function*() {
+        yield* Fiber.interrupt(stream.value)
+        stoppingStreams.delete(id)
+        if (stopping.reopen) yield* openStream(id)
+      }).pipe(Effect.interruptible)
+      return Effect.asVoid(Effect.forkIn(stop, scope))
+    }).pipe(Effect.uninterruptible)
+
   const rewatch = (subscription: Ids.SubscriptionId) =>
     Effect.andThen(FiberMap.remove(streams, subscription), openStream(subscription))
 
@@ -789,8 +814,7 @@ export const layerConnectorSupervisor: Layer.Layer<
     ready,
     status,
     watch: openStream,
-    // The intake may unwatch from inside the stream's own ingest, so the removal runs on its own fiber.
-    unwatch: (subscription) => Effect.asVoid(Effect.forkDetach(FiberMap.remove(streams, subscription))),
+    unwatch,
     rewatch,
     observation,
     reading: (subscription) => readSince.has(subscription),
