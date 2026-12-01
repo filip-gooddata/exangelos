@@ -209,6 +209,7 @@ const changeTitles: Readonly<Record<Subscription.ChangeKind, string>> = {
   ack: "Acknowledged",
   pause: "Paused",
   resume: "Resumed",
+  renew: "Renewed",
   retarget: "Retargeted",
   cancel: "Cancelled",
   eventAlerts: "Event alerts"

@@ -88,13 +88,14 @@ describe("Daemon", () => {
       expect(yield* client.Events({ id: subscription.id })).toEqual(before)
     }).pipe(Effect.scoped), 60_000)
 
-  it.live("keeps a watch waiting for its subject across a restart, without events or wakes, and its creation time", () =>
+  it.live("renews a watch waiting for its subject without restarting it, and persists the renewal across a daemon restart", () =>
     Effect.gen(function*() {
       const dir = yield* home
       const wakes = Path.join(dir, "wakes.log")
       const calls = Path.join(dir, "watch-calls.log")
       const first = yield* start(dir, { wakeTarget: layerCommand(wakeLog(wakes)) })
-      yield* quickWakes(first.client)
+      const lifetime = Duration.days(3)
+      yield* quickWakes(first.client, { lifetime })
       const probe = yield* bundledConnector(
         Path.join(import.meta.dirname, "fixtures/pendingProbe.ts"),
         Path.join(dir, "sources"),
@@ -105,6 +106,7 @@ describe("Daemon", () => {
         connector: imported.name,
         parameters: { log: calls },
         intent: "Wait for a subject to appear",
+        until: DateTime.addDuration(yield* DateTime.now, Duration.days(1)),
         target: { _tag: "Session", session },
         maxEvents: 1,
         similarOk: []
@@ -113,6 +115,9 @@ describe("Daemon", () => {
         Effect.filterOrFail(({ subscription }) => subscription.waiting !== undefined)
       ))
       expect(waiting.subscription).toMatchObject({ waiting: "Not in the local cache yet", cursor: "c1", state: { _tag: "Active" } })
+      const renewed = yield* first.client.Renew({ id: subscription.id })
+      expect(renewed).toEqual({ ...waiting.subscription, expiresAt: renewed.expiresAt })
+      expect(DateTime.isGreaterThan(renewed.expiresAt, subscription.expiresAt)).toBe(true)
       yield* first.stop
 
       const { client } = yield* start(dir, { wakeTarget: layerCommand(wakeLog(wakes)) })
@@ -124,9 +129,18 @@ describe("Daemon", () => {
       const created = DateTime.formatIso(subscription.createdAt)
       expect(reopened).toEqual([{ cursor: null, createdAt: created }, { cursor: "c1", createdAt: created }])
       const shown = yield* client.Show({ id: subscription.id })
-      expect(shown.subscription).toMatchObject({ waiting: "Not in the local cache yet", state: { _tag: "Active" }, lastNumber: 0 })
+      expect(shown.subscription).toEqual(renewed)
       expect(shown.events).toEqual([])
+      expect(shown.wakes).toEqual([])
+      const renewal = shown.changes.find((change) => change.kind === "renew")
+      expect(renewed.expiresAt).toEqual(DateTime.addDuration(renewal!.at, lifetime))
       expect(yield* Effect.promise(() => Fs.access(wakes).then(() => true, () => false))).toBe(false)
+
+      yield* client.Pause({ id: subscription.id })
+      expect(yield* Effect.flip(client.Renew({ id: subscription.id }))).toMatchObject({
+        _tag: "TransitionRefused",
+        state: { _tag: "Paused" }
+      })
     }).pipe(Effect.scoped), 60_000)
 
   it.live("reopens an open watch with the wake window a settings change sets", () =>

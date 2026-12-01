@@ -35,6 +35,7 @@ const handlers = (listDies: boolean, connectors: ReadonlyArray<ReturnType<typeof
   Pause: ({ id }) =>
     Effect.fail(new DaemonContract.TransitionRefused({ state: { _tag: "Expired" }, message: `${id} has expired` })),
   Resume: unused,
+  Renew: unused,
   Retarget: unused,
   Cancel: () => Effect.die("NotImplemented: Cancel"),
   ImportConnector: unused,

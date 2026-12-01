@@ -8,11 +8,13 @@ import { ConnectorRepository } from "../../../src/ports/ConnectorRepository.ts"
 import { SubscriptionIntake } from "../../../src/seam/SubscriptionIntake.ts"
 import { type Filter, SubscriptionRepository } from "../../../src/ports/SubscriptionRepository.ts"
 import { WakeRepository } from "../../../src/ports/WakeRepository.ts"
+import { sweepLimits } from "../../../src/subscriptions/daemon/Sweeps.ts"
 import { commit } from "../../../src/subscriptions/Transitions.ts"
 import {
   acknowledge,
   cancel,
   pause,
+  renew,
   resume,
   retarget,
   setEventAlerts,
@@ -22,7 +24,7 @@ import {
   wait
 } from "../../../src/subscriptions/useCases/index.ts"
 import { catalogue, connector } from "../../fixtures.ts"
-import { layer as layerWithIntake } from "../daemon/support.ts"
+import { layer as layerWithIntake, reported } from "../daemon/support.ts"
 import { layerHarness } from "../harness.ts"
 
 const own: Session.Session = { harness: "t3", sessionId: "own" }
@@ -277,6 +279,62 @@ describe("subscription use cases", () => {
 
       expect(refused).toMatchObject({ _tag: "BacklogOverLimit", pending: 20, through: 20 })
     }).pipe(Effect.provide(layerHarness)))
+
+  it.effect("renew keeps a waiter running past the old deadline and moves the update cap and expiry sweep", () =>
+    Effect.gen(function*() {
+      const now = yield* DateTime.now
+      const oldExpiry = DateTime.addDuration(now, Duration.hours(2))
+      const { id } = yield* subscribed({ until: oldExpiry })
+      const waiting = yield* Effect.forkChild(wait(ownActor, { id }))
+      yield* TestClock.adjust(Duration.hours(1))
+      const renewedAt = yield* DateTime.now
+      const renewed = yield* renew(ownActor, { id })
+
+      expect(renewed.expiresAt).toEqual(DateTime.addDuration(renewedAt, Duration.days(7)))
+      expect(yield* wakeReasons(id)).toEqual([])
+      const updated = yield* update(ownActor, { id, until: DateTime.addDuration(now, Duration.days(30)) })
+      expect(updated.expiresAt).toEqual(renewed.expiresAt)
+
+      yield* TestClock.adjust(Duration.hours(1))
+      yield* sweepLimits
+      expect((yield* stored(id)).state._tag).toBe("Active")
+      expect(waiting.pollUnsafe()).toBeUndefined()
+      expect(yield* wakeReasons(id)).toEqual([])
+      expect(yield* (yield* ConnectorAccessFake).rewatched).toEqual([])
+
+      yield* TestClock.setTime(DateTime.toEpochMillis(renewed.expiresAt))
+      expect(yield* Effect.flip(renew(ownActor, { id }))).toMatchObject({ _tag: "NotAllowed", state: "Active" })
+      expect(yield* wakeReasons(id)).toEqual([])
+      yield* sweepLimits
+      expect((yield* Fiber.join(waiting)).why).toEqual({ _tag: "Expired" })
+      expect(yield* wakeReasons(id)).toEqual(["expired"])
+    }).pipe(Effect.provide(layerHarness)))
+
+  it.effect("renew serializes with event intake and acknowledgement and retains the event end condition", () =>
+    Effect.gen(function*() {
+      const intake = yield* SubscriptionIntake
+      const { id } = yield* subscribed({ target: { _tag: "PullOnly" }, maxEvents: 3 })
+      const event = (cursor: string) => intake.ingest(id, { _tag: "Event", event: reported(cursor), cursor })
+      yield* event("c1")
+      yield* TestClock.adjust(Duration.hours(1))
+
+      const [renewed] = yield* Effect.all([
+        renew(ownActor, { id }),
+        acknowledge(ownActor, { id, through: 1 }),
+        event("c2")
+      ], { concurrency: "unbounded" })
+
+      expect(yield* stored(id)).toMatchObject({
+        expiresAt: renewed.expiresAt,
+        cursor: "c2",
+        lastNumber: 2,
+        ackedThrough: 1,
+        state: { _tag: "Active" }
+      })
+      yield* event("c3")
+      expect((yield* stored(id)).state).toEqual({ _tag: "Ended", reason: { _tag: "MaxEvents" } })
+      expect(yield* Effect.flip(renew(ownActor, { id }))).toMatchObject({ _tag: "NotAllowed", state: "Ended" })
+    }).pipe(Effect.provide(layerWithIntake)))
 
   it.effect("cancel by another actor stores a cancelled wake; by the own session none", () =>
     Effect.gen(function*() {

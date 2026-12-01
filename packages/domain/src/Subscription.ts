@@ -66,7 +66,7 @@ export const Shown = Schema.Struct({
 })
 export type Shown = typeof Shown.Type
 
-export const ChangeKind = Schema.Literals(["create", "update", "ack", "pause", "resume", "retarget", "cancel", "eventAlerts"])
+export const ChangeKind = Schema.Literals(["create", "update", "ack", "pause", "resume", "renew", "retarget", "cancel", "eventAlerts"])
 export type ChangeKind = typeof ChangeKind.Type
 
 export const Change = Schema.Struct({

@@ -40,8 +40,9 @@ const change = (actor: Session.Actor, request: UpdateRequest) =>
       { parameters: request.parameters ?? subscription.parameters, main: Option.none() }
     )
     const changes = yield* (yield* SubscriptionRepository).changes(subscription.id)
-    const lastStart = changes.findLast((change) => change.kind === "create" || change.kind === "resume")?.at ??
-      subscription.createdAt
+    const lastStart = changes.findLast((change) =>
+      change.kind === "create" || change.kind === "resume" || change.kind === "renew"
+    )?.at ?? subscription.createdAt
     const step = yield* Effect.fromResult(Subscribe.update(
       subscription,
       {

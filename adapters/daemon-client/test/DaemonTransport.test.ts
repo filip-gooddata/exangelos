@@ -29,6 +29,7 @@ const handlers = DaemonContract.DaemonContract.toLayer({
   Wait: unused,
   Pause: unused,
   Resume: unused,
+  Renew: unused,
   Retarget: unused,
   Cancel: unused,
   ImportConnector: unused,

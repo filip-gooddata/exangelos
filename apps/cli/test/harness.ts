@@ -79,6 +79,7 @@ const defaults = {
   Pause: () =>
     Effect.succeed(subscription({ state: { _tag: "Paused", reason: { _tag: "Actor", actor: { _tag: "You" } } } })),
   Resume: () => Effect.succeed(subscription()),
+  Renew: () => Effect.succeed(subscription()),
   Retarget: () => Effect.succeed(subscription()),
   Cancel: () => Effect.succeed(subscription({ state: { _tag: "Cancelled", actor: { _tag: "You" } } })),
   ImportConnector: () => Effect.succeed({ ...connector, trust: "inert" as const }),

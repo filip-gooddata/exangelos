@@ -142,6 +142,10 @@ export const layer = DaemonContract.DaemonContract.toLayer(instrumented({
         BacklogOverLimit: Errors.backlogOverLimit
       })
     ),
+  Renew: (payload, caller) =>
+    Subscriptions.renew(actor(caller), payload).pipe(
+      Effect.catchTags({ ...lookup, NotAllowed: Errors.renewalRefused(payload.id) })
+    ),
   Retarget: (payload, caller) =>
     Subscriptions.retarget(actor(caller), payload, detected(caller)).pipe(
       Effect.catchTags({

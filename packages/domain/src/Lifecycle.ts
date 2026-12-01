@@ -138,6 +138,16 @@ export const resume = (
   })
 }
 
+export const renew = (subscription: Subscription, now: DateTime.Utc, limits: Limits): Result.Result<Step, NotAllowed> => {
+  if (subscription.state._tag !== "Active" || DateTime.isGreaterThanOrEqualTo(now, subscription.expiresAt)) {
+    return notAllowed("renew", subscription)
+  }
+  return Result.succeed({
+    subscription: { ...subscription, expiresAt: DateTime.addDuration(now, limits.lifetime) },
+    wake: Option.none()
+  })
+}
+
 export const expire = (subscription: Subscription, now: DateTime.Utc): Option.Option<Step> => {
   const state = subscription.state._tag
   if ((state !== "Active" && state !== "Paused") || DateTime.isLessThan(now, subscription.expiresAt)) {

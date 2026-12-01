@@ -31,6 +31,16 @@ export const resume = (actor: Session.Actor, request: ById) =>
     return yield* record(actor, "resume", Option.some(subscription), step)
   }))
 
+/** Renews an active subscription under the same lock as event intake, acknowledgement and expiry. */
+export const renew = (actor: Session.Actor, request: ById) =>
+  locked(request.id, Effect.gen(function*() {
+    const subscription = yield* load(request.id)
+    const limits = yield* currentLimits
+    const now = yield* DateTime.now
+    const step = yield* Effect.fromResult(Lifecycle.renew(subscription, now, limits))
+    return yield* record(actor, "renew", Option.some(subscription), step, { at: now })
+  }))
+
 export const cancel = (actor: Session.Actor, request: ById) =>
   locked(request.id, Effect.gen(function*() {
     const subscription = yield* load(request.id)
@@ -77,5 +87,5 @@ export const setEventAlerts = (actor: Session.Actor, request: ById & { readonly 
     return yield* record(actor, "eventAlerts", Option.some(subscription), {
       subscription: { ...subscription, eventAlerts: request.eventAlerts },
       wake: Option.none()
-    }, request.eventAlerts ? "on" : "off")
+    }, { detail: request.eventAlerts ? "on" : "off" })
   }))

@@ -35,6 +35,6 @@ export class BacklogOverLimit extends Schema.TaggedError<BacklogOverLimit>()("Ba
 }) {}
 
 export class NotAllowed extends Schema.TaggedError<NotAllowed>()("NotAllowed", {
-  action: Schema.Literals(["pause", "resume", "end", "cancel"]),
+  action: Schema.Literals(["pause", "resume", "renew", "end", "cancel"]),
   state: Schema.String
 }) {}

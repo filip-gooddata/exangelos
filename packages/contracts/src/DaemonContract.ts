@@ -194,6 +194,12 @@ export class Resume extends Rpc.make("Resume", {
   error: Schema.Union([SubscriptionNotFound, InvalidRequest, TransitionRefused, BacklogOverLimit])
 }) {}
 
+export class Renew extends Rpc.make("Renew", {
+  payload: id,
+  success: Subscription.Subscription,
+  error: Schema.Union([SubscriptionNotFound, InvalidRequest, TransitionRefused])
+}) {}
+
 export class Retarget extends Rpc.make("Retarget", {
   payload: { ...id, target: TargetChoice },
   success: Subscription.Subscription,
@@ -223,6 +229,7 @@ export class AgentGroup extends RpcGroup.make(
   Wait,
   Pause,
   Resume,
+  Renew,
   Retarget,
   Cancel,
   SetEventAlerts

@@ -16,6 +16,6 @@ export const acknowledge = (
       "ack",
       Option.some(subscription),
       { subscription: acked, wake: Option.none() },
-      `through ${acked.ackedThrough}`
+      { detail: `through ${acked.ackedThrough}` }
     )
   }))

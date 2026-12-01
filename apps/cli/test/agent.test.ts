@@ -101,6 +101,12 @@ describe("agent commands", () => {
     { argv: ["pause", "sub_7f3k"], rpc: "Pause", payload: { id: "sub_7f3k" }, out: "sub_7f3k is paused by you." },
     { argv: ["resume", "sub_7f3k"], rpc: "Resume", payload: { id: "sub_7f3k" }, out: "sub_7f3k is active." },
     {
+      argv: ["renew", "sub_7f3k"],
+      rpc: "Renew",
+      payload: { id: "sub_7f3k" },
+      out: "sub_7f3k renewed until 2026-11-19T10:00:00.000Z."
+    },
+    {
       argv: ["retarget", "sub_7f3k", "--target", "codex:abc"],
       rpc: "Retarget",
       payload: { id: "sub_7f3k", target: { _tag: "Session", session: { harness: "codex", sessionId: "abc" } } },
@@ -112,6 +118,19 @@ describe("agent commands", () => {
     expect(result.exit._tag).toBe("Success")
     expect(callOf(result, rpc)?.payload).toEqual(payload)
     expect(result.stdout).toContain(out)
+  })
+
+  it("describes renewal in help and prints the renewed subscription as JSON", async () => {
+    const help = await run(["renew", "--help"])
+    expect(help.stdout).toContain("Renew an active subscription before it expires for a fresh configured lifetime")
+    expect(help.calls).toEqual([])
+
+    const result = await run(["renew", "sub_7f3k", "--json"])
+    expect(JSON.parse(result.stdout)).toMatchObject({
+      id: "sub_7f3k",
+      expiresAt: "2026-11-19T10:00:00.000Z",
+      state: { _tag: "Active" }
+    })
   })
 
   it("turns event alerts off for one subscription and prints it", async () => {
