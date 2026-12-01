@@ -1,0 +1,19 @@
+packages/application/test/subscriptions/useCases/useCases.test.ts
+  s_e22a55563e6b89::t_342051414dd12c 286-289,291,294,298,303
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5d7a8f2ad3c94965caf6b8f4b4378316e47985a5",
+  "prompts": {},
+  "sessions": {
+    "s_e22a55563e6b89": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23265-c637-7802-81e4-6aa8c069f9ce",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    }
+  }
+}
