@@ -15,6 +15,7 @@ export class HostCommandFailed extends Schema.TaggedError<HostCommandFailed>()("
 
 export class Host extends Context.Service<Host, {
   readonly info: Effect.Effect<HostInfo, HostCommandFailed>
+  readonly setPanelHeight: (height: number) => Effect.Effect<void, HostCommandFailed>
   readonly setAttention: (needsYou: boolean) => Effect.Effect<void, HostCommandFailed>
   readonly smokeReport: (
     result: { readonly ok: boolean; readonly report: string }
@@ -36,6 +37,7 @@ export const make = (invoke: Invoke): Host["Service"] => {
         )
       )
     ),
+    setPanelHeight: (height) => Effect.asVoid(call("panel_set_height", { height })),
     setAttention: (needsYou) => Effect.asVoid(call("tray_set_attention", { needsYou })),
     smokeReport: ({ ok, report }) => Effect.asVoid(call("host_smoke_report", { ok, report })),
     quit: Effect.asVoid(call("tray_quit"))

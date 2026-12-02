@@ -8,6 +8,7 @@
     "allow-relay-write",
     "allow-relay-close",
     "allow-tray-set-attention",
+    "allow-panel-set-height",
     "allow-host-info",
     "allow-host-smoke-report",
     "allow-tray-quit"

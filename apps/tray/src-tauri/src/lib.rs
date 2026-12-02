@@ -13,20 +13,22 @@ use std::time::Duration;
 use serde::Serialize;
 use tauri::image::Image;
 use tauri::ipc::{Channel, InvokeBody, InvokeResponseBody, Request};
-use tauri::menu::{Menu, MenuItem};
+use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{TrayIcon, TrayIconBuilder};
 use tauri::{AppHandle, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 
 use relay::{Relay, RelayEvent};
 
 const PANEL: &str = "panel";
+const PANEL_WIDTH: u32 = 500;
+const PANEL_MAX_HEIGHT: u32 = 660;
 const TRAY: &str = "main";
 const CONNECTION_HEADER: &str = "exangelos-relay-connection";
 const SMOKE_TIMEOUT: Duration = Duration::from_secs(15);
 const DAEMON_START_DEADLINE: Duration = Duration::from_secs(30);
 
-const ICON_QUIET: &[u8] = include_bytes!("../../icons/tray-quiet.png");
-const ICON_ATTENTION: &[u8] = include_bytes!("../../icons/tray-attention.png");
+const ICON_QUIET: &[u8] = include_bytes!("../icons/tray-quiet.png");
+const ICON_ATTENTION: &[u8] = include_bytes!("../icons/tray-attention.png");
 
 struct Host {
     relay: Relay,
@@ -80,10 +82,13 @@ fn tray_set_attention(app: AppHandle, needs_you: bool) -> Result<(), String> {
     } else {
         ICON_QUIET
     });
-    tray.set_icon(Some(image))
-        .map_err(|error| error.to_string())?;
-    tray.set_icon_as_template(true)
+    tray.set_icon_with_as_template(Some(image), true)
         .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn panel_set_height(window: WebviewWindow, height: u32) -> Result<(), String> {
+    platform::set_panel_height(&window, height.clamp(1, PANEL_MAX_HEIGHT))
 }
 
 #[derive(Serialize)]
@@ -175,6 +180,7 @@ pub fn run() {
             relay_write,
             relay_close,
             tray_set_attention,
+            panel_set_height,
             host_info,
             host_smoke_report,
             tray_quit
@@ -202,7 +208,7 @@ pub fn run() {
 fn build_panel(app: &AppHandle) -> tauri::Result<WebviewWindow> {
     let builder = WebviewWindowBuilder::new(app, PANEL, WebviewUrl::App("index.html".into()))
         .title("Exangelos")
-        .inner_size(340.0, 520.0)
+        .inner_size(f64::from(PANEL_WIDTH), f64::from(PANEL_MAX_HEIGHT))
         .resizable(false)
         .visible(false);
     #[cfg(target_os = "macos")]
@@ -211,10 +217,12 @@ fn build_panel(app: &AppHandle) -> tauri::Result<WebviewWindow> {
 }
 
 fn build_tray(app: &AppHandle) -> tauri::Result<TrayIcon> {
-    let open = MenuItem::with_id(app, "open", "Open panel", true, None::<&str>)?;
-    let report = MenuItem::with_id(app, "report", "Make a debug report", true, None::<&str>)?;
-    let quit = MenuItem::with_id(app, "quit", "Quit Exangelos", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&open, &report, &quit])?;
+    let open = MenuItem::with_id(app, "open", "Open Exangelos", true, None::<&str>)?;
+    let report = MenuItem::with_id(app, "report", "Create Debug Report", true, None::<&str>)?;
+    let separator = PredefinedMenuItem::separator(app)?;
+    let quit_accelerator = cfg!(target_os = "macos").then_some("Cmd+Q");
+    let quit = MenuItem::with_id(app, "quit", "Quit Exangelos", true, quit_accelerator)?;
+    let menu = Menu::with_items(app, &[&open, &report, &separator, &quit])?;
     TrayIconBuilder::with_id(TRAY)
         .icon(tray_image(ICON_QUIET))
         .icon_as_template(true)
@@ -241,7 +249,7 @@ mod platform {
         tauri_panel, CollectionBehavior, ManagerExt, PanelLevel, StyleMask, WebviewWindowExt,
     };
 
-    use super::PANEL;
+    use super::{PANEL, PANEL_WIDTH};
 
     tauri_panel! {
         panel!(DropdownPanel {
@@ -281,6 +289,20 @@ mod platform {
         Ok(())
     }
 
+    pub fn set_panel_height(window: &WebviewWindow, height: u32) -> Result<(), String> {
+        let app = window.app_handle();
+        let panel = app.get_webview_panel(PANEL).map_err(|_| "panel missing")?;
+        app.run_on_main_thread(move || {
+            let native = panel.as_panel();
+            let mut frame = native.frame();
+            let height = f64::from(height);
+            frame.origin.y += frame.size.height - height;
+            frame.size.height = height;
+            native.setFrame_display(frame, native.isVisible());
+        })
+        .map_err(|error| error.to_string())
+    }
+
     pub fn tray_event(tray: &TrayIcon, event: TrayIconEvent) {
         let app = tray.app_handle();
         if let TrayIconEvent::Click {
@@ -297,13 +319,17 @@ mod platform {
         }
     }
 
-    /// Shows the panel centred under the tray icon.
+    /// Shows the panel under the tray icon.
     pub fn show_panel(app: &AppHandle, anchor: Option<Rect>) {
         let Ok(panel) = app.get_webview_panel(PANEL) else {
             return;
         };
         // `panel.to_window()` would turn the panel back into a plain window,
         // so the window comes from the manager.
+        let anchor = anchor.or_else(|| {
+            let tray = app.tray_by_id(super::TRAY)?;
+            logical_tray_rect(&tray, tray.rect().ok()??)
+        });
         if let (Some(rect), Some(window)) = (anchor, app.get_webview_window(PANEL)) {
             if let Some(position) = dropdown_position(&window, rect) {
                 let _ = window.set_position(position);
@@ -339,26 +365,39 @@ mod platform {
         else {
             return None;
         };
-        let panel = window
-            .outer_size()
-            .ok()?
-            .to_logical::<f64>(window.scale_factor().ok()?);
-        Some(LogicalPosition::new(
-            icon_position.x + icon_size.width / 2.0 - panel.width / 2.0,
-            icon_position.y + icon_size.height,
-        ))
+        let width = f64::from(PANEL_WIDTH);
+        let icon_center = icon_position.x + icon_size.width / 2.0;
+        let centered = icon_center - width / 2.0;
+        let x = window
+            .monitor_from_point(icon_center, icon_position.y + icon_size.height / 2.0)
+            .ok()
+            .flatten()
+            .map_or(centered, |monitor| {
+                let area = monitor.work_area();
+                let scale = monitor.scale_factor();
+                let left = area.position.to_logical::<f64>(scale).x;
+                let available_width = area.size.to_logical::<f64>(scale).width;
+                centered.clamp(left, left + (available_width - width).max(0.0))
+            });
+        Some(LogicalPosition::new(x, icon_position.y + icon_size.height))
     }
 }
 
 #[cfg(target_os = "linux")]
 mod platform {
     use tauri::tray::{TrayIcon, TrayIconEvent};
-    use tauri::{AppHandle, Manager, Rect, WebviewWindow};
+    use tauri::{AppHandle, LogicalSize, Manager, Rect, WebviewWindow};
 
-    use super::PANEL;
+    use super::{PANEL, PANEL_WIDTH};
 
     pub fn prepare_panel(_window: &WebviewWindow) -> Result<(), Box<dyn std::error::Error>> {
         Ok(())
+    }
+
+    pub fn set_panel_height(window: &WebviewWindow, height: u32) -> Result<(), String> {
+        window
+            .set_size(LogicalSize::new(PANEL_WIDTH, height))
+            .map_err(|error| error.to_string())
     }
 
     /// AppIndicator delivers no click events; the menu opens the panel.
