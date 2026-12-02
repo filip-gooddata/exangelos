@@ -1,0 +1,19 @@
+apps/tray/src-tauri/src/homebrew_updates.rs
+  s_faa7a23e293e8c::t_769dfba781aa29 412,624-644,1236-1279
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "19901200dd02176e52ee62b43a4d36d345471d50",
+  "prompts": {},
+  "sessions": {
+    "s_faa7a23e293e8c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2373f-c628-7181-a43d-f251d189d8d6",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    }
+  }
+}
