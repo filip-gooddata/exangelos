@@ -16,7 +16,8 @@ const viewState = (root: HTMLElement) => {
     screen: panel?.dataset.screen,
     connector: panel?.dataset.connector,
     importing: panel?.dataset.import,
-    confirming: panel?.dataset.confirm
+    confirming: panel?.dataset.confirm,
+    retargeting: panel?.dataset.retarget
   }
 }
 
@@ -72,6 +73,7 @@ export const connectPanelInteraction = (root: HTMLElement): (() => void) => {
   const observer = new MutationObserver(() => {
     const next = viewState(root)
     let target: HTMLElement | null = null
+    let keepScroll = false
     if (previous.screen && next.screen !== previous.screen) {
       if (previous.screen === "Main") homeFocus = focusId
       if (next.screen === "Main") target = find(homeFocus ?? "") ?? find("tray-connectors-button")
@@ -83,6 +85,10 @@ export const connectPanelInteraction = (root: HTMLElement): (() => void) => {
       }
     } else if (next.screen === "Connectors" && next.importing !== previous.importing) {
       target = find(next.importing ? "import-location" : "connector-import-open")
+    } else if (next.retargeting !== previous.retargeting) {
+      target = next.retargeting
+        ? root.querySelector<HTMLElement>("#detail-retarget button")
+        : find("detail-retarget-button")
     } else if (next.confirming !== previous.confirming) {
       if (next.confirming) {
         confirmFocus = focusId
@@ -92,15 +98,21 @@ export const connectPanelInteraction = (root: HTMLElement): (() => void) => {
         confirmFocus = null
       }
     } else if (focusId && document.activeElement === document.body) {
-      target = find(focusId)
+      target = find(focusId) ?? (focusId.startsWith("graph-")
+        ? root.querySelector<HTMLElement>(".graph-station-button") ?? find("tray-connectors-button")
+        : null)
+      keepScroll = true
     }
     previous = next
-    if (target !== null && target !== focused(root)) reveal(target)
+    if (target !== null && target !== focused(root)) {
+      if (keepScroll) target.focus({ preventScroll: true })
+      else reveal(target)
+    }
     checkCues()
   })
   observer.observe(root, {
     attributes: true,
-    attributeFilter: ["data-screen", "data-import", "data-confirm", "aria-controls"],
+    attributeFilter: ["data-screen", "data-import", "data-confirm", "data-retarget", "aria-controls"],
     childList: true,
     subtree: true
   })
@@ -110,6 +122,8 @@ export const connectPanelInteraction = (root: HTMLElement): (() => void) => {
   }
   const onClick = (event: MouseEvent) => {
     if (!(event.target instanceof Element)) return
+    const button = event.target.closest<HTMLButtonElement>("button[id]")
+    if (button) focusId = button.id
     const digest = event.target.closest<HTMLElement>(".connector-digest-full")
     if (digest) selectDigest(digest)
     const link = event.target.closest<HTMLAnchorElement>(".graph-crumb, .graph-retry-cue")

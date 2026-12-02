@@ -38,6 +38,7 @@ const closedList = (h: H, model: Model, state: Ready, closed: ReadonlyArray<Subs
         h.keyed("button")(subscription.id, [
           h.Type("button"),
           h.Class("row row-closed"),
+          h.Id(`closed-watch-${subscription.id}`),
           h.Title(Facts.rowHover(model.now, subscription)),
           h.OnClick(go({ _tag: "Subscription", id: subscription.id }))
         ], [

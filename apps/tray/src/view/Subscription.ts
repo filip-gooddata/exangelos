@@ -304,6 +304,7 @@ const actions = (h: H, model: Model, subscription: Subscription.Subscription, ac
       open ? h.button([
         h.Type("button"),
         h.Class("button button-plain"),
+        h.Id("detail-retarget-button"),
         h.AriaExpanded(model.retargeting),
         ...(model.retargeting ? [h.AriaControls("detail-retarget")] : []),
         h.Disabled(model.busy),

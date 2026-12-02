@@ -43,9 +43,11 @@ const screen = (h: H, model: Model): ReadonlyArray<Html> => {
 export const view = (model: Model, h: H): Html => h.div([
   h.Class("panel"),
   h.DataAttribute("screen", model.screen._tag),
+  h.DataAttribute("state", model.state._tag),
   h.DataAttribute("connector", model.screen._tag === "Connector" ? model.screen.name : ""),
   h.DataAttribute("import", model.importing ?? ""),
-  h.DataAttribute("confirm", model.confirming?._tag ?? "")
+  h.DataAttribute("confirm", model.confirming?._tag ?? ""),
+  h.DataAttribute("retarget", model.retargeting ? "open" : "")
 ], [...screen(h, model)])
 
 const closeDaemonDetails = () => Stream.merge(
@@ -65,11 +67,17 @@ const tick = "30 seconds"
 
 /** Mounts the panel in `container`: it redraws on every state from `source` and sends your actions to `source.perform`. */
 export const mount = (container: HTMLElement | null, source: Source, options: Options = {}): void => {
-  if (container !== null) {
-    const disconnect = connectPanelInteraction(container)
-    const disconnectGraph = connectGraphMotion(container)
-    window.addEventListener("pagehide", () => { disconnect(); disconnectGraph() }, { once: true })
-  }
+  if (container === null) return
+  // Foldkit replaces its mount target. Keep the host element for height and DOM observers.
+  const target = document.createElement("div")
+  target.id = `${container.id || "panel"}-app`
+  container.append(target)
+  const disconnect = connectPanelInteraction(container)
+  const disconnectGraph = connectGraphMotion(container)
+  window.addEventListener("pagehide", () => {
+    disconnect()
+    disconnectGraph()
+  }, { once: true })
   Runtime.run(Runtime.makeElement({
     Model,
     init: () => ({
@@ -80,7 +88,7 @@ export const mount = (container: HTMLElement | null, source: Source, options: Op
     }),
     update: makeUpdate(source.perform),
     view,
-    container,
+    container: target,
     subscriptions: Subscription.make<Model, Message>()((entry) => ({
       panel: Subscription.persistentEntry(Stream.map(source.changes, (state) => Message.Changed({ state }))),
       daemonDetails: entry({ open: Schema.Boolean }, {

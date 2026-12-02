@@ -41,10 +41,8 @@ if (shot === undefined) {
 } else {
   const root = document.getElementById("panel")!
   const ready = new MutationObserver(() => {
-    if (!root.querySelector(".panel")) return
+    if (root.querySelector<HTMLElement>(".panel")?.dataset.state !== shot.state._tag) return
     if (shot.expandedStation !== undefined && !root.querySelector(".graph-watch")) return
-    if (shot.state._tag === "Ready" && (root.textContent?.includes("Asking the daemon.") || root.textContent?.includes("Connecting"))) return
-    if (shot.state._tag === "DaemonNotRunning" && !root.textContent?.includes("The daemon is not running.")) return
     ready.disconnect()
     root.dataset.shotReady = "true"
   })
