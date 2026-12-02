@@ -403,7 +403,8 @@
 .graph-retry-cue {
   display: inline-block;
   max-width: 100%;
-  background: var(--fill);
+  background: var(--panel);
+  box-shadow: inset 0 0 0 1px var(--hairline);
   color: var(--fact-bad);
 }
 
