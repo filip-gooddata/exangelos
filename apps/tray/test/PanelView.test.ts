@@ -41,7 +41,7 @@ describe("panel update", () => {
   it("refuses to save a limit that is not a whole number above zero", () => {
     const edited = update(ready, Message.EditedSetting({ key: "backlogCount", value: "0" }))
     const saved = update(edited.model, Message.SavedSettings())
-    expect(saved.model.notice).toEqual({ tone: "refused", text: "Backlog limit by count takes a whole number above zero." })
+    expect(saved.model.notice).toEqual({ tone: "refused", text: "Backlog count takes a whole number above zero." })
     expect(saved.commands ?? []).toHaveLength(0)
   })
 
@@ -70,29 +70,22 @@ describe("editedSettings", () => {
   })
 
   it("names the first field that holds no whole number", () => {
-    expect(editedSettings(Settings.initial, { backlogAge: "1.5" })).toEqual(Result.fail("Backlog limit by age"))
+    expect(editedSettings(Settings.initial, { backlogAge: "1.5" })).toEqual(Result.fail("Backlog age"))
   })
 })
 
 describe("panel view", () => {
-  it("shows each open subscription's label and intent on the main screen", () => {
+  it("opens a session station to display the watches and keeps the full identity for focus", () => {
     Scene.scene(
       { update, view },
       Scene.given(ready),
+      Scene.expect(Scene.text("Fix flaky checkout test")).toBeAbsent(),
+      Scene.click(Scene.role("button", { name: "Checkout CI cleanup" })),
       Scene.expect(Scene.text("Fix flaky checkout test")).toExist(),
-      Scene.expect(Scene.text("Waiting on checks and review for the checkout test fix.")).toExist()
-    )
-  })
-
-  it("heads each session group with its title, keeps the id for hover and leaves raw subjects out of the rows", () => {
-    Scene.scene(
-      { update, view },
-      Scene.given(ready),
+      Scene.expect(Scene.text("Waiting on checks and review for the checkout test fix.")).toExist(),
       Scene.expect(Scene.title("T3 Code session 5c1e0a4f-2b7d-4e19-9a63-0f8d2c41b7e5")).toHaveText(/Checkout CI cleanup/),
       Scene.expect(Scene.text("b81f3d02…")).toExist(),
-      Scene.expect(Scene.text("Slack #releases")).toExist(),
-      Scene.expect(Scene.text(/slack:0e6ec01d/)).toBeAbsent(),
-      Scene.expect(Scene.text(/Expires in 6 days/)).toBeAbsent()
+      Scene.expect(Scene.text("Slack #releases")).toExist()
     )
   })
 

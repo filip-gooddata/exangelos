@@ -1,0 +1,43 @@
+import { describe, expect, it } from "@effect/vitest"
+import { crossings, dimensions, layout, pathFor, type Node, type Watch } from "../src/view/GraphLayout.ts"
+
+const station = (id: string, pull = false): Node => ({ id, label: id, extra: 0, pull })
+const watch = (id: string, session: string, connector: string, pending = 0): Watch => ({ id, session, connector, pending, latest: 0 })
+
+describe("tray graph layout", () => {
+  it("orders by degree, keeps pull-only last and puts adjacent ports in destination order", () => {
+    const graph = layout(
+      [station("Solo"), station("Hub"), station("Pull-only", true)],
+      [station("A"), station("B"), station("C")],
+      [watch("1", "Hub", "A", 20), watch("2", "Hub", "B"), watch("3", "Pull-only", "C"), watch("4", "Solo", "A")],
+      null
+    )
+    expect(graph.sessions.map(({ id }) => id)).toEqual(["Hub", "Solo", "Pull-only"])
+    expect(graph.connectors.map(({ id }) => id)).toEqual(["A", "B", "C"])
+    const hub = graph.routes.filter(({ session }) => session === "Hub")
+    expect(hub[0]!.from + 13).toBeLessThan(hub[1]!.from)
+    expect(hub[0]!.to).toBeLessThan(hub[1]!.to)
+  })
+
+  it("groups expanded rows by the opposite station with pending watches first", () => {
+    const left = [station("Hub")]
+    const right = [station("A"), station("B")]
+    const graph = layout(left, right, [
+      watch("quiet", "Hub", "A"), watch("attention", "Hub", "A", 1), watch("other", "Hub", "B", 3)
+    ], { kind: "session", id: "Hub" })
+    expect(graph.routes.map(({ id }) => id)).toEqual(["attention", "quiet", "other"])
+    expect(graph.routes.map(({ row }) => row)).toEqual([48, 106, 164])
+    expect(pathFor(graph.routes[0]!)).toContain(`H ${dimensions.rowRight}`)
+  })
+
+  it("leaves a gap only where routes actually cross", () => {
+    const routes = layout([station("one"), station("two")], [station("A"), station("B")], [
+      watch("1", "one", "A"), watch("2", "two", "B")
+    ], null).routes
+    const [a, b] = routes
+    expect(crossings(a!, b!)).toEqual([])
+    const [gap] = crossings({ ...a!, from: 30, to: 130 }, { ...b!, from: 130, to: 30 })
+    expect(gap?.x).toBeCloseTo((dimensions.left + dimensions.right) / 2, 1)
+    expect(gap?.y).toBeCloseTo(80, 1)
+  })
+})

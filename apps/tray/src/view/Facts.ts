@@ -450,7 +450,7 @@ export const needsYouItem = (
       return {
         connector: alert.connector,
         title: `${alert.connector} keeps failing.`,
-        detail: `${alert.reason}.${since}${suspendedCount(alert.connector, subscriptions)}`.replace(/\.\./g, "."),
+        detail: `${alert.reason === "it keeps failing" ? "" : `${alert.reason}.`}${since}${suspendedCount(alert.connector, subscriptions)}`.trim().replace(/\.\./g, "."),
         action: "Open"
       }
     case "DigestMismatch":

@@ -10,6 +10,7 @@ import { refusalText } from "./Facts.ts"
 const opaque = <A>(name: string) => Schema.declare((_: unknown): _ is A => true, { identifier: name })
 
 const PanelStateSchema = opaque<PanelState>("PanelState")
+const ReadyPanelStateSchema = opaque<Extract<PanelState, { _tag: "Ready" }>>("ReadyPanelState")
 const RequestSchema = opaque<Request>("Request")
 
 export const Screen = Schema.TaggedUnion({
@@ -32,9 +33,13 @@ export const Model = Schema.Struct({
   now: Schema.Finite,
   screen: Screen,
   closedOpen: Schema.Boolean,
+  lastKnownGraph: Schema.NullOr(ReadyPanelStateSchema),
+  arrivals: Schema.Record(Schema.String, Schema.Finite),
+  graphExpansion: Schema.NullOr(Schema.Struct({ kind: Schema.Literals(["session", "connector"]), id: Schema.String })),
   acknowledgedOpen: Schema.Boolean,
   ackThrough: Schema.NullOr(Schema.Finite),
   retargeting: Schema.Boolean,
+  daemonDetailsOpen: Schema.Boolean,
   importing: Schema.NullOr(ImportKind),
   importLocation: Schema.String,
   importRef: Schema.String,
@@ -53,7 +58,10 @@ export const Message = defineMessageUnion({
   Ticked: { now: Schema.Finite },
   Navigated: { screen: Screen },
   ToggledClosed: {},
+  ToggledGraphStation: { kind: Schema.Literals(["session", "connector"]), id: Schema.String },
   ToggledAcknowledged: {},
+  ToggledDaemonDetails: {},
+  ClosedDaemonDetails: {},
   ChoseAckThrough: { number: Schema.Finite },
   ToggledRetarget: {},
   ChoseImport: { kind: Schema.NullOr(ImportKind) },
@@ -76,9 +84,13 @@ export const initial = (state: PanelState, now: number, screen: Screen = { _tag:
   now,
   screen,
   closedOpen: false,
+  graphExpansion: null,
+  arrivals: {},
+  lastKnownGraph: state._tag === "Ready" && Result.isSuccess(state.subscriptions) ? state : null,
   acknowledgedOpen: false,
   ackThrough: null,
   retargeting: false,
+  daemonDetailsOpen: false,
   importing: null,
   importLocation: "",
   importRef: "",
@@ -93,6 +105,7 @@ export const initial = (state: PanelState, now: number, screen: Screen = { _tag:
 const drafts = {
   ackThrough: null,
   retargeting: false,
+  daemonDetailsOpen: false,
   importing: null,
   importLocation: "",
   importRef: "",
@@ -121,16 +134,21 @@ const durationField = (key: Exclude<LimitKey, "backlogCount">, label: string, un
 
 /** The default limits as you edit them, each in the unit it is usually thought of in. */
 export const limitFields: ReadonlyArray<LimitField> = [
-  durationField("wakeWindow", "Wake window after the first event", "seconds", 1_000),
-  { key: "backlogCount", label: "Backlog limit by count", unit: "events", toInput: (l) => l.backlogCount, fromInput: (v) => v },
-  durationField("backlogAge", "Backlog limit by age", "hours", 3_600_000),
+  durationField("wakeWindow", "First event window", "seconds", 1_000),
+  { key: "backlogCount", label: "Backlog count", unit: "events", toInput: (l) => l.backlogCount, fromInput: (v) => v },
+  durationField("backlogAge", "Backlog age", "hours", 3_600_000),
   durationField("lifetime", "Subscription lifetime", "days", 86_400_000),
-  durationField("unavailableBeforeWake", "Connector unavailable before the session hears", "minutes", 60_000),
-  durationField("maxRetryDelay", "Longest wait between wake attempts", "minutes", 60_000),
-  durationField("retention", "Closed subscriptions kept", "days", 86_400_000)
+  durationField("unavailableBeforeWake", "Wake after connector downtime", "minutes", 60_000),
+  durationField("maxRetryDelay", "Wake retry cap", "minutes", 60_000),
+  durationField("retention", "Closed retention", "days", 86_400_000)
 ]
 
 export const eventAlertsKey = "eventAlerts"
+
+export const parseLimitInput = (raw: string): number | undefined => {
+  const value = Number(raw.trim())
+  return Number.isSafeInteger(value) && value > 0 ? value : undefined
+}
 
 /** The settings with your edits applied, or the label of the first field that holds no whole number above zero. */
 export const editedSettings = (current: Settings.Settings, edits: Readonly<Record<string, string>>): Result.Result<Settings.Settings, string> => {
@@ -138,8 +156,8 @@ export const editedSettings = (current: Settings.Settings, edits: Readonly<Recor
   for (const field of limitFields) {
     const raw = edits[field.key]
     if (raw === undefined) continue
-    const value = Number(raw.trim())
-    if (!Number.isInteger(value) || value < 1) return Result.fail(field.label)
+    const value = parseLimitInput(raw)
+    if (value === undefined) return Result.fail(field.label)
     limits = { ...limits, [field.key]: field.fromInput(value) }
   }
   const alerts = edits[eventAlertsKey]
@@ -170,13 +188,28 @@ const needsConfirming = (request: Request): boolean =>
 const doneText = (request: Request): string | null => {
   switch (request._tag) {
     case "ImportConnector":
-      return "Imported. It stays inert until you enable it."
+      return "Imported."
     case "ConfigureConnector":
     case "SetSettings":
       return "Saved."
     default:
       return null
   }
+}
+
+/** Remember which live subscriptions acquired an event, to animate the corresponding routes once. */
+const arrivals = (model: Model, state: PanelState): Model["arrivals"] => {
+  const prior = model.lastKnownGraph
+  if (state._tag !== "Ready" || Result.isFailure(state.subscriptions) || prior === null || Result.isFailure(prior.subscriptions)) {
+    return model.arrivals
+  }
+  const numbers = new Map(prior.subscriptions.success.map((item) => [item.id, item.lastNumber]))
+  return Object.fromEntries(state.subscriptions.success.flatMap((item) => {
+    const existing = numbers.get(item.id)
+    const previousArrival = model.arrivals[item.id]
+    const latest = existing !== undefined && item.lastNumber > existing ? item.lastNumber : previousArrival
+    return latest === undefined ? [] : [[item.id, latest]]
+  }))
 }
 
 /** The update for a panel whose actions run through `perform`; the view itself never calls the daemon or the host. */
@@ -198,16 +231,31 @@ export const makeUpdate = (perform: (request: Request) => Effect.Effect<void, Re
 
   return (model: Model, message: Message): Update.Return<Model, Message> =>
     Message.match<Update.Return<Model, Message>>(message, {
-      Changed: ({ state }) => ({ model: { ...model, state } }),
+      Changed: ({ state }) => ({
+        model: {
+          ...model,
+          state,
+          arrivals: arrivals(model, state),
+          lastKnownGraph: state._tag === "Ready" && Result.isSuccess(state.subscriptions) ? state : model.lastKnownGraph
+        }
+      }),
       Ticked: ({ now }) => ({ model: { ...model, now } }),
       Navigated: ({ screen }) => ({ model: { ...model, ...drafts, screen, notice: null, acknowledgedOpen: false } }),
+      ToggledGraphStation: ({ kind, id }) => ({
+        model: {
+          ...model,
+          graphExpansion: model.graphExpansion?.kind === kind && model.graphExpansion.id === id ? null : { kind, id }
+        }
+      }),
       ToggledClosed: () => ({ model: { ...model, closedOpen: !model.closedOpen } }),
       IconFailed: ({ src }) =>
         ({ model: model.brokenIcons.includes(src) ? model : { ...model, brokenIcons: [...model.brokenIcons, src] } }),
       ToggledAcknowledged: () => ({ model: { ...model, acknowledgedOpen: !model.acknowledgedOpen } }),
-      ChoseAckThrough: ({ number }) => ({ model: { ...model, ackThrough: number } }),
+      ChoseAckThrough: ({ number }) => ({ model: { ...model, ackThrough: model.ackThrough === number ? null : number } }),
+      ToggledDaemonDetails: () => ({ model: { ...model, daemonDetailsOpen: !model.daemonDetailsOpen } }),
+      ClosedDaemonDetails: () => ({ model: { ...model, daemonDetailsOpen: false } }),
       ToggledRetarget: () => ({ model: { ...model, retargeting: !model.retargeting } }),
-      ChoseImport: ({ kind }) => ({ model: { ...model, importing: kind, importLocation: "", importRef: "" } }),
+      ChoseImport: ({ kind }) => ({ model: { ...model, importing: kind, importLocation: "", importRef: "", notice: null } }),
       EditedImportLocation: ({ value }) => ({ model: { ...model, importLocation: value } }),
       EditedImportRef: ({ value }) => ({ model: { ...model, importRef: value } }),
       EditedConfiguration: ({ key, value }) => ({

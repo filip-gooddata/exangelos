@@ -1,19 +1,28 @@
+@import "./Main.css";
+@import "./Connectors.css";
+@import "./subscription-detail.css";
+@import "./tray-settings.css";
+
+
+
 :root {
   color-scheme: light dark;
   --panel: #f4f4f6;
   --text: #1c1c1e;
   --text-2: #6e6e73;
-  --text-3: #8e8e93;
+  --text-3: #65656a;
+  --fact-attn: #804900;
+  --fact-bad: #a22219;
   --hairline: rgba(0, 0, 0, 0.1);
   --fill: rgba(0, 0, 0, 0.05);
   --fill-strong: rgba(0, 0, 0, 0.09);
   --hover: rgba(0, 0, 0, 0.045);
   --field: #ffffff;
   --field-border: rgba(0, 0, 0, 0.16);
-  --accent: #2f6fdb;
+  --accent: #225dc6;
   --accent-text: #ffffff;
   --ember: #e2622b;
-  --ember-text: #ffffff;
+  --ember-text: #171019;
   --ember-tint: rgba(226, 98, 43, 0.08);
   --ember-line: rgba(226, 98, 43, 0.28);
   --danger: #c4262e;
@@ -35,14 +44,17 @@
     --panel: #29292c;
     --text: #f3f3f5;
     --text-2: #a1a1a8;
-    --text-3: #85858c;
+    --text-3: #a1a1a8;
+    --fact-attn: #ff9f0a;
+    --fact-bad: #ff7268;
     --hairline: rgba(255, 255, 255, 0.1);
     --fill: rgba(255, 255, 255, 0.07);
     --fill-strong: rgba(255, 255, 255, 0.12);
     --hover: rgba(255, 255, 255, 0.05);
     --field: rgba(0, 0, 0, 0.22);
     --field-border: rgba(255, 255, 255, 0.16);
-    --accent: #4a86ec;
+    --accent: #85afff;
+    --accent-text: #181b23;
     --ember-tint: rgba(226, 98, 43, 0.12);
     --ember-line: rgba(226, 98, 43, 0.38);
     --danger: #ff6b6b;
@@ -58,14 +70,17 @@
   --panel: #29292c;
   --text: #f3f3f5;
   --text-2: #a1a1a8;
-  --text-3: #85858c;
+  --text-3: #a1a1a8;
+  --fact-attn: #ff9f0a;
+  --fact-bad: #ff7268;
   --hairline: rgba(255, 255, 255, 0.1);
   --fill: rgba(255, 255, 255, 0.07);
   --fill-strong: rgba(255, 255, 255, 0.12);
   --hover: rgba(255, 255, 255, 0.05);
   --field: rgba(0, 0, 0, 0.22);
   --field-border: rgba(255, 255, 255, 0.16);
-  --accent: #4a86ec;
+  --accent: #85afff;
+  --accent-text: #181b23;
   --ember-tint: rgba(226, 98, 43, 0.12);
   --ember-line: rgba(226, 98, 43, 0.38);
   --danger: #ff6b6b;
@@ -84,7 +99,6 @@
 html,
 body,
 #panel {
-  height: 100%;
   margin: 0;
 }
 
@@ -120,7 +134,10 @@ button {
 
 button:focus-visible,
 input:focus-visible,
-select:focus-visible {
+select:focus-visible,
+a:focus-visible,
+summary:focus-visible,
+[tabindex]:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
@@ -133,9 +150,9 @@ select:focus-visible {
 .panel {
   display: flex;
   flex-direction: column;
-  width: 340px;
+  width: 500px;
   max-width: 100vw;
-  height: 100%;
+  max-height: 660px;
   background: var(--panel);
   overflow: hidden;
 }
@@ -174,11 +191,6 @@ select:focus-visible {
 
 .back + .bar-title {
   flex: 1 1 auto;
-  text-align: center;
-}
-
-.back ~ .bar-spacer {
-  flex: 0 0 56px;
 }
 
 .back {

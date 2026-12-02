@@ -1,8 +1,10 @@
-import { type Effect, Stream } from "effect"
+import { Effect, Schema, Stream } from "effect"
 import { Runtime, Subscription } from "foldkit"
 import type { Html } from "foldkit/html"
 import { PanelState, type Refusal, type Request } from "../state/Panel.ts"
+import { connectGraphMotion } from "./GraphMotion.ts"
 import { main } from "./Main.ts"
+import { connectPanelInteraction } from "./PanelInteraction.ts"
 import { initial, makeUpdate, Message, Model, type Screen } from "./Model.ts"
 import type { H } from "./Parts.ts"
 import { connector, connectors } from "./Connectors.ts"
@@ -36,22 +38,51 @@ const screen = (h: H, model: Model): ReadonlyArray<Html> => {
   }
 }
 
-export const view = (model: Model, h: H): Html => h.div([h.Class("panel")], [...screen(h, model)])
+export const view = (model: Model, h: H): Html => h.div([
+  h.Class("panel"),
+  h.DataAttribute("screen", model.screen._tag),
+  h.DataAttribute("connector", model.screen._tag === "Connector" ? model.screen.name : ""),
+  h.DataAttribute("import", model.importing ?? ""),
+  h.DataAttribute("confirm", model.confirming?._tag ?? "")
+], [...screen(h, model)])
+
+const closeDaemonDetails = () => Stream.merge(
+  Stream.fromEventListener<PointerEvent>(document, "pointerdown").pipe(
+    Stream.filter((event) => !(event.target instanceof Element && event.target.closest(".settings-daemon-info")))
+  ),
+  Stream.fromEventListener<KeyboardEvent>(document, "keydown").pipe(
+    Stream.filter((event) => event.key === "Escape"),
+    Stream.tap((event) => Effect.sync(() => {
+      event.preventDefault()
+      document.getElementById("settings-daemon-details-button")?.focus({ preventScroll: true })
+    }))
+  )
+).pipe(Stream.map(() => Message.ClosedDaemonDetails()))
 
 const tick = "30 seconds"
 
 /** Mounts the panel in `container`: it redraws on every state from `source` and sends your actions to `source.perform`. */
-export const mount = (container: HTMLElement | null, source: Source, options: Options = {}): void =>
+export const mount = (container: HTMLElement | null, source: Source, options: Options = {}): void => {
+  if (container !== null) {
+    const disconnect = connectPanelInteraction(container)
+    const disconnectGraph = connectGraphMotion(container)
+    window.addEventListener("pagehide", () => { disconnect(); disconnectGraph() }, { once: true })
+  }
   Runtime.run(Runtime.makeElement({
     Model,
     init: () => ({ model: initial(PanelState.Loading(), options.now ?? Date.now(), options.screen) }),
     update: makeUpdate(source.perform),
     view,
     container,
-    subscriptions: Subscription.make<Model, Message>()(() => ({
+    subscriptions: Subscription.make<Model, Message>()((entry) => ({
       panel: Subscription.persistentEntry(Stream.map(source.changes, (state) => Message.Changed({ state }))),
+      daemonDetails: entry({ open: Schema.Boolean }, {
+        modelToDependencies: (model) => ({ open: model.daemonDetailsOpen }),
+        dependenciesToStream: ({ open }) => open ? closeDaemonDetails() : Stream.never
+      }),
       clock: Subscription.persistentEntry(
         options.now === undefined ? Stream.map(Stream.tick(tick), () => Message.Ticked({ now: Date.now() })) : Stream.never
       )
     }))
   }))
+}
