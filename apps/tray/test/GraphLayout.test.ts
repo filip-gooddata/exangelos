@@ -59,14 +59,14 @@ describe("tray graph layout", () => {
     expect(layout(sessions, connectors, edges, null)).toEqual(layout(sessions, connectors, [...edges].reverse(), null))
   })
 
-  it("top-aligns both columns even when the session column exceeds the panel", () => {
-    const sessions = Array.from({ length: 20 }, (_, i) => station(`Session ${i}`))
-    const graph = layout(sessions, [station("A")], sessions.map(({ id }) => watch(id, id, "A")), null)
+  it("keeps the first connector control top-aligned when an expanded harness creates a tall port bar", () => {
+    const members = Array.from({ length: 240 }, (_, i) => station(`Session ${i}`))
+    const group = { id: "T3", members }
+    const graph = layout([station(group.id)], [station("A")], members.map(({ id }) => watch(id, id, "A")), null, group)
     expect(graph.height).toBeGreaterThan(660)
     expect(graph.sessions[0]?.y).toBe(35)
-    // The top connector port is anchored to the same top inset even with a tall station bar.
-    expect(Math.min(...graph.routes.map(({ to }) => to))).toBe(22)
-    expect(graph.connectors[0]?.y).toBeLessThan(100)
+    expect(graph.connectors[0]).toMatchObject({ y: 35, labelOffset: 0 })
+    expect(graph.routes.map(({ to }) => to)).toEqual(members.map((_, i) => 22 + i * 6))
   })
 
   it("puts the disclosed harness members at the group's rank instead of sorting them among other sessions", () => {
