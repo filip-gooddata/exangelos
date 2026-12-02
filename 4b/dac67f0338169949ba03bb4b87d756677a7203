@@ -1,0 +1,35 @@
+apps/tray/src/view/Connectors.ts
+  s_dcb00ef5c38ac8::t_ce9908d2d412fa 233
+apps/tray/src/view/Facts.ts
+  s_dcb00ef5c38ac8::t_9d62dd30231760 464
+apps/tray/src/view/Main.css
+  s_dcb00ef5c38ac8::t_014a9fb85801e3 43-44
+apps/tray/src/view/Main.ts
+  s_dcb00ef5c38ac8::t_15e0104ea769b5 70-75,81,88,94,138-143,147-149
+apps/tray/src/view/MainGraph.ts
+  s_dcb00ef5c38ac8::t_eb3f772317a2d2 145-148,182-189,331
+apps/tray/src/view/PanelView.ts
+  s_dcb00ef5c38ac8::t_e896667098ab56 5,25,75-80
+apps/tray/src/view/Parts.ts
+  s_dcb00ef5c38ac8::t_bbd18c9a2d5f2a 69-74,78
+apps/tray/src/view/Subscription.ts
+  s_dcb00ef5c38ac8::t_90bb9b466d693f 41,342
+apps/tray/test/shots/shots.ts
+  s_dcb00ef5c38ac8::t_6e744a771651e3 3,11,21,44-47,55
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4bdac67f0338169949ba03bb4b87d756677a7203",
+  "prompts": {},
+  "sessions": {
+    "s_dcb00ef5c38ac8": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2360a-c079-7ed1-93bc-785b4dcca0f7",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    }
+  }
+}
