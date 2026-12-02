@@ -20,6 +20,7 @@ export interface Selection {
 
 export interface Station extends Node {
   readonly y: number
+  readonly labelOffset: number
 }
 
 interface Bundle {
@@ -34,6 +35,7 @@ export interface Route extends Bundle {
   readonly to: number
   readonly lane?: number
   readonly row?: number
+  readonly bendOffsets?: ReadonlyArray<number>
 }
 
 export const dimensions = { width: 500, left: 68, right: 421, rowLeft: 152, rowRight: 339 } as const
@@ -155,7 +157,7 @@ const arrange = (
     for (const [index, bundle] of attached.entries()) positions.set(bundle.id, y - span / 2 + offsets[index]!)
     for (const [index, watch] of expanded.entries()) rows.set(watch.id, bottom + 42 + index * pitch)
     bottom += slot
-    return { ...node, y }
+    return { ...node, y, labelOffset: Math.max(0, span / 2 - 10) }
   })
   return { stations, positions, rows, bottom }
 }
@@ -164,29 +166,34 @@ export const layout = (
   sessions: ReadonlyArray<Node>,
   connectors: ReadonlyArray<Node>,
   watches: ReadonlyArray<Watch>,
-  expansion: Selection | null
+  expansion: Selection | null,
+  group?: { readonly id: string; readonly members: ReadonlyArray<Node> }
 ) => {
   const bundles = bundleWatches(watches)
-  const left = orderedNodes(sessions, bundles, "session")
-  const right = orderedNodes(connectors, bundles, "connector")
+  const members = new Set(group?.members.map((node) => node.id))
+  const collapsed = group
+    ? bundleWatches(watches.map((watch) => members.has(watch.session) ? { ...watch, session: group.id } : watch))
+    : bundles
+  const ordered = orderedNodes(sessions, collapsed, "session")
+  const collapsedRight = orderedNodes(connectors, collapsed, "connector")
   for (let pass = 0; pass < 3; pass++) {
-    reduceCrossings(left, right, bundles, "session")
-    reduceCrossings(right, left, bundles, "connector")
+    reduceCrossings(ordered, collapsedRight, collapsed, "session")
+    reduceCrossings(collapsedRight, ordered, collapsed, "connector")
   }
-  const sessionSide = arrange(left, bundles, right, "session", expansion)
-  const connectorSide = arrange(right, bundles, left, "connector", expansion)
-  const center = (side: ReturnType<typeof arrange>, otherHeight: number) => {
-    const offset = Math.max(0, (otherHeight - side.bottom) / 2)
-    if (offset === 0) return side
-    return {
-      stations: side.stations.map((station) => ({ ...station, y: station.y + offset })),
-      positions: new Map([...side.positions].map(([key, y]) => [key, y + offset])),
-      rows: new Map([...side.rows].map(([key, y]) => [key, y + offset])),
-      bottom: side.bottom + offset
+  // Keep the harness at its collapsed rank. Only its members may reorder within the block.
+  const children = group ? orderedNodes(group.members, bundles, "session") : []
+  const left = ordered.flatMap((node) => node.id === group?.id ? [node, ...children] : [node])
+  const right = group ? orderedNodes(connectors, bundles, "connector") : collapsedRight
+  if (group) {
+    const start = left.findIndex((node) => node.id === group.id) + 1
+    for (let pass = 0; pass < 3; pass++) {
+      reduceCrossings(children, right, bundles, "session")
+      left.splice(start, children.length, ...children)
+      reduceCrossings(right, left, bundles, "connector")
     }
   }
-  const sessionColumn = center(sessionSide, connectorSide.bottom)
-  const connectorColumn = center(connectorSide, sessionSide.bottom)
+  const sessionColumn = arrange(left, bundles, right, "session", expansion)
+  const connectorColumn = arrange(right, bundles, left, "connector", expansion)
   const selectedColumn = expansion?.kind === "connector" ? connectorColumn : sessionColumn
   const routes: Array<Route> = []
   const rows: Array<Route> = []
@@ -211,7 +218,7 @@ export const layout = (
   return {
     sessions: sessionColumn.stations,
     connectors: connectorColumn.stations,
-    routes: [...routes, ...rows],
+    routes: spaceBends([...routes, ...rows]),
     height: Math.max(sessionColumn.bottom, connectorColumn.bottom)
   }
 }
@@ -221,67 +228,118 @@ interface Segment {
   readonly x2: number
   readonly y1: number
   readonly y2: number
+  readonly offset?: number
 }
 
-const bend = ({ x1, x2 }: Segment) => {
-  const approach = Math.min(42, (x2 - x1) / 4)
-  return [x1 + approach, x2 - approach] as const
+type Point = readonly [x: number, y: number]
+
+const bendWindow = ({ x1, x2 }: Segment) => {
+  // Start turning after the counter and leave a level approach to each bar and watch marker.
+  const lo = x1 + (x1 === dimensions.left ? 32 : 12)
+  const hi = x2 - 12
+  const width = hi - lo
+  return { middle: (lo + hi) / 2, width, maxRun: width * 0.28 }
 }
 
-/** A straight approach on each end keeps lanes aligned as they enter a station. */
-export const segment = ({ x1, x2, y1, y2 }: Segment, first = true): string => {
-  const [start, end] = bend({ x1, x2, y1, y2 })
-  const span = end - start
-  const dx = Math.min(6, span / 4)
-  const dy = (y2 - y1) * dx / (span - 2 * dx)
-  return `${first ? `M ${x1} ${y1} ` : ""}H ${start} Q ${start + dx} ${y1} ${start + 2 * dx} ${y1 + dy} L ${end - 2 * dx} ${y2 - dy} Q ${end - dx} ${y2} ${end} ${y2} H ${x2}`
+const pointsFor = (segment: Segment): ReadonlyArray<Point> => {
+  const { x1, x2, y1, y2, offset = 0 } = segment
+  if (y1 === y2) return [[x1, y1], [x2, y2]]
+  const window = bendWindow(segment)
+  const direction = Math.sign(y2 - y1)
+  const height = Math.abs(y2 - y1)
+  const middle = window.middle - direction * offset * window.width
+  const run = Math.min(height / 2, window.maxRun)
+  const start: Point = [middle - run, y1]
+  const end: Point = [middle + run, y2]
+  const corners: ReadonlyArray<Point> = run * 2 === height
+    ? [start, end]
+    : [start, [middle, y1 + direction * run], [middle, y2 - direction * run], end]
+  return [[x1, y1], ...corners, [x2, y2]]
 }
 
-export const segmentsFor = ({ from, to, lane }: Route): ReadonlyArray<Segment> => {
+export const segment = (part: Segment, first = true): string => {
+  const points = pointsFor(part)
+  const [x, y] = points[0]!
+  return [
+    ...(first ? [`M ${x} ${y}`] : []),
+    ...points.slice(1).map(([x, y], i) => {
+      const [oldX, oldY] = points[i]!
+      if (y === oldY) return `H ${x}`
+      if (x === oldX) return `V ${y}`
+      return `L ${x} ${y}`
+    })
+  ].join(" ")
+}
+
+export const segmentsFor = ({ from, to, lane, bendOffsets }: Route): ReadonlyArray<Segment> => {
   const { left, right, rowLeft, rowRight } = dimensions
-  return lane === undefined
+  return (lane === undefined
     ? [{ x1: left, x2: right, y1: from, y2: to }]
     : [
       { x1: left, x2: rowLeft, y1: from, y2: lane },
       { x1: rowLeft, x2: rowRight, y1: lane, y2: lane },
       { x1: rowRight, x2: right, y1: lane, y2: to }
-    ]
+    ]).map((part, index) => ({ ...part, offset: bendOffsets?.[index] ?? 0 }))
+}
+
+/** Allocate separate bend lanes in each direction, giving long vertical runs the most room. */
+const spaceBends = (routes: ReadonlyArray<Route>): ReadonlyArray<Route> => {
+  if (routes.length === 0) return routes
+  const bends = routes.map((route) => segmentsFor(route))
+  const offsets = bends.map((parts) => parts.map(() => 0))
+  for (const index of bends[0]!.keys()) {
+    for (const direction of [-1, 1]) {
+      const turns = bends.flatMap((parts, route) => {
+        const part = parts[index]!
+        return Math.sign(part.y2 - part.y1) === direction
+          ? [{ part, route, weight: Math.abs(part.y2 - part.y1) > bendWindow(part).maxRun * 2 ? 1 : 0.25 }]
+          : []
+      }).sort(({ part: a }, { part: b }) => a.y1 + a.y2 - b.y1 - b.y2 || a.y2 - b.y2)
+      const total = turns.reduce((sum, { weight }) => sum + weight, 0)
+      let used = 0
+      for (const { route, weight } of turns) {
+        // Downward tracks lower in the graph turn earlier. Upward tracks do the reverse.
+        offsets[route]![index] = 0.01 + 0.21 * (used + weight / 2) / total
+        used += weight
+      }
+    }
+  }
+  return routes.map((route, index) => ({ ...route, bendOffsets: offsets[index]! }))
 }
 
 export const pathFor = (route: Route): string =>
   segmentsFor(route).map((part, index) => segment(part, index === 0)).join(" ")
 
-const yAt = (line: Segment, x: number): number => {
-  const [start, end] = bend(line)
-  const span = end - start
-  const dx = Math.min(6, span / 4)
-  const dy = (line.y2 - line.y1) * dx / (span - 2 * dx)
-  if (x <= start) return line.y1
-  if (x >= end) return line.y2
-  if (x < start + 2 * dx) return line.y1 + dy * ((x - start) / (2 * dx)) ** 2
-  if (x > end - 2 * dx) return line.y2 - dy * ((end - x) / (2 * dx)) ** 2
-  return line.y1 + dy + (line.y2 - line.y1 - 2 * dy) * (x - start - 2 * dx) / (span - 4 * dx)
+const intersection = (a: Point, b: Point, c: Point, d: Point) => {
+  const [rx, ry] = [b[0] - a[0], b[1] - a[1]]
+  const [sx, sy] = [d[0] - c[0], d[1] - c[1]]
+  const [dx, dy] = [c[0] - a[0], c[1] - a[1]]
+  const divisor = rx * sy - ry * sx
+  if (divisor === 0) return null
+  const t = (dx * sy - dy * sx) / divisor
+  const u = (dx * ry - dy * rx) / divisor
+  return t < 0 || t > 1 || u < 0 || u > 1 ? null : { x: a[0] + t * rx, y: a[1] + t * ry }
 }
 
 /** Mask just the lower track where paths genuinely cross. Shared ports keep their common approach. */
 export const crossings = (under: Route, over: Route): ReadonlyArray<{ x: number; y: number }> => {
   if ((under.from - over.from) * (under.to - over.to) >= 0) return []
   const result: Array<{ x: number; y: number }> = []
-  for (const lower of segmentsFor(under)) {
-    for (const upper of segmentsFor(over)) {
-      let left = Math.max(lower.x1, upper.x1)
-      let right = Math.min(lower.x2, upper.x2)
-      if (left >= right) continue
-      const diff = (x: number) => yAt(lower, x) - yAt(upper, x)
-      const sign = Math.sign(diff(left))
-      if (sign * Math.sign(diff(right)) >= 0) continue
-      for (let i = 0; i < 14; i++) {
-        const middle = (left + right) / 2
-        if (sign * diff(middle) > 0) left = middle
-        else right = middle
+  const lower = segmentsFor(under)
+  const upper = segmentsFor(over)
+  for (const segment of lower) {
+    for (const other of upper) {
+      if (segment.x1 >= other.x2 || other.x1 >= segment.x2) continue
+      if (segment.x1 === other.x1 && segment.x2 === other.x2 &&
+        (segment.y1 - other.y1) * (segment.y2 - other.y2) >= 0) continue
+      const a = pointsFor(segment)
+      const b = pointsFor(other)
+      for (let i = 1; i < a.length; i++) {
+        for (let j = 1; j < b.length; j++) {
+          const point = intersection(a[i - 1]!, a[i]!, b[j - 1]!, b[j]!)
+          if (point && !result.some(({ x, y }) => Math.hypot(point.x - x, point.y - y) < 0.01)) result.push(point)
+        }
       }
-      const x = (left + right) / 2
-      result.push({ x, y: yAt(upper, x) })
     }
   }
   return result

@@ -1,3 +1,5 @@
+import { motionDuration, motionEasing } from "./ScreenMotion.ts"
+
 type Point = readonly [number, number]
 interface Geometry {
   readonly shape: string
@@ -5,7 +7,6 @@ interface Geometry {
 }
 
 const samples = 32
-const duration = 260
 
 const sample = (path: SVGPathElement): ReadonlyArray<Point> => {
   const length = path.getTotalLength()
@@ -26,9 +27,12 @@ export const connectGraphMotion = (root: HTMLElement): (() => void) => {
   const motion = window.matchMedia("(prefers-reduced-motion: reduce)")
   let previous = new Map<string, Geometry>()
   let frame = 0
+  let timeline: Animation | undefined
   let moving: ReadonlyArray<{ path: SVGPathElement; shape: string; from: ReadonlyArray<Point>; to: ReadonlyArray<Point> }> = []
   const reset = () => {
     cancelAnimationFrame(frame)
+    timeline?.cancel()
+    timeline = undefined
     for (const { path, shape } of moving) {
       if (path.dataset.graphShape === shape) path.setAttribute("d", shape)
       path.style.removeProperty("mask")
@@ -61,15 +65,15 @@ export const connectGraphMotion = (root: HTMLElement): (() => void) => {
     reset()
     moving = transitions
     for (const transition of moving) transition.path.style.mask = "none"
-    const start = performance.now()
-    const draw = (now: number) => {
-      const t = Math.min(1, (now - start) / duration)
-      if (t >= 1 || motion.matches) { reset(); return }
-      const eased = 1 - (1 - t) ** 3
-      for (const { path, from, to } of moving) path.setAttribute("d", interpolate(from, to, eased))
+    const animation = root.animate([], { duration: motionDuration, easing: motionEasing, fill: "both" })
+    timeline = animation
+    const draw = () => {
+      const progress = animation.effect?.getComputedTiming().progress ?? 0
+      if (progress === 1 || motion.matches) { reset(); return }
+      for (const { path, from, to } of moving) path.setAttribute("d", interpolate(from, to, progress))
       frame = requestAnimationFrame(draw)
     }
-    draw(start)
+    draw()
   })
   observer.observe(root, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-graph-shape"] })
   return () => { observer.disconnect(); reset() }

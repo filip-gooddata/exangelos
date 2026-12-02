@@ -35,6 +35,8 @@ export const Model = Schema.Struct({
   closedOpen: Schema.Boolean,
   lastKnownGraph: Schema.NullOr(ReadyPanelStateSchema),
   arrivals: Schema.Record(Schema.String, Schema.Finite),
+  // One harness can disclose its members while a station independently discloses its watches.
+  graphHarness: Schema.NullOr(Schema.String),
   graphExpansion: Schema.NullOr(Schema.Struct({ kind: Schema.Literals(["session", "connector"]), id: Schema.String })),
   acknowledgedOpen: Schema.Boolean,
   ackThrough: Schema.NullOr(Schema.Finite),
@@ -58,6 +60,7 @@ export const Message = defineMessageUnion({
   Ticked: { now: Schema.Finite },
   Navigated: { screen: Screen },
   ToggledClosed: {},
+  ToggledGraphHarness: { harness: Schema.String },
   ToggledGraphStation: { kind: Schema.Literals(["session", "connector"]), id: Schema.String },
   ToggledAcknowledged: {},
   ToggledDaemonDetails: {},
@@ -84,6 +87,7 @@ export const initial = (state: PanelState, now: number, screen: Screen = { _tag:
   now,
   screen,
   closedOpen: false,
+  graphHarness: null,
   graphExpansion: null,
   arrivals: {},
   lastKnownGraph: state._tag === "Ready" && Result.isSuccess(state.subscriptions) ? state : null,
@@ -241,6 +245,13 @@ export const makeUpdate = (perform: (request: Request) => Effect.Effect<void, Re
       }),
       Ticked: ({ now }) => ({ model: { ...model, now } }),
       Navigated: ({ screen }) => ({ model: { ...model, ...drafts, screen, notice: null, acknowledgedOpen: false } }),
+      ToggledGraphHarness: ({ harness }) => ({
+        model: {
+          ...model,
+          graphHarness: model.graphHarness === harness ? null : harness,
+          graphExpansion: null
+        }
+      }),
       ToggledGraphStation: ({ kind, id }) => ({
         model: {
           ...model,

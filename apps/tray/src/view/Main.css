@@ -11,6 +11,10 @@
   min-height: 38px;
 }
 
+.home-titlebar .bar-title {
+  flex-shrink: 0;
+}
+
 .home-menu {
   padding-bottom: 5px;
 }
@@ -132,6 +136,7 @@
 .graph-route {
   fill: none;
   stroke-width: 1.7;
+  stroke-linejoin: round;
   transition: opacity 250ms;
 }
 
@@ -235,6 +240,11 @@
   font-size: 11px;
   line-height: 13px;
   font-weight: 500;
+}
+
+.graph-station-button > .graph-name,
+.graph-station-button > .graph-identity {
+  margin-top: var(--label-offset, 0px);
 }
 
 .graph-dev {
@@ -366,6 +376,17 @@
   font-weight: 600;
 }
 
+.graph-crumbs {
+  display: flex;
+  gap: 2px;
+  min-width: 0;
+}
+
+.graph-crumbs > .graph-crumb:first-child:not(:last-child) {
+  flex-shrink: 0;
+  max-width: 42%;
+}
+
 .graph-crumb,
 .graph-retry-cue {
   color: var(--text-2);
@@ -466,8 +487,9 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .graph-node { transition: top 260ms cubic-bezier(.32, .72, 0, 1); }
-  .graph-watch { animation: graph-watch-open 220ms ease-out both; }
+  .graph-node { transition: top 300ms cubic-bezier(.32, .72, 0, 1); }
+  .graph-watch,
+  .graph-group-member { animation: graph-watch-open 300ms cubic-bezier(.32, .72, 0, 1) both; }
 }
 
 @keyframes graph-watch-open {

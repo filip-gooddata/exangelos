@@ -89,6 +89,50 @@ describe("panel view", () => {
     )
   })
 
+  it("groups repeated harnesses, aggregates their watches and discloses a member in place", () => {
+    const group = Scene.role("button", { name: "T3 Code · 8 sessions" })
+    const session = Scene.role("button", { name: "MCMIC-4471: Fix AI draft insights for long titles" })
+    const alert = Scene.selector(".graph-harness-group .graph-alert")
+    const githubWatches = JSON.stringify(Array.from({ length: 8 }, (_, index) => `sub_many${index}x${index < 4 ? 1 : 0}`))
+    const aggregate = Scene.selector(`.graph-route[data-graph-watches='${githubWatches}']`)
+    Scene.scene(
+      { update, view },
+      Scene.given(initial(Fixtures.manySessions, Fixtures.now)),
+      Scene.expect(group).toExist(),
+      Scene.expect(Scene.role("button", { name: "b81f3d02…" })).toExist(),
+      Scene.expect(Scene.role("button", { name: "019a4c2e…" })).toExist(),
+      Scene.expect(session).toBeAbsent(),
+      Scene.expect(aggregate).toExist(),
+      Scene.expect(alert).toHaveText(/Not answering.*0aa23a09.*Retrying wake/),
+      Scene.click(group),
+      Scene.expect(alert).toBeAbsent(),
+      Scene.expect(aggregate).toBeAbsent(),
+      Scene.expect(Scene.selector(".graph-group-member .graph-alert")).toHaveText(/Not answering/),
+      Scene.expect(session).toExist(),
+      Scene.click(session),
+      Scene.expect(Scene.role("button", { name: /Example watch 1\.1/ })).toExist(),
+      Scene.click(group),
+      Scene.expect(session).toBeAbsent(),
+      Scene.expect(Scene.role("button", { name: /Example watch 1\.1/ })).toBeAbsent(),
+      Scene.expect(alert).toExist()
+    )
+  })
+
+  it("counts affected sessions on a collapsed harness when several are retrying", () => {
+    const state = Fixtures.manySessions
+    if (state._tag !== "Ready") throw new Error("Missing many-session graph fixture")
+    const details = Result.getOrThrow(state.details)
+    const retry = details.find(({ subscription }) => subscription.id === "sub_many7x0")!.wakes[0]!
+    const updated = details.map((detail) => detail.subscription.id === "sub_many0x0"
+      ? { ...detail, wakes: [{ ...retry, subscription: detail.subscription.id }] }
+      : detail)
+    Scene.scene(
+      { update, view },
+      Scene.given(initial({ ...state, details: Result.succeed(updated) }, Fixtures.now)),
+      Scene.expect(Scene.selector(".graph-harness-group .graph-alert")).toHaveText(/2 sessions not answering.*Retrying wakes/)
+    )
+  })
+
   it("shows a connector's logo where it has one and its initials where it has none", () => {
     Scene.scene(
       { update, view },

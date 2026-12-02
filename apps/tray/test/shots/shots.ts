@@ -19,6 +19,7 @@ const shots: Record<string, Shot> = {
   "main-loading": { state: PanelState.Loading(), screen: { _tag: "Main" } },
   "main-down": { state: PanelState.DaemonNotRunning({ message: "no socket at ~/Library/Application Support/exangelos/daemon.sock" }), screen: { _tag: "Main" } },
   "main-expanded": { state: Fixtures.quiet, screen: { _tag: "Main" }, expandedStation: { kind: "session", id: JSON.stringify(["t3", Fixtures.titles[0]!.sessionId]) } },
+  "main-many-sessions": { state: Fixtures.manySessions, screen: { _tag: "Main" } },
   "main-degraded": { state: degraded, screen: { _tag: "Main" } },
   "main-quiet": { state: Fixtures.quiet, screen: { _tag: "Main" } },
   "main-needs-you": { state: Fixtures.needsYou, screen: { _tag: "Main" } },

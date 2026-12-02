@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest"
-import { crossings, dimensions, layout, pathFor, type Node, type Watch } from "../src/view/GraphLayout.ts"
+import { crossings, dimensions, layout, pathFor, segment, type Node, type Watch } from "../src/view/GraphLayout.ts"
 
 const station = (id: string, pull = false): Node => ({ id, label: id, extra: 0, pull })
 const watch = (id: string, session: string, connector: string, pending = 0): Watch => ({ id, session, connector, pending, latest: 0 })
@@ -59,6 +59,46 @@ describe("tray graph layout", () => {
     expect(layout(sessions, connectors, edges, null)).toEqual(layout(sessions, connectors, [...edges].reverse(), null))
   })
 
+  it("top-aligns both columns even when the session column exceeds the panel", () => {
+    const sessions = Array.from({ length: 20 }, (_, i) => station(`Session ${i}`))
+    const graph = layout(sessions, [station("A")], sessions.map(({ id }) => watch(id, id, "A")), null)
+    expect(graph.height).toBeGreaterThan(660)
+    expect(graph.sessions[0]?.y).toBe(35)
+    // The top connector port is anchored to the same top inset even with a tall station bar.
+    expect(Math.min(...graph.routes.map(({ to }) => to))).toBe(22)
+    expect(graph.connectors[0]?.y).toBeLessThan(100)
+  })
+
+  it("puts the disclosed harness members at the group's rank instead of sorting them among other sessions", () => {
+    const nodes = [station("Outside"), station("T3")]
+    const connector = [station("A")]
+    const watches = [watch("solo", "Outside", "A"), watch("a", "One", "A"), watch("b", "Two", "A")]
+    const group = { id: "T3", members: [station("One"), station("Two")] }
+    const graph = layout(nodes, connector, watches, null, group)
+    expect(graph.sessions.map(({ id }) => id)).toEqual(["T3", "One", "Two", "Outside"])
+  })
+
+  it("uses a 45-degree diagonal and a vertical lane for steep routes with level approaches", () => {
+    for (const to of [80, 680, 15]) {
+      const path = segment({ x1: 68, x2: 421, y1: 35, y2: to })
+      const commands = [...path.matchAll(/([MHVL]) ([\d.]+)(?: ([\d.]+))?/g)]
+      const directionChanges: Array<string> = []
+      let x = 68
+      let y = 35
+      for (const [, command, first, second] of commands.slice(1)) {
+        const nextX = command === "V" ? x : Number(first)
+        const nextY = command === "H" ? y : Number(second ?? first)
+        expect(nextX).toBeGreaterThanOrEqual(x)
+        if (command === "L") expect(Math.abs(nextX - x)).toBeCloseTo(Math.abs(nextY - y), 6)
+        directionChanges.push(command!)
+        x = nextX
+        y = nextY
+      }
+      expect(directionChanges).toEqual(to === 680 ? ["H", "L", "V", "L", "H"] : ["H", "L", "H"])
+      expect([x, y]).toEqual([421, to])
+    }
+  })
+
   it("leaves a gap only where routes actually cross", () => {
     const routes = layout([station("one"), station("two")], [station("A"), station("B")], [
       watch("1", "one", "A"), watch("2", "two", "B")
@@ -66,7 +106,9 @@ describe("tray graph layout", () => {
     const [a, b] = routes
     expect(crossings(a!, b!)).toEqual([])
     const [gap] = crossings({ ...a!, from: 30, to: 130 }, { ...b!, from: 130, to: 30 })
-    expect(gap?.x).toBeCloseTo((dimensions.left + dimensions.right) / 2, 1)
-    expect(gap?.y).toBeCloseTo(80, 1)
+    expect(gap?.x).toBeGreaterThan(dimensions.left)
+    expect(gap?.x).toBeLessThan(dimensions.right)
+    expect(gap?.y).toBeGreaterThan(30)
+    expect(gap?.y).toBeLessThan(130)
   })
 })

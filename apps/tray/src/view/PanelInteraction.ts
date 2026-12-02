@@ -152,7 +152,7 @@ export const connectPanelInteraction = (root: HTMLElement, onNavigation: () => v
     if (link === null) return
     event.preventDefault()
     const target = find(decodeURIComponent(link.hash.slice(1)))
-    if (target && link.classList.contains("graph-crumb")) revealExpansion(target)
+    if (target && link.classList.contains("graph-crumb") && !target.closest(".graph-harness-group")) revealExpansion(target)
     else reveal(target)
   }
   const onKey = (event: KeyboardEvent) => {
