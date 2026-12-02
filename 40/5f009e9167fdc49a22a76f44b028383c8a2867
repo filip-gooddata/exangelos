@@ -1,0 +1,25 @@
+apps/tray/src/view/GraphLayout.ts
+  s_dcb00ef5c38ac8::t_c050d57cbd3e86 51-54,208-209,268
+apps/tray/src/view/GraphMotion.ts
+  s_dcb00ef5c38ac8::t_572af5e9f8f506 40,45,50-51
+apps/tray/src/view/MainGraph.ts
+  s_dcb00ef5c38ac8::t_a55b85c630ae55 251
+apps/tray/test/GraphLayout.test.ts
+  s_dcb00ef5c38ac8::t_19670bb32c8665 45-51
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "405f009e9167fdc49a22a76f44b028383c8a2867",
+  "prompts": {},
+  "sessions": {
+    "s_dcb00ef5c38ac8": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2360a-c079-7ed1-93bc-785b4dcca0f7",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    }
+  }
+}
