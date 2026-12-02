@@ -17,6 +17,12 @@ exangelos skill show               # print it, for any other harness
 
 It installs to `~/.claude/skills/exangelos` and `~/.agents/skills/exangelos`. Rerun `exangelos skill install` after each upgrade. `brew upgrade exangelos` does not restart the running daemon, so follow it with `brew services restart exangelos`. It leaves an `exangelos` skill it did not write alone unless you pass `--force`.
 
+## Tray updates
+
+On macOS, the Homebrew tray checks for updates at launch and periodically while it is open. Right-click the tray icon to check now, install an available update, or enable automatic installation. The tray updates the Homebrew app and daemon formula to the same release. macOS may ask you to approve the updated tray in System Settings under Privacy & Security.
+
+If the tray says updates are managed by your installer, use the update method for your installation.
+
 ## Debugging
 
 Exangelos keeps its logs on your machine and sends nothing anywhere.

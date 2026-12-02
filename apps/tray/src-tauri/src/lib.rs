@@ -6,6 +6,10 @@ pub mod relay;
 pub mod sidecar;
 pub mod socket;
 
+#[cfg(target_os = "macos")]
+mod homebrew_updates;
+mod update_menu;
+
 use std::process;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::thread;
@@ -16,7 +20,9 @@ use tauri::image::Image;
 use tauri::ipc::{Channel, InvokeBody, InvokeResponseBody, Request};
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{TrayIcon, TrayIconBuilder};
-use tauri::{AppHandle, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
+use tauri::{
+    AppHandle, Manager, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent,
+};
 
 use relay::{Relay, RelayEvent};
 
@@ -129,7 +135,9 @@ fn host_smoke_report(app: AppHandle, host: State<'_, Host>, ok: bool, report: St
 /// Exits the tray app; the daemon runs in its own process group and stays up.
 #[tauri::command]
 fn tray_quit(app: AppHandle) {
-    app.exit(0);
+    if !update_menu::installing() {
+        app.exit(0);
+    }
 }
 
 fn start_daemon() {
@@ -201,6 +209,7 @@ pub fn run() {
             platform::prepare_panel(&window)?;
             build_tray(app.handle())?;
             start_daemon();
+            update_menu::started(app.handle());
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -231,7 +240,12 @@ fn build_tray(app: &AppHandle) -> tauri::Result<TrayIcon> {
     let separator = PredefinedMenuItem::separator(app)?;
     let quit_accelerator = cfg!(target_os = "macos").then_some("Cmd+Q");
     let quit = MenuItem::with_id(app, "quit", "Quit Exangelos", true, quit_accelerator)?;
-    let menu = Menu::with_items(app, &[&open, &report, &separator, &quit])?;
+    let menu = Menu::with_items(app, &[&open, &report, &separator])?;
+    if !app.state::<Host>().smoke {
+        update_menu::build(app, &menu)?;
+        menu.append(&PredefinedMenuItem::separator(app)?)?;
+    }
+    menu.append(&quit)?;
     TrayIconBuilder::with_id(TRAY)
         .icon(tray_image(ICON_QUIET))
         .icon_as_template(true)
@@ -242,7 +256,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<TrayIcon> {
             "open" => platform::show_panel(app, None),
             "report" => make_debug_report(),
             "quit" => tray_quit(app.clone()),
-            _ => {}
+            id => update_menu::on_event(app, id),
         })
         .on_tray_icon_event(platform::tray_event)
         .build(app)
