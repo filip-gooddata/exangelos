@@ -1,0 +1,19 @@
+apps/tray/src/view/Main.css
+  s_b02dbf01134170::t_2766e87de6d884 406-407
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b0ee2ea6a9504a5009160ee2abf58c383cae6de5",
+  "prompts": {},
+  "sessions": {
+    "s_b02dbf01134170": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23862-f2c1-72f0-bf22-988d906c4c8b",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    }
+  }
+}
