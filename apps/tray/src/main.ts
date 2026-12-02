@@ -3,7 +3,6 @@ import { TauriIpcSocket } from "@exangelos/rpc-tauri-ipc"
 import { Channel, invoke, type InvokeArgs } from "@tauri-apps/api/core"
 import { Effect, Layer, Option, Queue, Schedule, Stream } from "effect"
 import { DaemonClient, Host, Panel, PanelView } from "./index.ts"
-import { screenMotionSettled } from "./view/ScreenMotion.ts"
 
 const live = Panel.layer("5 seconds").pipe(
   Layer.provide(DaemonClient.layer),
@@ -43,9 +42,7 @@ const panelHeights = (container: HTMLElement) =>
           resize.observe(container, { box: "border-box" })
           const content = new MutationObserver(measure)
           content.observe(container, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["open"] })
-          container.addEventListener(screenMotionSettled, measure)
           return () => {
-            container.removeEventListener(screenMotionSettled, measure)
             resize.disconnect()
             content.disconnect()
           }
