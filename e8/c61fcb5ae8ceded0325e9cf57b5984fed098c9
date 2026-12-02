@@ -1,12 +1,15 @@
-apps/tray/src/view/PanelInteraction.ts
-  s_dcb00ef5c38ac8::t_bca63c953ae5c4 42-61,152-154
 apps/tray/test/GraphLayout.test.ts
   s_dcb00ef5c38ac8::t_59ca9c3766211c 41-44
+  s_dcb00ef5c38ac8::t_c5b9fb0635e412 48-54
+apps/tray/src/view/GraphLayout.ts
+  s_dcb00ef5c38ac8::t_0213254db55cdd 154
+apps/tray/src/view/PanelInteraction.ts
+  s_dcb00ef5c38ac8::t_bca63c953ae5c4 42-61,152-154
 ---
 {
   "schema_version": "authorship/3.0.0",
   "git_ai_version": "1.7.5",
-  "base_commit_sha": "c2f167b24e86942d654749d479b584efc8c7d8fe",
+  "base_commit_sha": "e8c61fcb5ae8ceded0325e9cf57b5984fed098c9",
   "prompts": {},
   "sessions": {
     "s_dcb00ef5c38ac8": {
