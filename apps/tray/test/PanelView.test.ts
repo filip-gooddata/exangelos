@@ -81,11 +81,72 @@ describe("panel view", () => {
       Scene.given(ready),
       Scene.expect(Scene.text("Fix flaky checkout test")).toBeAbsent(),
       Scene.click(Scene.role("button", { name: "Checkout CI cleanup" })),
+      Scene.expect(Scene.selector('.graph-watch[data-graph-harness="t3"]')).toExist(),
       Scene.expect(Scene.text("Fix flaky checkout test")).toExist(),
       Scene.expect(Scene.text("Waiting on checks and review for the checkout test fix.")).toExist(),
       Scene.expect(Scene.title("T3 Code session 5c1e0a4f-2b7d-4e19-9a63-0f8d2c41b7e5")).toHaveText(/Checkout CI cleanup/),
       Scene.expect(Scene.text("b81f3d02…")).toExist(),
       Scene.expect(Scene.text("Slack #releases")).toExist()
+    )
+  })
+
+  it("groups repeated harnesses, aggregates their watches and discloses a member in place", () => {
+    const group = Scene.role("button", { name: "T3 Code · 8 sessions" })
+    const session = Scene.role("button", { name: "MCMIC-4471: Fix AI draft insights for long titles" })
+    const alert = Scene.selector(".graph-harness-group .graph-alert")
+    const githubWatches = JSON.stringify(Array.from({ length: 8 }, (_, index) => `sub_many${index}x${index < 4 ? 1 : 0}`))
+    const aggregate = Scene.selector(`.graph-route[data-graph-watches='${githubWatches}']`)
+    Scene.scene(
+      { update, view },
+      Scene.given(initial(Fixtures.manySessions, Fixtures.now)),
+      Scene.expect(group).toExist(),
+      Scene.expect(Scene.role("button", { name: "b81f3d02…" })).toExist(),
+      Scene.expect(Scene.role("button", { name: "019a4c2e…" })).toExist(),
+      Scene.expect(session).toBeAbsent(),
+      Scene.expect(aggregate).toExist(),
+      Scene.expect(alert).toHaveText(/Not answering.*0aa23a09.*Retrying wake/),
+      Scene.click(group),
+      Scene.expect(alert).toBeAbsent(),
+      Scene.expect(aggregate).toBeAbsent(),
+      Scene.expect(Scene.selector(".graph-group-member .graph-alert")).toHaveText(/Not answering/),
+      Scene.expect(session).toExist(),
+      Scene.click(session),
+      Scene.expect(Scene.role("button", { name: /Example watch 1\.1/ })).toExist(),
+      Scene.click(group),
+      Scene.expect(session).toBeAbsent(),
+      Scene.expect(Scene.role("button", { name: /Example watch 1\.1/ })).toBeAbsent(),
+      Scene.expect(alert).toExist()
+    )
+  })
+
+  it("keeps an independently expanded connector open while toggling a harness", () => {
+    const group = Scene.role("button", { name: "T3 Code · 8 sessions" })
+    const connector = Scene.role("button", { name: "file-watch" })
+    const watch = Scene.role("button", { name: /Example watch 10\.1/ })
+    Scene.scene(
+      { update, view },
+      Scene.given(initial(Fixtures.manySessions, Fixtures.now)),
+      Scene.click(connector),
+      Scene.expect(watch).toExist(),
+      Scene.click(group),
+      Scene.expect(watch).toExist(),
+      Scene.click(group),
+      Scene.expect(watch).toExist()
+    )
+  })
+
+  it("counts affected sessions on a collapsed harness when several are retrying", () => {
+    const state = Fixtures.manySessions
+    if (state._tag !== "Ready") throw new Error("Missing many-session graph fixture")
+    const details = Result.getOrThrow(state.details)
+    const retry = details.find(({ subscription }) => subscription.id === "sub_many7x0")!.wakes[0]!
+    const updated = details.map((detail) => detail.subscription.id === "sub_many0x0"
+      ? { ...detail, wakes: [{ ...retry, subscription: detail.subscription.id }] }
+      : detail)
+    Scene.scene(
+      { update, view },
+      Scene.given(initial({ ...state, details: Result.succeed(updated) }, Fixtures.now)),
+      Scene.expect(Scene.selector(".graph-harness-group .graph-alert")).toHaveText(/2 sessions not answering.*Retrying wakes/)
     )
   })
 

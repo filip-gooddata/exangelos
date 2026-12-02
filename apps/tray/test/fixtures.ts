@@ -305,3 +305,48 @@ export const empty: PanelState = PanelState.Ready({
   settings: Result.succeed(settings),
   status: Result.succeed({ version: "0.1.0", startMethod: "launch-agent" })
 })
+
+const manyTargets: ReadonlyArray<Session.Session> = [
+  ...Array.from({ length: 7 }, (_, index): Session.Session => ({ harness: "t3", sessionId: `thread-many-${index + 1}` })),
+  { harness: "t3", sessionId: "0aa23a09-7d31-7b80-a5f2-6e9c1d0b3f47" },
+  claude,
+  codex
+]
+
+const manyOpen = manyTargets.flatMap((target, index) => {
+  const sources = index < 4 ? [names.jira, names.github, names.slack]
+    : index < 8 ? [names.github, names.slack]
+    : index === 8 ? [names.jira, names.files] : [names.files]
+  return sources.map((source, track) => sample(
+    `sub_many${index}x${track}`, source, `Example watch ${index + 1}.${track + 1}`,
+    `Example watch ${index + 1}.${track + 1}`, "Follow changes", target,
+    { lastNumber: (index + track) % 4 === 0 ? 2 : 0 }
+  ))
+})
+
+const manyTitles = [
+  "MCMIC-4471: Fix AI draft insights for long titles", "Review: PR #3716", "Review: PR #3728",
+  "Review: PR #3744", "Communication: Update release notes", "MCMIC-4390: Deliver through QA",
+  "T3: Own tickets through QA"
+]
+
+export const manySessions: PanelState = PanelState.Ready({
+  subscriptions: Result.succeed(manyOpen),
+  details: Result.succeed(manyOpen.map((subscription) => ({
+    subscription,
+    events: [],
+    wakes: subscription.id === "sub_many7x0"
+      ? [wake(subscription.id, "waiting", ago({ minutes: 42 }), {
+        count: 7,
+        lastError: "session unreachable",
+        nextAttemptAt: ahead({ minutes: 9 })
+      }, "events")]
+      : [],
+    changes: []
+  }))),
+  titles: Result.succeed(manyTitles.map((title, index) => ({ ...manyTargets[index]!, title }))),
+  connectors: Result.succeed(connectors(false).filter((status) => status.name !== names.mine)),
+  needsYou: Result.succeed([]),
+  settings: Result.succeed(settings),
+  status: Result.succeed({ version: "0.1.58", startMethod: "launch-agent" })
+})

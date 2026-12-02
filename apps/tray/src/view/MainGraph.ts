@@ -21,6 +21,12 @@ interface SessionStation extends Graph.Node {
   readonly retry?: ReturnType<typeof Facts.retryingWake>
 }
 
+interface HarnessStation extends Graph.Node {
+  readonly harness: string
+  readonly members: ReadonlyArray<SessionStation>
+  readonly retries: ReadonlyArray<SessionStation>
+}
+
 interface ConnectorStation extends Graph.Node {
   readonly status?: Connector.Status
   readonly alerts: ReadonlyArray<Alert.Alert>
@@ -32,6 +38,7 @@ interface Watch extends Graph.Watch {
 }
 
 const sessionId = (target: Session.Target) => JSON.stringify([target.harness, target.sessionId])
+const harnessId = (harness: string) => JSON.stringify([harness])
 const pullId = "pull"
 const id = (kind: string, value: string) => `graph-${kind}-${encodeURIComponent(value)}`
 const href = (kind: string, value: string) => `#${encodeURIComponent(id(kind, value))}`
@@ -47,6 +54,40 @@ const newest = (detail: Detail | undefined) =>
     (current, event) => current === undefined || current.number < event.number ? event : current,
     undefined
   )
+
+const groupSessions = (sessions: ReadonlyArray<SessionStation>, watches: ReadonlyArray<Watch>, expanded: string | null) => {
+  const byHarness = new Map<string, Array<SessionStation>>()
+  for (const session of sessions) {
+    if (!session.target) continue
+    const harness = session.target.harness
+    const members = byHarness.get(harness) ?? []
+    members.push(session)
+    byHarness.set(harness, members)
+  }
+  const rollups = new Map<string, string>()
+  const groups = new Map<string, HarnessStation>()
+  for (const [harness, members] of byHarness) {
+    if (members.length < 2) continue
+    const key = harnessId(harness)
+    const retries = members.filter((member) => member.retry)
+    groups.set(key, { id: key, label: Facts.harnessName(harness), harness, members, retries, extra: retries.length > 0 ? 75 : 0 })
+    for (const member of members) rollups.set(member.id, key)
+  }
+  const open = expanded === null ? undefined : groups.get(harnessId(expanded))
+  return {
+    groups,
+    open,
+    stations: [
+      ...sessions.filter((session) => !rollups.has(session.id)),
+      ...[...groups.values()].map((group) => group === open ? { ...group, extra: 0 } : group)
+    ],
+    visibleSessions: sessions.filter((session) => !rollups.has(session.id) || rollups.get(session.id) === open?.id),
+    watches: watches.map((watch) => {
+      const key = rollups.get(watch.session)
+      return key === undefined || key === open?.id ? watch : { ...watch, session: key }
+    })
+  }
+}
 
 const data = (model: Model, state: Ready, open: ReadonlyArray<Subscription.Subscription>) => {
   const titles = Result.getOrElse(Result.map(state.titles, Facts.titlesFrom), () => Facts.noTitles)
@@ -92,53 +133,65 @@ const data = (model: Model, state: Ready, open: ReadonlyArray<Subscription.Subsc
     return {
       id: name,
       label: name,
-      extra: stationAlerts.length * 75,
+      extra: stationAlerts.length * 85,
       ...(status ? { status } : {}),
       alerts: stationAlerts
     }
   })
+  const grouped = groupSessions(sessions, watches, model.graphHarness)
   const expand = model.graphExpansion
-  const selection = expand && watches.some((watch) => watch[expand.kind] === expand.id) ? expand : null
-  return { titles, statuses, sessions, watches, connectors: connectorNodes, alerts, selection }
+  const selection = expand && grouped.watches.some((watch) => watch[expand.kind] === expand.id) ? expand : null
+  return { titles, statuses, ...grouped, connectors: connectorNodes, alerts, selection }
 }
 
-export const harnessIcon = (h: H, target: Session.Target | undefined): Html => {
-  if (target === undefined) return h.span([h.Class("graph-harness graph-pull"), h.AriaHidden(true)], ["⇣"])
-  const source = Object.hasOwn(asset, target.harness) ? asset[target.harness as keyof typeof asset] : undefined
+const iconForHarness = (h: H, harness: string | undefined): Html => {
+  if (harness === undefined) return h.span([h.Class("graph-harness graph-pull"), h.AriaHidden(true)], ["⇣"])
+  const source = Object.hasOwn(asset, harness) ? asset[harness as keyof typeof asset] : undefined
   return source
     ? h.img([h.Class("graph-harness"), h.Src(source), h.Alt("")])
-    : h.span([h.Class("graph-harness"), h.AriaHidden(true)], [Facts.connectorInitials(target.harness)])
+    : h.span([h.Class("graph-harness"), h.AriaHidden(true)], [Facts.connectorInitials(harness)])
 }
+
+export const harnessIcon = (h: H, target: Session.Target | undefined): Html => iconForHarness(h, target?.harness)
 
 const attention = (h: H, tone: "bad" | "attn") =>
   h.span([h.Class(`graph-badge graph-badge-${tone}`), h.AriaHidden(true)], ["!"])
 
 const stationButton = (
   h: H,
-  kind: Graph.Selection["kind"],
+  kind: Graph.Selection["kind"] | "harness",
   node: Graph.Station,
-  selection: Graph.Selection | null,
+  expanded: boolean,
   label: string,
-  contents: ReadonlyArray<Html>
+  contents: ReadonlyArray<Html>,
+  toggle: Message,
+  accessible?: { readonly name?: string; readonly description?: string; readonly harness?: string }
 ): Html => h.button([
   h.Id(id(kind, node.id)),
   h.Type("button"),
   h.Class("graph-station-button"),
-  h.AriaExpanded(selection?.kind === kind && selection.id === node.id),
+  h.AriaExpanded(expanded),
   h.Title(label),
-  h.OnClick(Message.ToggledGraphStation({ kind, id: node.id }))
+  ...(accessible?.name ? [h.AriaLabel(accessible.name)] : []),
+  ...(accessible?.harness ? [h.DataAttribute("graph-harness", accessible.harness)] : []),
+  ...(accessible?.description ? [h.AriaDescribedBy(accessible.description)] : []),
+  h.OnClick(toggle)
 ], [...contents])
 
-const sessionNode = (h: H, model: Model, node: SessionStation & Graph.Station, selection: Graph.Selection | null): Html =>
+const sessionNode = (h: H, model: Model, node: SessionStation & Graph.Station, selection: Graph.Selection | null, groupMember: boolean): Html =>
   h.keyed("section")(node.id, [
-    h.Class("graph-node graph-session"),
+    h.Class(`graph-node graph-session${groupMember ? " graph-group-member" : ""}`),
     h.DataAttribute("graph-station", id("session", node.id)),
-    h.Style({ "--y": `${node.y}px` })
+    h.Style({ "--y": `${node.y}px`, "--label-offset": `${node.labelOffset}px` })
   ], [
-    stationButton(h, "session", node, selection, node.target ? Facts.sessionHover(node.target) : "No session to wake", [
+    stationButton(h, "session", node, selection?.kind === "session" && selection.id === node.id, node.target ? Facts.sessionHover(node.target) : "No session to wake", [
       h.span([h.Class("graph-icon")], [harnessIcon(h, node.target), node.retry ? attention(h, "bad") : null]),
       h.span([h.Class("graph-name")], [node.label])
-    ]),
+    ], Message.ToggledGraphStation({
+      kind: "session",
+      id: node.id,
+      ...(groupMember && node.target ? { harness: node.target.harness } : {})
+    }), node.target ? { harness: node.target.harness } : undefined),
     node.retry
       ? h.div([h.Class("graph-alert"), h.Id(id("retry", node.id)), h.Tabindex(-1)], [
         h.strong([], ["Not answering"]),
@@ -150,6 +203,35 @@ const sessionNode = (h: H, model: Model, node: SessionStation & Graph.Station, s
       ])
       : null
   ])
+
+const harnessText = (node: HarnessStation) => `${node.label} · ${node.members.length} sessions`
+
+const harnessAlert = (node: HarnessStation) => node.retries.length === 1
+  ? { subject: node.retries[0]!.label, status: "Not answering", detail: "Retrying wake" }
+  : { subject: null, status: `${node.retries.length} sessions not answering`, detail: "Retrying wakes" }
+
+const harnessNode = (h: H, node: HarnessStation & Graph.Station, expanded: boolean): Html => {
+  const alert = !expanded && node.retries.length > 0 ? harnessAlert(node) : null
+  return h.keyed("section")(node.id, [
+    h.Class("graph-node graph-session graph-harness-group"),
+    h.DataAttribute("graph-station", id("harness", node.id)),
+    h.Style({ "--y": `${node.y}px`, "--label-offset": `${node.labelOffset}px` })
+  ], [
+    stationButton(h, "harness", node, expanded, harnessText(node), [
+      h.span([h.Class("graph-icon")], [iconForHarness(h, node.harness), alert ? attention(h, "bad") : null]),
+      h.span([h.Class("graph-name")], [`${node.members.length} sessions`])
+    ], Message.ToggledGraphHarness({ harness: node.harness }), {
+      name: harnessText(node),
+      harness: node.harness,
+      ...(alert ? { description: id("retry", node.id) } : {})
+    }),
+    alert ? h.div([h.Class("graph-alert"), h.Id(id("retry", node.id)), h.Tabindex(-1)], [
+      h.strong([], [alert.status]),
+      alert.subject ? h.span([h.Title(alert.subject)], [alert.subject]) : null,
+      h.span([], [alert.detail])
+    ]) : null
+  ])
+}
 
 const connectorNode = (
   h: H,
@@ -173,10 +255,10 @@ const connectorNode = (
   return h.keyed("section")(node.id, [
     h.Class("graph-node graph-connector"),
     h.DataAttribute("graph-station", id("connector", node.id)),
-    h.Style({ "--y": `${node.y}px` })
+    h.Style({ "--y": `${node.y}px`, "--label-offset": `${node.labelOffset}px` })
   ], [
     context.watches.some((watch) => watch.connector === node.id)
-      ? stationButton(h, "connector", node, context.selection, node.label, contents)
+      ? stationButton(h, "connector", node, context.selection?.kind === "connector" && context.selection.id === node.id, node.label, contents, Message.ToggledGraphStation({ kind: "connector", id: node.id }))
       : h.div([h.Class("graph-station-unlinked"), h.Title(node.label)], contents),
     ...node.alerts.map((alert) => {
       const item = Facts.needsYouItem(model.now, alert, context.statuses, open)
@@ -202,12 +284,13 @@ const watchRow = (h: H, model: Model, route: Graph.Route, watch: Watch, context:
   const suspended = Facts.suspendedOn(subscription, context.statuses)
   const fact = Facts.rowFact(model.now, subscription, suspended, context.titles)
   const endpoint = context.selection?.kind === "connector"
-    ? context.sessions.find((session) => session.id === watch.session)?.label
+    ? subscription.wakeTarget ? Facts.sessionTitle(subscription.wakeTarget, context.titles) : "Pull-only"
     : subscription.connector
   return h.keyed("button")(watch.id, [
     h.Type("button"),
     h.Class("graph-watch"),
     h.Id(id("watch", watch.id)),
+    ...(subscription.wakeTarget ? [h.DataAttribute("graph-harness", subscription.wakeTarget.harness)] : []),
     h.AriaDescribedBy(id("watch-context", watch.id)),
     h.Style({ "--y": `${route.row}px`, "--track": routeColor(watch.connector) }),
     h.OnClick(go({ _tag: "Subscription", id: subscription.id }))
@@ -311,24 +394,30 @@ const routeSvg = (
 
 export const mainGraph = (h: H, model: Model, state: Ready, open: ReadonlyArray<Subscription.Subscription>, empty: Html) => {
   const context = data(model, state, open)
-  const graph = Graph.layout(context.sessions, context.connectors, context.watches, context.selection)
+  const graph = Graph.layout(context.stations, context.connectors, context.watches, context.selection, context.open)
   const watchById = new Map(context.watches.map((watch) => [watch.id, watch]))
-  const sessionById = new Map(context.sessions.map((session) => [session.id, session]))
+  const sessionById = new Map(context.visibleSessions.map((session) => [session.id, session]))
   const connectorById = new Map(context.connectors.map((connector) => [connector.id, connector]))
   const selected = context.selection
   const selectedName = selected && (selected.kind === "session" ? sessionById.get(selected.id)?.label : selected.id)
-  const cue = selected && selectedName
-    ? h.a([h.Class("graph-crumb"), h.Href(href(selected.kind, selected.id))], [
-      `↳ ${selectedName} · ${graph.routes.filter((route) => route.row !== undefined).length} watches`
-    ])
-    : null
-  const retries = selected
-    ? context.sessions.filter((session) => session.retry).map((session) =>
-      h.a([h.Class("graph-retry-cue"), h.Href(href("retry", session.id)), h.AriaControls(id("retry", session.id))], [
-        `${session.label} · Not answering`
-      ])
-    )
-    : []
+  const crumb = (kind: Graph.Selection["kind"] | "harness", key: string, text: string) =>
+    h.a([h.Class("graph-crumb"), h.Href(href(kind, key)), h.Title(text)], [`↳ ${text}`])
+  const cue = h.div([h.Class("graph-crumbs")], [
+    context.open ? crumb("harness", context.open.id, context.open.label) : null,
+    selected && selectedName
+      ? crumb(selected.kind, selected.id, `${selectedName} · ${graph.routes.filter((route) => route.row !== undefined).length} watches`)
+      : null
+  ])
+  const retryCue = (key: string, text: string) =>
+    h.a([h.Class("graph-retry-cue"), h.Href(href("retry", key)), h.AriaControls(id("retry", key))], [text])
+  const retries = [
+    ...context.visibleSessions.filter((session) => session.retry && (selected || context.open)).map((session) =>
+      retryCue(session.id, `${session.label} · Not answering`)),
+    ...[...context.groups.values()].filter((group) => group !== context.open && group.retries.length > 0).map((group) => {
+      const alert = harnessAlert(group)
+      return retryCue(group.id, `${alert.subject ?? group.label} · ${alert.status}`)
+    })
+  ]
   const rows = graph.routes.flatMap((route) => {
     const watch = watchById.get(route.id)
     return route.row === undefined || watch === undefined ? [] : [watchRow(h, model, route, watch, context)]
@@ -336,18 +425,22 @@ export const mainGraph = (h: H, model: Model, state: Ready, open: ReadonlyArray<
   const stationAndRows = (kind: Graph.Selection["kind"], id: string, station: Html) =>
     selected?.kind === kind && selected.id === id ? [station, ...rows] : [station]
   return {
-    cue,
+    cue: selected || context.open ? cue : null,
     retries,
     body: h.div([h.Class("home-graph"), h.Style({ "--graph-height": `${graph.height}px` })], [
       routeSvg(h, model, graph, selected, context),
-      empty !== null && context.sessions.length === 0
+      empty !== null && context.stations.length === 0
         ? h.div([h.Class("graph-node graph-session"), h.Style({ "--y": "35px" })], [
           h.div([h.Class("graph-station-unlinked")], [harnessIcon(h, undefined), h.span([h.Class("graph-name")], ["No sessions yet"])])
         ])
         : null,
-      ...graph.sessions.flatMap((station) => stationAndRows("session", station.id, sessionNode(
-        h, model, { ...sessionById.get(station.id)!, ...station }, selected
-      ))),
+      ...graph.sessions.flatMap((station) => {
+        const group = context.groups.get(station.id)
+        if (group) return [harnessNode(h, { ...group, ...station }, group === context.open)]
+        const session = sessionById.get(station.id)!
+        const isMember = context.open !== undefined && session.target?.harness === context.open.harness
+        return stationAndRows("session", station.id, sessionNode(h, model, { ...session, ...station }, selected, isMember))
+      }),
       ...graph.connectors.flatMap((station) => stationAndRows("connector", station.id, connectorNode(
         h, model, { ...connectorById.get(station.id)!, ...station }, context, open
       ))),

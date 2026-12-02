@@ -28,6 +28,12 @@ export type ImportKind = typeof ImportKind.Type
 export const Notice = Schema.Struct({ tone: Schema.Literals(["refused", "done"]), text: Schema.String })
 export type Notice = typeof Notice.Type
 
+const graphStation = {
+  kind: Schema.Literals(["session", "connector"]),
+  id: Schema.String,
+  harness: Schema.optional(Schema.String)
+}
+
 export const Model = Schema.Struct({
   state: PanelStateSchema,
   now: Schema.Finite,
@@ -35,7 +41,9 @@ export const Model = Schema.Struct({
   closedOpen: Schema.Boolean,
   lastKnownGraph: Schema.NullOr(ReadyPanelStateSchema),
   arrivals: Schema.Record(Schema.String, Schema.Finite),
-  graphExpansion: Schema.NullOr(Schema.Struct({ kind: Schema.Literals(["session", "connector"]), id: Schema.String })),
+  // One harness can disclose its members while a station independently discloses its watches.
+  graphHarness: Schema.NullOr(Schema.String),
+  graphExpansion: Schema.NullOr(Schema.Struct(graphStation)),
   acknowledgedOpen: Schema.Boolean,
   ackThrough: Schema.NullOr(Schema.Finite),
   retargeting: Schema.Boolean,
@@ -58,7 +66,8 @@ export const Message = defineMessageUnion({
   Ticked: { now: Schema.Finite },
   Navigated: { screen: Screen },
   ToggledClosed: {},
-  ToggledGraphStation: { kind: Schema.Literals(["session", "connector"]), id: Schema.String },
+  ToggledGraphHarness: { harness: Schema.String },
+  ToggledGraphStation: graphStation,
   ToggledAcknowledged: {},
   ToggledDaemonDetails: {},
   ClosedDaemonDetails: {},
@@ -84,6 +93,7 @@ export const initial = (state: PanelState, now: number, screen: Screen = { _tag:
   now,
   screen,
   closedOpen: false,
+  graphHarness: null,
   graphExpansion: null,
   arrivals: {},
   lastKnownGraph: state._tag === "Ready" && Result.isSuccess(state.subscriptions) ? state : null,
@@ -241,10 +251,19 @@ export const makeUpdate = (perform: (request: Request) => Effect.Effect<void, Re
       }),
       Ticked: ({ now }) => ({ model: { ...model, now } }),
       Navigated: ({ screen }) => ({ model: { ...model, ...drafts, screen, notice: null, acknowledgedOpen: false } }),
-      ToggledGraphStation: ({ kind, id }) => ({
+      ToggledGraphHarness: ({ harness }) => ({
         model: {
           ...model,
-          graphExpansion: model.graphExpansion?.kind === kind && model.graphExpansion.id === id ? null : { kind, id }
+          graphHarness: model.graphHarness === harness ? null : harness,
+          graphExpansion: model.graphExpansion?.harness === model.graphHarness ? null : model.graphExpansion
+        }
+      }),
+      ToggledGraphStation: ({ kind, id, harness }) => ({
+        model: {
+          ...model,
+          graphExpansion: model.graphExpansion?.kind === kind && model.graphExpansion.id === id
+            ? null
+            : { kind, id, ...(harness === undefined ? {} : { harness }) }
         }
       }),
       ToggledClosed: () => ({ model: { ...model, closedOpen: !model.closedOpen } }),

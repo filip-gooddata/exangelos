@@ -2,10 +2,10 @@ import type { Screen } from "./Model.ts"
 
 export const screenFadeSizingAttribute = "data-tray-screen-fade"
 
-const duration = 300
-const timing = "cubic-bezier(.32, .72, 0, 1)"
-const fadeTiming = { duration, fill: "both" } as const
-const travelTiming = { ...fadeTiming, easing: timing } as const
+export const motionDuration = 300
+export const motionEasing = "cubic-bezier(.32, .72, 0, 1)"
+const fadeTiming = { duration: motionDuration, fill: "both" } as const
+const travelTiming = { ...fadeTiming, easing: motionEasing } as const
 
 const watchMarker = (id: string) => `#${CSS.escape(`graph-watch-${encodeURIComponent(id)}`)} .graph-watch-marker`
 const detailMarker = "#detail-route-station"

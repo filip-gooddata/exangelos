@@ -29,6 +29,7 @@ export const connectPanelInteraction = (root: HTMLElement, onNavigation: () => v
   }
   let previous = viewState(root)
   let focusId: string | null = null
+  let focusHarness: string | undefined
   let homeFocus: string | null = null
   let confirmFocus: string | null = null
   let cueObserver: IntersectionObserver | undefined
@@ -119,10 +120,13 @@ export const connectPanelInteraction = (root: HTMLElement, onNavigation: () => v
         confirmFocus = null
       }
     } else if (focusId && document.activeElement === document.body) {
-      target = find(focusId) ?? (focusId.startsWith("graph-")
-        ? root.querySelector<HTMLElement>(".graph-station-button") ?? find("tray-connectors-button")
-        : null)
-      keepScroll = true
+      target = find(focusId)
+      keepScroll = target !== null
+      if (target === null && focusId.startsWith("graph-")) {
+        const related = focusHarness === undefined ? null
+          : root.querySelector<HTMLElement>(`.graph-station-button[data-graph-harness="${CSS.escape(focusHarness)}"]`)
+        target = related ?? root.querySelector<HTMLElement>(".graph-station-button") ?? find("tray-connectors-button")
+      }
     }
     previous = next
     if (target !== null && target !== focused(root)) {
@@ -139,20 +143,30 @@ export const connectPanelInteraction = (root: HTMLElement, onNavigation: () => v
     subtree: true
   })
 
+  const rememberControl = (element: HTMLElement) => {
+    focusId = element.id || null
+    focusHarness = element.dataset.graphHarness
+  }
   const remember = (event: Event) => {
-    if (event.target instanceof HTMLElement) focusId = root.contains(event.target) ? event.target.id || null : null
+    if (event.target instanceof HTMLElement) {
+      if (root.contains(event.target)) rememberControl(event.target)
+      else {
+        focusId = null
+        focusHarness = undefined
+      }
+    }
   }
   const onClick = (event: MouseEvent) => {
     if (!(event.target instanceof Element)) return
     const button = event.target.closest<HTMLButtonElement>("button[id]")
-    if (button) focusId = button.id
+    if (button) rememberControl(button)
     const digest = event.target.closest<HTMLElement>(".connector-digest-full")
     if (digest) selectDigest(digest)
     const link = event.target.closest<HTMLAnchorElement>(".graph-crumb, .graph-retry-cue")
     if (link === null) return
     event.preventDefault()
     const target = find(decodeURIComponent(link.hash.slice(1)))
-    if (target && link.classList.contains("graph-crumb")) revealExpansion(target)
+    if (target && link.classList.contains("graph-crumb") && !target.closest(".graph-harness-group")) revealExpansion(target)
     else reveal(target)
   }
   const onKey = (event: KeyboardEvent) => {
