@@ -1,0 +1,21 @@
+apps/tray/src/main.ts
+  s_dcb00ef5c38ac8::t_27f625cc1d3029 6,40-42,47
+apps/tray/src/view/ScreenMotion.ts
+  s_dcb00ef5c38ac8::t_7851a0cfb34477 3-4,38-76,127,139-140,155,159,162
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "08d8445b162524b0fcc4408ab39c83f29fcc5a4e",
+  "prompts": {},
+  "sessions": {
+    "s_dcb00ef5c38ac8": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2360a-c079-7ed1-93bc-785b4dcca0f7",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    }
+  }
+}
