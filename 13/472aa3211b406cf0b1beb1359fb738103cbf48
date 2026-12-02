@@ -1,0 +1,23 @@
+README.md
+  s_faa7a23e293e8c::t_f69023487559c2 22
+apps/tray/src-tauri/Cargo.toml
+  s_faa7a23e293e8c::t_f5b908ce4b1030 23
+apps/tray/src-tauri/src/homebrew_updates.rs
+  s_faa7a23e293e8c::t_7755220cb44dda 1,18-20,27,65,130,148-149,186-189,196-198,221-225,254,278-283,295,304-312,339-351,359,362-364,367,370-371,404,407-409,411-417,438-439,446,453,516,591-615,623-722,731-732,740-777,782-783,785,908-913,992-993,1000,1004-1007,1017,1032,1082-1084,1093,1122-1248
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "13472aa3211b406cf0b1beb1359fb738103cbf48",
+  "prompts": {},
+  "sessions": {
+    "s_faa7a23e293e8c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2373f-c628-7181-a43d-f251d189d8d6",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    }
+  }
+}
