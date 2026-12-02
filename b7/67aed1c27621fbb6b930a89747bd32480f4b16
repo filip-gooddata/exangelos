@@ -1,0 +1,19 @@
+apps/tray/src/view/ScreenMotion.ts
+  s_dcb00ef5c38ac8::t_aa04ddc0f6bd50 5-6,11-36,39-40,42-44,50-74,78-117,119-125,127-130
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b767aed1c27621fbb6b930a89747bd32480f4b16",
+  "prompts": {},
+  "sessions": {
+    "s_dcb00ef5c38ac8": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2360a-c079-7ed1-93bc-785b4dcca0f7",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    }
+  }
+}
