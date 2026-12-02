@@ -151,7 +151,7 @@ const arrange = (
       : []
     const rowHeight = expanded.length * pitch
     const slot = Math.max(half * 2 + 37 + node.extra, rowHeight + 20)
-    const y = bottom + Math.max(half, Math.min(rowHeight / 2, slot - half - 37 - node.extra))
+    const y = bottom + Math.max(half, Math.min(rowHeight / 2, pitch * 2, slot - half - 37 - node.extra))
     for (const [index, bundle] of attached.entries()) positions.set(bundle.id, y - span / 2 + offsets[index]!)
     for (const [index, watch] of expanded.entries()) rows.set(watch.id, bottom + 42 + index * pitch)
     bottom += slot

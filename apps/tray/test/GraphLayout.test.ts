@@ -38,8 +38,18 @@ describe("tray graph layout", () => {
       const graph = layout([station("A"), station("B")], [station("X"), station("Y")], edges, selection)
       const [ordinary, ...expanded] = graph.routes
       expect(expanded).toHaveLength(3)
-      for (const route of expanded) expect(crossings(ordinary!, route)).toEqual([])
+      for (const route of expanded) {
+        expect(ordinary!.lane!).toBeGreaterThan(route.row!)
+        expect(crossings(ordinary!, route)).toEqual([])
+      }
     }
+  })
+
+  it("keeps a station with a long expansion reachable from the first watch", () => {
+    const watches = Array.from({ length: 20 }, (_, index) => watch(String(index), "A", "X"))
+    const graph = layout([station("A")], [station("X")], watches, { kind: "session", id: "A" })
+    expect(graph.height).toBeGreaterThan(660)
+    expect(graph.sessions[0]!.y - graph.routes[0]!.row!).toBeLessThan(100)
   })
 
   it("keeps paint order and route details stable when a poll reorders subscriptions", () => {

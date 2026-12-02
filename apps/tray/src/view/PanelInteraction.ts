@@ -39,6 +39,26 @@ export const connectPanelInteraction = (root: HTMLElement): (() => void) => {
     element.focus({ preventScroll: true })
     element.scrollIntoView({ block: "nearest", behavior: "instant" })
   }
+  const revealExpansion = (control: HTMLElement) => {
+    const scroller = root.querySelector<HTMLElement>(".home-body")
+    const first = scroller?.querySelector(".graph-watch")
+    if (!scroller || !first) {
+      reveal(control)
+      return
+    }
+    const station = control.closest(".graph-node") ?? control
+    const a = station.getBoundingClientRect()
+    const b = first.getBoundingClientRect()
+    const origin = scroller.getBoundingClientRect().top + scroller.clientTop - scroller.scrollTop
+    const earliest = Math.ceil(Math.max(a.bottom, b.bottom) - origin - scroller.clientHeight)
+    const latest = Math.floor(Math.min(a.top, b.top) - origin)
+    if (earliest > latest) {
+      reveal(control)
+      return
+    }
+    control.focus({ preventScroll: true })
+    scroller.scrollTop = Math.max(earliest, Math.min(latest, scroller.scrollTop))
+  }
   const checkCues = () => {
     const scroll = root.querySelector<HTMLElement>(".home-body")
     if (scroll !== cueScroll) {
@@ -129,7 +149,9 @@ export const connectPanelInteraction = (root: HTMLElement): (() => void) => {
     const link = event.target.closest<HTMLAnchorElement>(".graph-crumb, .graph-retry-cue")
     if (link === null) return
     event.preventDefault()
-    reveal(find(decodeURIComponent(link.hash.slice(1))))
+    const target = find(decodeURIComponent(link.hash.slice(1)))
+    if (target && link.classList.contains("graph-crumb")) revealExpansion(target)
+    else reveal(target)
   }
   const onKey = (event: KeyboardEvent) => {
     if (!(event.target instanceof HTMLElement)) return
