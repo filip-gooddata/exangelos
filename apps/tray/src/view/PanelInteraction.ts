@@ -22,7 +22,7 @@ const viewState = (root: HTMLElement) => {
 }
 
 /** Focus follows a deliberate navigation or inline action and survives keyed graph reordering. */
-export const connectPanelInteraction = (root: HTMLElement): (() => void) => {
+export const connectPanelInteraction = (root: HTMLElement, onNavigation: () => void): (() => void) => {
   const find = (id: string) => {
     const element = document.getElementById(id)
     return element && root.contains(element) ? element : null
@@ -94,7 +94,8 @@ export const connectPanelInteraction = (root: HTMLElement): (() => void) => {
     const next = viewState(root)
     let target: HTMLElement | null = null
     let keepScroll = false
-    if (previous.screen && next.screen !== previous.screen) {
+    const navigated = previous.screen !== undefined && next.screen !== previous.screen
+    if (navigated) {
       if (previous.screen === "Main") homeFocus = focusId
       if (next.screen === "Main") target = find(homeFocus ?? "") ?? find("tray-connectors-button")
       else if (previous.screen === "Connector" && next.screen === "Connectors") {
@@ -128,6 +129,7 @@ export const connectPanelInteraction = (root: HTMLElement): (() => void) => {
       if (keepScroll) target.focus({ preventScroll: true })
       else reveal(target)
     }
+    if (navigated) onNavigation()
     checkCues()
   })
   observer.observe(root, {

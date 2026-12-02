@@ -212,6 +212,7 @@ const watchRow = (h: H, model: Model, route: Graph.Route, watch: Watch, context:
     h.Style({ "--y": `${route.row}px`, "--track": routeColor(watch.connector) }),
     h.OnClick(go({ _tag: "Subscription", id: subscription.id }))
   ], [
+    h.span([h.Class("graph-watch-marker"), h.AriaHidden(true)], []),
     h.span([h.Class("graph-watch-title")], [Facts.rowLabel(subscription)]),
     h.span([h.Class("graph-watch-subject")], [subscription.subject]),
     h.span([h.Class("graph-watch-facts")], [

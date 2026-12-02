@@ -6,6 +6,7 @@ import type { Selection } from "./GraphLayout.ts"
 import { connectGraphMotion } from "./GraphMotion.ts"
 import { main } from "./Main.ts"
 import { connectPanelInteraction } from "./PanelInteraction.ts"
+import { connectScreenMotion } from "./ScreenMotion.ts"
 import { initial, makeUpdate, Message, Model, type Screen } from "./Model.ts"
 import type { H } from "./Parts.ts"
 import { connector, connectors } from "./Connectors.ts"
@@ -72,12 +73,15 @@ export const mount = (container: HTMLElement | null, source: Source, options: Op
   const target = document.createElement("div")
   target.id = `${container.id || "panel"}-app`
   container.append(target)
-  const disconnect = connectPanelInteraction(container)
+  const motion = connectScreenMotion(container)
+  const disconnect = connectPanelInteraction(container, motion.animate)
   const disconnectGraph = connectGraphMotion(container)
   window.addEventListener("pagehide", () => {
     disconnect()
     disconnectGraph()
+    motion.disconnect()
   }, { once: true })
+  const update = makeUpdate(source.perform)
   Runtime.run(Runtime.makeElement({
     Model,
     init: () => ({
@@ -86,7 +90,11 @@ export const mount = (container: HTMLElement | null, source: Source, options: Op
         graphExpansion: options.expandedStation ?? null
       }
     }),
-    update: makeUpdate(source.perform),
+    update: (model, message) => {
+      const result = update(model, message)
+      if (model.screen._tag !== result.model.screen._tag) motion.prepare(model.screen, result.model.screen)
+      return result
+    },
     view,
     container: target,
     subscriptions: Subscription.make<Model, Message>()((entry) => ({
