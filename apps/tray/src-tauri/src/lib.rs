@@ -7,6 +7,7 @@ pub mod sidecar;
 pub mod socket;
 
 use std::process;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::thread;
 use std::time::Duration;
 
@@ -33,6 +34,7 @@ const ICON_ATTENTION: &[u8] = include_bytes!("../icons/tray-attention.png");
 struct Host {
     relay: Relay,
     smoke: bool,
+    panel_height: AtomicU32,
 }
 
 #[tauri::command]
@@ -87,8 +89,14 @@ fn tray_set_attention(app: AppHandle, needs_you: bool) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn panel_set_height(window: WebviewWindow, height: u32) -> Result<(), String> {
-    platform::set_panel_height(&window, height.clamp(1, PANEL_MAX_HEIGHT))
+fn panel_set_height(
+    window: WebviewWindow,
+    host: State<'_, Host>,
+    height: u32,
+) -> Result<(), String> {
+    let desired = height.clamp(1, PANEL_MAX_HEIGHT);
+    host.panel_height.store(desired, Ordering::Relaxed);
+    platform::set_panel_height(&window, desired)
 }
 
 #[derive(Serialize)]
@@ -174,6 +182,7 @@ pub fn run() {
         .manage(Host {
             relay: Relay::default(),
             smoke,
+            panel_height: AtomicU32::new(PANEL_MAX_HEIGHT),
         })
         .invoke_handler(tauri::generate_handler![
             relay_open,
@@ -249,7 +258,7 @@ mod platform {
         tauri_panel, CollectionBehavior, ManagerExt, PanelLevel, StyleMask, WebviewWindowExt,
     };
 
-    use super::{PANEL, PANEL_WIDTH};
+    use super::{Host, Ordering, PANEL, PANEL_WIDTH};
 
     tauri_panel! {
         panel!(DropdownPanel {
@@ -289,18 +298,26 @@ mod platform {
         Ok(())
     }
 
+    fn fit_panel(native: &tauri_nspanel::NSPanel, desired: u32) {
+        let mut frame = native.frame();
+        let top = frame.origin.y + frame.size.height;
+        let height = native.screen().map_or(f64::from(desired), |screen| {
+            let usable = screen.visibleFrame();
+            let available = (top - usable.origin.y).min(usable.size.height).max(1.0);
+            available.min(f64::from(desired))
+        });
+        if frame.size.height != height {
+            frame.origin.y = top - height;
+            frame.size.height = height;
+            native.setFrame_display(frame, native.isVisible());
+        }
+    }
+
     pub fn set_panel_height(window: &WebviewWindow, height: u32) -> Result<(), String> {
         let app = window.app_handle();
         let panel = app.get_webview_panel(PANEL).map_err(|_| "panel missing")?;
-        app.run_on_main_thread(move || {
-            let native = panel.as_panel();
-            let mut frame = native.frame();
-            let height = f64::from(height);
-            frame.origin.y += frame.size.height - height;
-            frame.size.height = height;
-            native.setFrame_display(frame, native.isVisible());
-        })
-        .map_err(|error| error.to_string())
+        app.run_on_main_thread(move || fit_panel(panel.as_panel(), height))
+            .map_err(|error| error.to_string())
     }
 
     pub fn tray_event(tray: &TrayIcon, event: TrayIconEvent) {
@@ -335,6 +352,10 @@ mod platform {
                 let _ = window.set_position(position);
             }
         }
+        fit_panel(
+            panel.as_panel(),
+            app.state::<Host>().panel_height.load(Ordering::Relaxed),
+        );
         panel.show_and_make_key();
     }
 
