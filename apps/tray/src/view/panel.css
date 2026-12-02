@@ -43,7 +43,7 @@
   :root:not([data-theme="light"]) {
     --panel: #29292c;
     --text: #f3f3f5;
-    --text-2: #a1a1a8;
+    --text-2: #b6b6bd;
     --text-3: #a1a1a8;
     --fact-attn: #ff9f0a;
     --fact-bad: #ff7268;
@@ -69,7 +69,7 @@
   color-scheme: dark;
   --panel: #29292c;
   --text: #f3f3f5;
-  --text-2: #a1a1a8;
+  --text-2: #b6b6bd;
   --text-3: #a1a1a8;
   --fact-attn: #ff9f0a;
   --fact-bad: #ff7268;

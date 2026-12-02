@@ -279,6 +279,7 @@
 
 .graph-alert .button {
   padding: 1px 5px;
+  color: var(--text);
   min-height: 18px;
   font-size: 10px;
   line-height: 12px;
@@ -290,7 +291,7 @@
 
 .graph-watch {
   position: absolute;
-  top: calc(var(--y) - 38px);
+  top: calc(var(--y) - 41px);
   left: 32%;
   width: 37%;
   display: grid;
@@ -298,15 +299,14 @@
   font-size: 10.5px;
   line-height: 13px;
   border-radius: 5px;
-  background-color: var(--panel);
   z-index: 1;
 }
 
 .graph-watch::before {
   content: "";
   position: absolute;
-  top: 33px;
-  left: -9px;
+  top: 36px;
+  left: -12px;
   width: 10px;
   height: 10px;
   border: 1.5px solid var(--track);
@@ -321,6 +321,15 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.graph-watch-title,
+.graph-watch-subject,
+.graph-watch-facts {
+  width: fit-content;
+  max-width: 100%;
+  border-radius: 3px;
+  background: var(--panel);
 }
 
 .graph-watch-title {
@@ -338,6 +347,7 @@
   align-items: center;
   gap: 5px;
   color: var(--text-2);
+  padding-inline-end: 2px;
 }
 
 .graph-bad {
