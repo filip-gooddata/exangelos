@@ -3,6 +3,7 @@ import { TauriIpcSocket } from "@exangelos/rpc-tauri-ipc"
 import { Channel, invoke, type InvokeArgs } from "@tauri-apps/api/core"
 import { Effect, Layer, Option, Queue, Schedule, Stream } from "effect"
 import { DaemonClient, Host, Panel, PanelView } from "./index.ts"
+import { screenFadeSizingAttribute } from "./view/ScreenMotion.ts"
 
 const live = Panel.layer("5 seconds").pipe(
   Layer.provide(DaemonClient.layer),
@@ -36,12 +37,14 @@ const panelHeights = (container: HTMLElement) =>
             const body = panel.querySelector<HTMLElement>(".body")
             const clipped = body ? Math.max(0, body.scrollHeight - body.clientHeight) : 0
             const height = Math.min(660, Math.ceil(panel.getBoundingClientRect().height + clipped))
-            if (height > 0) Queue.offerUnsafe(queue, height)
+            // Keep the viewport around the outgoing visual and travelling marker.
+            const wouldClipFade = container.hasAttribute(screenFadeSizingAttribute) && height < window.innerHeight
+            if (height > 0 && !wouldClipFade) Queue.offerUnsafe(queue, height)
           }
           const resize = new ResizeObserver(measure)
           resize.observe(container, { box: "border-box" })
           const content = new MutationObserver(measure)
-          content.observe(container, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["open"] })
+          content.observe(container, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["open", screenFadeSizingAttribute] })
           return () => {
             resize.disconnect()
             content.disconnect()

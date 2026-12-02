@@ -1,5 +1,7 @@
 import type { Screen } from "./Model.ts"
 
+export const screenFadeSizingAttribute = "data-tray-screen-fade"
+
 const duration = 300
 const timing = "cubic-bezier(.32, .72, 0, 1)"
 const fadeTiming = { duration, fill: "both" } as const
@@ -31,6 +33,45 @@ const setLayer = (element: HTMLElement, bounds: DOMRect, zIndex: string) => {
     pointerEvents: "none",
     zIndex
   })
+}
+
+const centerOf = ({ left, top, width, height }: DOMRect) => ({
+  x: left + width / 2,
+  y: top + height / 2,
+  width
+})
+
+/** Retarget from the current position when resizing or scrolling moves the live station. */
+const followMarker = (travelling: HTMLElement, from: DOMRect, initialTarget: DOMRect, target: HTMLElement, timeline: Animation) => {
+  const origin = centerOf(from)
+  const base = centerOf(initialTarget)
+  let current = origin
+  let lastProgress = 0
+  let frame = 0
+  const move = () => {
+    const bounds = target.getBoundingClientRect()
+    if (!target.isConnected || bounds.width === 0) {
+      travelling.remove()
+      return
+    }
+    const progress = timeline.effect?.getComputedTiming().progress ?? 0
+    if (progress < lastProgress) {
+      current = origin
+      lastProgress = 0
+    }
+    const destination = centerOf(bounds)
+    const advance = lastProgress === 1 ? 1 : (progress - lastProgress) / (1 - lastProgress)
+    current = {
+      x: current.x + (destination.x - current.x) * advance,
+      y: current.y + (destination.y - current.y) * advance,
+      width: current.width + (destination.width - current.width) * advance
+    }
+    travelling.style.transform = `translate(${current.x - base.x}px, ${current.y - base.y}px) scale(${current.width / base.width})`
+    lastProgress = progress
+    if (progress < 1) frame = requestAnimationFrame(move)
+  }
+  move()
+  return () => cancelAnimationFrame(frame)
 }
 
 /** Retain only the departing visual. The live view keeps its controls and focus throughout the handoff. */
@@ -83,6 +124,7 @@ export const connectScreenMotion = (root: HTMLElement) => {
     const { visual, scrollTop, fromShift, toShift, marker, fadeStops: [oldEnd, enterStart, enterEnd] } = departure
     const target = marker && panel.querySelector<HTMLElement>(marker.selector)
     const to = target?.getBoundingClientRect()
+    root.setAttribute(screenFadeSizingAttribute, "")
     root.after(visual)
     const oldBody = visual.querySelector<HTMLElement>(".body")
     if (oldBody) oldBody.scrollTop = scrollTop
@@ -94,7 +136,8 @@ export const connectScreenMotion = (root: HTMLElement) => {
     ]
     let travelling: HTMLSpanElement | undefined
     let originalVisibility = ""
-    if (target && marker && to && to.width > 0) {
+    let stopFollowing: (() => void) | undefined
+    if (target && marker && marker.from.width > 0 && to && to.width > 0) {
       const { from } = marker
       const css = getComputedStyle(target)
       travelling = document.createElement("span")
@@ -106,20 +149,17 @@ export const connectScreenMotion = (root: HTMLElement) => {
         boxSizing: "border-box"
       })
       setLayer(travelling, to, "3")
-      const dx = from.left + from.width / 2 - to.left - to.width / 2
-      const dy = from.top + from.height / 2 - to.top - to.height / 2
       originalVisibility = target.style.visibility
       target.style.visibility = "hidden"
       root.after(travelling)
-      animations.push(travelling.animate([
-        { transform: `translate(${dx}px, ${dy}px) scale(${from.width / to.width})` },
-        { transform: "none" }
-      ], travelTiming))
+      stopFollowing = followMarker(travelling, from, to, target, animations[3]!)
     }
 
     const cleanup = () => {
+      stopFollowing?.()
       for (const animation of animations) animation.cancel()
       visual.remove()
+      root.removeAttribute(screenFadeSizingAttribute)
       travelling?.remove()
       if (target) target.style.visibility = originalVisibility
       if (dispose === cleanup) dispose = undefined
