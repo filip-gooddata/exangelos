@@ -62,7 +62,10 @@ impl fmt::Display for Error {
 const MANUAL: Error = Error::Manual("Updates are managed by your installer");
 const SERVICE: Error = Error::Manual("Update manually · Homebrew user daemon required");
 const PACKAGE: Error = Error::Manual("Update manually · Homebrew package pair is unavailable");
+const BREW_CONFIG: Error =
+    Error::Manual("Update manually · Homebrew environment configuration is active");
 const BREW_RUNTIME: Error = Error::Manual("Update manually · Homebrew runtime is unavailable");
+const PKGCONF: Error = Error::Manual("Update manually · Homebrew needs to repair pkgconf");
 const PINNED: Error = Error::Manual("Update manually · a Homebrew package is pinned");
 const TAP_STATE: Error = Error::Manual("Update manually · Exangelos Homebrew tap is modified");
 
@@ -299,9 +302,10 @@ impl Updater {
     }
 
     pub fn check(&self) -> Result<Update, Error> {
+        self.compatible_brew_config()?;
         let (_, daemon) = self.service()?;
-        let formula = self.installed_formula()?;
-        let cask = self.installed_cask()?.version;
+        let formula = self.installed_formula(None)?;
+        let cask = self.installed_cask(None)?.version;
         if self
             .prefix
             .join("var/homebrew/pinned/exangelos")
@@ -335,8 +339,9 @@ impl Updater {
     }
 
     pub fn install(&self, expected: Update) -> Result<Status, Error> {
+        let user_config = self.compatible_brew_config()?;
         let target = expected.pair.target;
-        let appdir = self.installed_cask()?.appdir;
+        let appdir = self.installed_cask(None)?.appdir;
         let library = expected
             .tap
             .stage(&self.brew_repository.join("Library/Homebrew"))?;
@@ -345,10 +350,11 @@ impl Updater {
             prefix: &self.prefix,
             repository: &self.brew_repository,
             library: library.path(),
+            user_config: &user_config,
             commit: &expected.tap.commit,
         };
         brew.prepare()?;
-        let mut current = self.inspect(&brew, &appdir)?;
+        let mut current = self.inspect(&brew, &appdir, None)?;
         verify_target(target, current.target)?;
 
         for (installed, kind, name) in [
@@ -356,6 +362,7 @@ impl Updater {
             (current.cask, "--cask", CASK),
         ] {
             if installed != target {
+                brew.upgrade(kind, name, &appdir, true)?;
                 brew.run("fetch", [kind, name])?;
             }
         }
@@ -364,11 +371,11 @@ impl Updater {
         }
 
         while let Some((kind, name)) = current.next() {
-            if self.inspect(&brew, &appdir)? != current {
+            if self.inspect(&brew, &appdir, None)? != current {
                 return Err(changed());
             }
-            brew.upgrade(kind, name, &appdir)?;
-            current = self.inspect(&brew, &appdir)?;
+            brew.upgrade(kind, name, &appdir, false)?;
+            current = self.inspect(&brew, &appdir, Some(kind))?;
             verify_target(target, current.target)?;
             if current.next() == Some((kind, name)) {
                 return Err(Error::Failed(format!(
@@ -401,13 +408,39 @@ impl Updater {
         Ok(Status::Relaunched)
     }
 
-    fn inspect(&self, brew: &IsolatedBrew<'_>, appdir: &Path) -> Result<Pair, Error> {
+    fn compatible_brew_config(&self) -> Result<PathBuf, Error> {
+        let user_config = ["XDG_CONFIG_HOME", "HOMEBREW_XDG_CONFIG_HOME"]
+            .into_iter()
+            .filter_map(std::env::var_os)
+            .find(|path| !path.is_empty())
+            .map_or_else(
+                || self.home.join(".homebrew"),
+                |path| PathBuf::from(path).join("homebrew"),
+            );
+        for path in [
+            PathBuf::from("/etc/homebrew/brew.env"),
+            self.prefix.join("etc/homebrew/brew.env"),
+            user_config.join("brew.env"),
+        ] {
+            check_brew_env(&path)?;
+        }
+        Ok(user_config)
+    }
+
+    fn inspect(
+        &self,
+        brew: &IsolatedBrew<'_>,
+        appdir: &Path,
+        upgraded: Option<&str>,
+    ) -> Result<Pair, Error> {
         self.service()?;
-        let installed_cask = self.installed_cask()?;
+        let installed_cask =
+            self.installed_cask((upgraded == Some("--cask")).then_some(brew.commit))?;
         if installed_cask.appdir != appdir {
             return Err(changed());
         }
-        let installed_formula = self.installed_formula()?;
+        let installed_formula =
+            self.installed_formula((upgraded == Some("--formula")).then_some(brew.commit))?;
         let info = brew.run("info", ["--json=v2", FORMULA, CASK])?;
         Pair::read(
             &json(&info)?,
@@ -417,7 +450,7 @@ impl Updater {
         )
     }
 
-    fn installed_formula(&self) -> Result<Version, Error> {
+    fn installed_formula(&self, commit: Option<&str>) -> Result<Version, Error> {
         let executable = self
             .prefix
             .join("opt/exangelos/bin/exangelos")
@@ -429,19 +462,15 @@ impl Updater {
             .nth(2)
             .ok_or(MANUAL)?
             .join("INSTALL_RECEIPT.json");
-        if read_json(&receipt)?["source"]["tap"] != TAP {
-            return Err(MANUAL);
-        }
+        verify_receipt(&read_json(&receipt)?, commit)?;
         Ok(version)
     }
 
-    fn installed_cask(&self) -> Result<InstalledCask, Error> {
+    fn installed_cask(&self, commit: Option<&str>) -> Result<InstalledCask, Error> {
         let directory = self.prefix.join("Caskroom/exangelos-app/.metadata");
         let receipt = read_json(&directory.join("INSTALL_RECEIPT.json"))?;
         let version: Version = string(&receipt["source"]["version"])?.parse()?;
-        if receipt["source"]["tap"] != TAP {
-            return Err(MANUAL);
-        }
+        verify_receipt(&receipt, commit)?;
         let config = read_json(&directory.join("config.json"))?;
         let appdir = installed_appdir(&config, &self.home, &self.bundle)?;
         let info = plist_json(&self.bundle.join("Contents/Info.plist"))?;
@@ -588,6 +617,32 @@ pub fn signal_ready(directory: &Path, version: &str) {
     }
 }
 
+fn verify_receipt(receipt: &Value, commit: Option<&str>) -> Result<(), Error> {
+    let source = &receipt["source"];
+    if source["tap"] != TAP {
+        return Err(MANUAL);
+    }
+    if commit.is_some_and(|expected| source["tap_git_head"] != expected) {
+        return Err(changed());
+    }
+    Ok(())
+}
+
+fn check_brew_env(path: &Path) -> Result<(), Error> {
+    match fs::read_to_string(path) {
+        Ok(contents)
+            if contents.lines().all(|line| {
+                let line = line.trim_start();
+                line.is_empty() || line.starts_with('#')
+            }) =>
+        {
+            Ok(())
+        }
+        Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(()),
+        _ => Err(BREW_CONFIG),
+    }
+}
+
 fn installed_appdir(config: &Value, home: &Path, bundle: &Path) -> Result<PathBuf, Error> {
     let appdir = ["explicit", "env", "default"]
         .into_iter()
@@ -625,6 +680,7 @@ struct IsolatedBrew<'a> {
     prefix: &'a Path,
     repository: &'a Path,
     library: &'a Path,
+    user_config: &'a Path,
     commit: &'a str,
 }
 
@@ -632,7 +688,7 @@ impl IsolatedBrew<'_> {
     fn prepare(&self) -> Result<(), Error> {
         let config = self.library.join("user-config");
         fs::create_dir(&config).map_err(|err| Error::Failed(err.to_string()))?;
-        let trust = self.home.join(".homebrew/trust.json");
+        let trust = self.user_config.join("trust.json");
         if let Err(err) = fs::copy(trust, config.join("trust.json")) {
             if err.kind() != io::ErrorKind::NotFound {
                 return Err(Error::Failed(err.to_string()));
@@ -661,24 +717,27 @@ impl IsolatedBrew<'_> {
             .and_then(|version| version.parse::<Version>().ok())
             .ok_or(BREW_RUNTIME)?;
         let repo = self.run("--repository", [TAP])?;
-        if version < MIN_BREW_VERSION || Path::new(&repo) != self.library.join(TAP_PATH) {
+        if version < MIN_BREW_VERSION
+            || version.0[0] != MIN_BREW_VERSION.0[0]
+            || Path::new(&repo) != self.library.join(TAP_PATH)
+        {
             return Err(BREW_RUNTIME);
         }
         Ok(())
     }
 
-    fn upgrade(&self, kind: &str, name: &str, appdir: &Path) -> Result<(), Error> {
+    fn upgrade(&self, kind: &str, name: &str, appdir: &Path, dry_run: bool) -> Result<(), Error> {
+        let mut command = self.command("upgrade", [kind, name]);
         if kind == "--cask" {
-            self.run(
-                "upgrade",
-                [
-                    kind.as_ref(),
-                    name.as_ref(),
-                    appdir_flag(appdir).as_os_str(),
-                ],
-            )?;
-        } else {
-            self.run("upgrade", [kind, name])?;
+            command.arg(appdir_flag(appdir));
+        }
+        if dry_run {
+            command.arg("--dry-run");
+        }
+        let (stdout, stderr) = captured_output(command)?;
+        let repair = "pkgconf would be reinstalled due to macOS version mismatch";
+        if dry_run && (stdout.contains(repair) || stderr.contains(repair)) {
+            return Err(PKGCONF);
         }
         Ok(())
     }
@@ -688,6 +747,10 @@ impl IsolatedBrew<'_> {
         action: &str,
         args: impl IntoIterator<Item = impl AsRef<OsStr>>,
     ) -> Result<String, Error> {
+        output(self.command(action, args))
+    }
+
+    fn command(&self, action: &str, args: impl IntoIterator<Item = impl AsRef<OsStr>>) -> Command {
         let mut brew = command("/bin/bash");
         brew.arg("-p")
             .arg(self.library.join("Homebrew/brew.sh"))
@@ -712,11 +775,11 @@ impl IsolatedBrew<'_> {
                 ("HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK", "1"),
                 ("HOMEBREW_NO_ANALYTICS", "1"),
                 ("HOMEBREW_NO_SUDO", "1"),
+                ("HOMEBREW_FORBIDDEN_FORMULAE", "pkgconf"),
                 ("HOMEBREW_NO_UPGRADE_QUIT_CASKS", "1"),
-                ("HOMEBREW_CASK_OPTS", "--quarantine"),
                 ("NONINTERACTIVE", "1"),
             ]);
-        output(brew)
+        brew
     }
 }
 
@@ -945,7 +1008,11 @@ fn read_output(mut reader: impl Read) -> io::Result<Vec<u8>> {
     Ok(captured)
 }
 
-fn output(mut command: Command) -> Result<String, Error> {
+fn output(command: Command) -> Result<String, Error> {
+    captured_output(command).map(|(stdout, _)| stdout)
+}
+
+fn captured_output(mut command: Command) -> Result<(String, String), Error> {
     let program = command.get_program().to_string_lossy().into_owned();
     let mut child = command
         .spawn()
@@ -981,7 +1048,7 @@ fn output(mut command: Command) -> Result<String, Error> {
             collect(err)?
         )));
     }
-    collect(out)
+    Ok((collect(out)?, collect(err)?))
 }
 
 #[cfg(test)]
@@ -1143,6 +1210,29 @@ mod tests {
     }
 
     #[test]
+    fn checks_the_snapshot_sha_on_receipts_written_by_this_update() {
+        let old = json!({"source": {"tap": TAP}});
+        let updated = json!({"source": {"tap": TAP, "tap_git_head": SHA}});
+        assert!(verify_receipt(&old, None).is_ok());
+        assert!(verify_receipt(&old, Some(SHA)).is_err());
+        assert!(verify_receipt(&updated, Some(SHA)).is_ok());
+        assert!(verify_receipt(&updated, Some("another-commit")).is_err());
+    }
+
+    #[test]
+    fn refuses_brew_environment_files_with_active_configuration() {
+        let fixture = tempfile::tempdir().unwrap();
+        let config = fixture.path().join("brew.env");
+        assert!(check_brew_env(&config).is_ok());
+        fs::write(&config, "  # comment\n\n").unwrap();
+        assert!(check_brew_env(&config).is_ok());
+        for setting in ["HOMEBREW_NO_SUDO=", "HOMEBREW_ALLOWED_TAPS=homebrew/core"] {
+            fs::write(&config, setting).unwrap();
+            assert!(matches!(check_brew_env(&config), Err(Error::Manual(_))));
+        }
+    }
+
+    #[test]
     fn brew_upgrade_keeps_safeguards_and_passes_appdir_as_one_argument() {
         let fixture = tempfile::tempdir().unwrap();
         let root = fixture.path();
@@ -1155,7 +1245,9 @@ mod tests {
         fs::write(ruby.join("bundle"), "").unwrap();
         std::os::unix::fs::symlink("4.0.10", code.join("vendor/portable-ruby/current")).unwrap();
         fs::create_dir(root.join(".homebrew")).unwrap();
-        fs::write(root.join(".homebrew/trust.json"), "{}").unwrap();
+        let user_config = root.join("xdg/homebrew");
+        fs::create_dir_all(&user_config).unwrap();
+        fs::write(user_config.join("trust.json"), "{}").unwrap();
         fs::write(
             root.join(".homebrew/brew.env"),
             "HOMEBREW_NO_SUDO=\nHOMEBREW_CASK_OPTS=--no-quarantine\n",
@@ -1173,18 +1265,24 @@ if [ "$1" = --repository ]; then
     exit
 fi
 [ "$HOMEBREW_NO_SUDO" = 1 ]
+[ "$HOMEBREW_FORBIDDEN_FORMULAE" = pkgconf ]
 [ "$HOMEBREW_NO_AUTO_UPDATE" = 1 ]
 [ "$HOMEBREW_NO_INSTALL_CLEANUP" = 1 ]
 [ "$HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK" = 1 ]
-[ "$HOMEBREW_CASK_OPTS" = --quarantine ]
+[ -z "${HOMEBREW_CASK_OPTS+x}" ]
 [ "$HOMEBREW_BREW_FILE" = /usr/bin/false ]
 [ "$HOMEBREW_USER_CONFIG_HOME" = "$HOMEBREW_LIBRARY/user-config" ]
 printf '%s' 'fixture changed trust' > "$HOMEBREW_USER_CONFIG_HOME/trust.json"
-[ "$#" = 4 ]
 [ "$1" = upgrade ]
 [ "$2" = --cask ]
 [ "$3" = filip-gooddata/exangelos/exangelos-app ]
 [ "$4" = "--appdir=$HOME/Custom Applications" ]
+if [ "$#" = 5 ]; then
+    [ "$5" = --dry-run ]
+    printf '%s\n' 'Warning: pkgconf would be reinstalled due to macOS version mismatch' >&2
+else
+    [ "$#" = 4 ]
+fi
 "#,
         )
         .unwrap();
@@ -1193,6 +1291,7 @@ printf '%s' 'fixture changed trust' > "$HOMEBREW_USER_CONFIG_HOME/trust.json"
             prefix: root,
             repository: root,
             library: root,
+            user_config: &user_config,
             commit: SHA,
         };
         brew.prepare().unwrap();
@@ -1200,10 +1299,14 @@ printf '%s' 'fixture changed trust' > "$HOMEBREW_USER_CONFIG_HOME/trust.json"
             fs::read_to_string(root.join("user-config/trust.json")).unwrap(),
             "{}"
         );
-        brew.upgrade("--cask", CASK, &root.join("Custom Applications"))
-            .unwrap();
+        let appdir = root.join("Custom Applications");
+        assert!(matches!(
+            brew.upgrade("--cask", CASK, &appdir, true),
+            Err(Error::Manual(_))
+        ));
+        brew.upgrade("--cask", CASK, &appdir, false).unwrap();
         assert_eq!(
-            fs::read_to_string(root.join(".homebrew/trust.json")).unwrap(),
+            fs::read_to_string(user_config.join("trust.json")).unwrap(),
             "{}"
         );
     }
