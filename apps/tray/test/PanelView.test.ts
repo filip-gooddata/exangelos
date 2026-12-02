@@ -81,6 +81,7 @@ describe("panel view", () => {
       Scene.given(ready),
       Scene.expect(Scene.text("Fix flaky checkout test")).toBeAbsent(),
       Scene.click(Scene.role("button", { name: "Checkout CI cleanup" })),
+      Scene.expect(Scene.selector('.graph-watch[data-graph-harness="t3"]')).toExist(),
       Scene.expect(Scene.text("Fix flaky checkout test")).toExist(),
       Scene.expect(Scene.text("Waiting on checks and review for the checkout test fix.")).toExist(),
       Scene.expect(Scene.title("T3 Code session 5c1e0a4f-2b7d-4e19-9a63-0f8d2c41b7e5")).toHaveText(/Checkout CI cleanup/),

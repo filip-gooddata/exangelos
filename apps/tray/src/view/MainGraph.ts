@@ -290,6 +290,7 @@ const watchRow = (h: H, model: Model, route: Graph.Route, watch: Watch, context:
     h.Type("button"),
     h.Class("graph-watch"),
     h.Id(id("watch", watch.id)),
+    ...(subscription.wakeTarget ? [h.DataAttribute("graph-harness", subscription.wakeTarget.harness)] : []),
     h.AriaDescribedBy(id("watch-context", watch.id)),
     h.Style({ "--y": `${route.row}px`, "--track": routeColor(watch.connector) }),
     h.OnClick(go({ _tag: "Subscription", id: subscription.id }))
