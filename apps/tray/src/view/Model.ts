@@ -28,6 +28,12 @@ export type ImportKind = typeof ImportKind.Type
 export const Notice = Schema.Struct({ tone: Schema.Literals(["refused", "done"]), text: Schema.String })
 export type Notice = typeof Notice.Type
 
+const graphStation = {
+  kind: Schema.Literals(["session", "connector"]),
+  id: Schema.String,
+  harness: Schema.optional(Schema.String)
+}
+
 export const Model = Schema.Struct({
   state: PanelStateSchema,
   now: Schema.Finite,
@@ -37,7 +43,7 @@ export const Model = Schema.Struct({
   arrivals: Schema.Record(Schema.String, Schema.Finite),
   // One harness can disclose its members while a station independently discloses its watches.
   graphHarness: Schema.NullOr(Schema.String),
-  graphExpansion: Schema.NullOr(Schema.Struct({ kind: Schema.Literals(["session", "connector"]), id: Schema.String })),
+  graphExpansion: Schema.NullOr(Schema.Struct(graphStation)),
   acknowledgedOpen: Schema.Boolean,
   ackThrough: Schema.NullOr(Schema.Finite),
   retargeting: Schema.Boolean,
@@ -61,7 +67,7 @@ export const Message = defineMessageUnion({
   Navigated: { screen: Screen },
   ToggledClosed: {},
   ToggledGraphHarness: { harness: Schema.String },
-  ToggledGraphStation: { kind: Schema.Literals(["session", "connector"]), id: Schema.String },
+  ToggledGraphStation: graphStation,
   ToggledAcknowledged: {},
   ToggledDaemonDetails: {},
   ClosedDaemonDetails: {},
@@ -249,13 +255,15 @@ export const makeUpdate = (perform: (request: Request) => Effect.Effect<void, Re
         model: {
           ...model,
           graphHarness: model.graphHarness === harness ? null : harness,
-          graphExpansion: null
+          graphExpansion: model.graphExpansion?.harness === model.graphHarness ? null : model.graphExpansion
         }
       }),
-      ToggledGraphStation: ({ kind, id }) => ({
+      ToggledGraphStation: ({ kind, id, harness }) => ({
         model: {
           ...model,
-          graphExpansion: model.graphExpansion?.kind === kind && model.graphExpansion.id === id ? null : { kind, id }
+          graphExpansion: model.graphExpansion?.kind === kind && model.graphExpansion.id === id
+            ? null
+            : { kind, id, ...(harness === undefined ? {} : { harness }) }
         }
       }),
       ToggledClosed: () => ({ model: { ...model, closedOpen: !model.closedOpen } }),

@@ -35,7 +35,7 @@ export interface Route extends Bundle {
   readonly to: number
   readonly lane?: number
   readonly row?: number
-  readonly bendOffsets?: ReadonlyArray<number>
+  readonly bends?: ReadonlyArray<Bend | undefined>
 }
 
 export const dimensions = { width: 500, left: 68, right: 421, rowLeft: 152, rowRight: 339 } as const
@@ -178,23 +178,17 @@ export const layout = (
     ? bundleWatches(watches.map((watch) => members.has(watch.session) ? { ...watch, session: group.id } : watch))
     : bundles
   const ordered = orderedNodes(sessions, collapsed, "session")
-  const collapsedRight = orderedNodes(connectors, collapsed, "connector")
+  const right = orderedNodes(connectors, collapsed, "connector")
   for (let pass = 0; pass < 3; pass++) {
-    reduceCrossings(ordered, collapsedRight, collapsed, "session")
-    reduceCrossings(collapsedRight, ordered, collapsed, "connector")
+    reduceCrossings(ordered, right, collapsed, "session")
+    reduceCrossings(right, ordered, collapsed, "connector")
   }
-  // Keep the harness at its collapsed rank. Only its members may reorder within the block.
+  // Keep the collapsed station order. Only members may reorder within their harness.
   const children = group ? orderedNodes(group.members, bundles, "session") : []
-  const left = ordered.flatMap((node) => node.id === group?.id ? [node, ...children] : [node])
-  const right = group ? orderedNodes(connectors, bundles, "connector") : collapsedRight
   if (group) {
-    const start = left.findIndex((node) => node.id === group.id) + 1
-    for (let pass = 0; pass < 3; pass++) {
-      reduceCrossings(children, right, bundles, "session")
-      left.splice(start, children.length, ...children)
-      reduceCrossings(right, left, bundles, "connector")
-    }
+    for (let pass = 0; pass < 3; pass++) reduceCrossings(children, right, bundles, "session")
   }
+  const left = ordered.flatMap((node) => node.id === group?.id ? [node, ...children] : [node])
   const sessionColumn = arrange(left, bundles, right, "session", expansion)
   const connectorColumn = arrange(right, bundles, left, "connector", expansion)
   const selectedColumn = expansion?.kind === "connector" ? connectorColumn : sessionColumn
@@ -231,7 +225,12 @@ interface Segment {
   readonly x2: number
   readonly y1: number
   readonly y2: number
-  readonly offset?: number
+  readonly bend?: Bend
+}
+
+interface Bend {
+  readonly center: number
+  readonly maxRun: number
 }
 
 type Point = readonly [x: number, y: number]
@@ -241,17 +240,17 @@ const bendWindow = ({ x1, x2 }: Segment) => {
   const lo = x1 + (x1 === dimensions.left ? 32 : 12)
   const hi = x2 - 12
   const width = hi - lo
-  return { middle: (lo + hi) / 2, width, maxRun: width * 0.28 }
+  return { lo, middle: (lo + hi) / 2, width, maxRun: width * 0.28 }
 }
 
 const pointsFor = (segment: Segment): ReadonlyArray<Point> => {
-  const { x1, x2, y1, y2, offset = 0 } = segment
+  const { x1, x2, y1, y2, bend } = segment
   if (y1 === y2) return [[x1, y1], [x2, y2]]
   const window = bendWindow(segment)
   const direction = Math.sign(y2 - y1)
   const height = Math.abs(y2 - y1)
-  const middle = window.middle - direction * offset * window.width
-  const run = Math.min(height / 2, window.maxRun)
+  const middle = bend?.center ?? window.middle
+  const run = Math.min(height / 2, bend?.maxRun ?? window.maxRun)
   const start: Point = [middle - run, y1]
   const end: Point = [middle + run, y2]
   const corners: ReadonlyArray<Point> = run * 2 === height
@@ -274,7 +273,7 @@ export const segment = (part: Segment, first = true): string => {
   ].join(" ")
 }
 
-export const segmentsFor = ({ from, to, lane, bendOffsets }: Route): ReadonlyArray<Segment> => {
+export const segmentsFor = ({ from, to, lane, bends }: Route): ReadonlyArray<Segment> => {
   const { left, right, rowLeft, rowRight } = dimensions
   return (lane === undefined
     ? [{ x1: left, x2: right, y1: from, y2: to }]
@@ -282,32 +281,38 @@ export const segmentsFor = ({ from, to, lane, bendOffsets }: Route): ReadonlyArr
       { x1: left, x2: rowLeft, y1: from, y2: lane },
       { x1: rowLeft, x2: rowRight, y1: lane, y2: lane },
       { x1: rowRight, x2: right, y1: lane, y2: to }
-    ]).map((part, index) => ({ ...part, offset: bendOffsets?.[index] ?? 0 }))
+    ]).map((part, index) => ({ ...part, ...(bends?.[index] ? { bend: bends[index] } : {}) }))
 }
 
-/** Allocate separate bend lanes in each direction, giving long vertical runs the most room. */
+/** Reserve room for vertical lanes before spending the window on longer diagonals. */
 const spaceBends = (routes: ReadonlyArray<Route>): ReadonlyArray<Route> => {
   if (routes.length === 0) return routes
-  const bends = routes.map((route) => segmentsFor(route))
-  const offsets = bends.map((parts) => parts.map(() => 0))
-  for (const index of bends[0]!.keys()) {
-    for (const direction of [-1, 1]) {
-      const turns = bends.flatMap((parts, route) => {
-        const part = parts[index]!
-        return Math.sign(part.y2 - part.y1) === direction
-          ? [{ part, route, weight: Math.abs(part.y2 - part.y1) > bendWindow(part).maxRun * 2 ? 1 : 0.25 }]
-          : []
-      }).sort(({ part: a }, { part: b }) => a.y1 + a.y2 - b.y1 - b.y2 || a.y2 - b.y2)
-      const total = turns.reduce((sum, { weight }) => sum + weight, 0)
-      let used = 0
-      for (const { route, weight } of turns) {
-        // Downward tracks lower in the graph turn earlier. Upward tracks do the reverse.
-        offsets[route]![index] = 0.01 + 0.21 * (used + weight / 2) / total
-        used += weight
-      }
+  const parts = routes.map((route) => segmentsFor(route))
+  const placed = parts.map(() => Array<Bend | undefined>(parts[0]!.length).fill(undefined))
+  const lanePitch = 2.6
+  const minRun = 10
+  for (const index of parts[0]!.keys()) {
+    const window = bendWindow(parts[0]![index]!)
+    const turns = parts.flatMap((segments, route) => {
+      const part = segments[index]!
+      const direction = Math.sign(part.y2 - part.y1)
+      return direction === 0 ? [] : [{ part, route, direction }]
+    }).sort((a, b) => b.direction - a.direction ||
+      a.direction * (b.part.y1 + b.part.y2 - a.part.y1 - a.part.y2 || b.part.y2 - a.part.y2))
+    // At higher densities, shorten the diagonals to make room. Past capacity, keep the same
+    // order and use the full remaining window, so even very tall groups have bounded geometry.
+    const maxRun = Math.max(minRun, Math.min(window.maxRun, (window.width - turns.length * lanePitch) / 2))
+    const available = window.width - 2 * maxRun
+    const weights = turns.map(({ part }) => Math.abs(part.y2 - part.y1) > maxRun * 2 ? 1 : 0.25)
+    const total = weights.reduce((sum, weight) => sum + weight, 0)
+    let used = 0
+    for (const [rank, { route }] of turns.entries()) {
+      const weight = weights[rank]!
+      placed[route]![index] = { center: window.lo + maxRun + available * (used + weight / 2) / total, maxRun }
+      used += weight
     }
   }
-  return routes.map((route, index) => ({ ...route, bendOffsets: offsets[index]! }))
+  return routes.map((route, index) => ({ ...route, bends: placed[index]! }))
 }
 
 export const pathFor = (route: Route): string =>

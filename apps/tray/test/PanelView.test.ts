@@ -118,6 +118,22 @@ describe("panel view", () => {
     )
   })
 
+  it("keeps an independently expanded connector open while toggling a harness", () => {
+    const group = Scene.role("button", { name: "T3 Code · 8 sessions" })
+    const connector = Scene.role("button", { name: "file-watch" })
+    const watch = Scene.role("button", { name: /Example watch 10\.1/ })
+    Scene.scene(
+      { update, view },
+      Scene.given(initial(Fixtures.manySessions, Fixtures.now)),
+      Scene.click(connector),
+      Scene.expect(watch).toExist(),
+      Scene.click(group),
+      Scene.expect(watch).toExist(),
+      Scene.click(group),
+      Scene.expect(watch).toExist()
+    )
+  })
+
   it("counts affected sessions on a collapsed harness when several are retrying", () => {
     const state = Fixtures.manySessions
     if (state._tag !== "Ready") throw new Error("Missing many-session graph fixture")

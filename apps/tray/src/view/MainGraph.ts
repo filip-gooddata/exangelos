@@ -133,7 +133,7 @@ const data = (model: Model, state: Ready, open: ReadonlyArray<Subscription.Subsc
     return {
       id: name,
       label: name,
-      extra: stationAlerts.length * 75,
+      extra: stationAlerts.length * 85,
       ...(status ? { status } : {}),
       alerts: stationAlerts
     }
@@ -165,14 +165,15 @@ const stationButton = (
   label: string,
   contents: ReadonlyArray<Html>,
   toggle: Message,
-  accessible?: { readonly name: string; readonly description?: string }
+  accessible?: { readonly name?: string; readonly description?: string; readonly harness?: string }
 ): Html => h.button([
   h.Id(id(kind, node.id)),
   h.Type("button"),
   h.Class("graph-station-button"),
   h.AriaExpanded(expanded),
   h.Title(label),
-  ...(accessible ? [h.AriaLabel(accessible.name)] : []),
+  ...(accessible?.name ? [h.AriaLabel(accessible.name)] : []),
+  ...(accessible?.harness ? [h.DataAttribute("graph-harness", accessible.harness)] : []),
   ...(accessible?.description ? [h.AriaDescribedBy(accessible.description)] : []),
   h.OnClick(toggle)
 ], [...contents])
@@ -186,7 +187,11 @@ const sessionNode = (h: H, model: Model, node: SessionStation & Graph.Station, s
     stationButton(h, "session", node, selection?.kind === "session" && selection.id === node.id, node.target ? Facts.sessionHover(node.target) : "No session to wake", [
       h.span([h.Class("graph-icon")], [harnessIcon(h, node.target), node.retry ? attention(h, "bad") : null]),
       h.span([h.Class("graph-name")], [node.label])
-    ], Message.ToggledGraphStation({ kind: "session", id: node.id })),
+    ], Message.ToggledGraphStation({
+      kind: "session",
+      id: node.id,
+      ...(groupMember && node.target ? { harness: node.target.harness } : {})
+    }), node.target ? { harness: node.target.harness } : undefined),
     node.retry
       ? h.div([h.Class("graph-alert"), h.Id(id("retry", node.id)), h.Tabindex(-1)], [
         h.strong([], ["Not answering"]),
@@ -217,6 +222,7 @@ const harnessNode = (h: H, node: HarnessStation & Graph.Station, expanded: boole
       h.span([h.Class("graph-name")], [`${node.members.length} sessions`])
     ], Message.ToggledGraphHarness({ harness: node.harness }), {
       name: harnessText(node),
+      harness: node.harness,
       ...(alert ? { description: id("retry", node.id) } : {})
     }),
     alert ? h.div([h.Class("graph-alert"), h.Id(id("retry", node.id)), h.Tabindex(-1)], [

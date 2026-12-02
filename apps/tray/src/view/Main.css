@@ -302,6 +302,8 @@
   min-height: 18px;
   font-size: 10px;
   line-height: 12px;
+  max-width: 100%;
+  white-space: normal;
 }
 
 .graph-alert-attn {

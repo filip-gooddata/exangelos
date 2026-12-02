@@ -78,6 +78,18 @@ describe("tray graph layout", () => {
     expect(graph.sessions.map(({ id }) => id)).toEqual(["T3", "One", "Two", "Outside"])
   })
 
+  it("keeps connector order while a harness discloses more tracks", () => {
+    const members = [station("One"), station("Two"), station("Three")]
+    const group = { id: "T3", members }
+    const nodes = [station(group.id), station("Solo"), station("Other")]
+    const connectors = [station("A"), station("Z")]
+    const solo = [watch("solo", "Solo", "Z"), watch("other", "Other", "Z")]
+    const collapsed = layout(nodes, connectors, [...solo, ...members.map(({ id }) => watch(id, group.id, "A"))], null)
+    const expanded = layout(nodes, connectors, [...solo, ...members.map(({ id }) => watch(id, id, "A"))], null, group)
+    expect(collapsed.connectors.map(({ id }) => id)).toEqual(["Z", "A"])
+    expect(expanded.connectors.map(({ id }) => id)).toEqual(["Z", "A"])
+  })
+
   it("uses a 45-degree diagonal and a vertical lane for steep routes with level approaches", () => {
     for (const to of [80, 680, 15]) {
       const path = segment({ x1: 68, x2: 421, y1: 35, y2: to })
