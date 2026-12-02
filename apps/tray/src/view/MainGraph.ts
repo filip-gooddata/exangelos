@@ -248,7 +248,7 @@ const routeSvg = (
     const suspended = connectorByName.get(route.connector)?.unavailableSince !== undefined
     const quiet = route.watches.every((watch) => watchById.get(watch.id)?.subscription.state._tag !== "Active")
     const mask = `graph-crossings-${index}`
-    const gaps = routes.length <= 96 ? routes.slice(index + 1).flatMap((over) => Graph.crossings(route, over)) : []
+    const gaps = routes.slice(index + 1).flatMap((over) => Graph.crossings(route, over))
     if (gaps.length > 0) {
       masks.push(h.mask([h.Id(mask), h.MaskUnits("userSpaceOnUse")], [
         h.rect([h.Width("500"), h.Height(String(height)), h.Fill("white")], []),

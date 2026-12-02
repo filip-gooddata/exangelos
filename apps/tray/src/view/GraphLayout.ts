@@ -48,7 +48,10 @@ const bundleWatches = (watches: ReadonlyArray<Watch>): ReadonlyArray<Bundle> => 
     bundle.watches.push(watch)
     edges.set(id, bundle)
   }
-  return [...edges.values()]
+  return [...edges.values()].map((bundle) => ({
+    ...bundle,
+    watches: bundle.watches.sort((a, b) => a.id.localeCompare(b.id))
+  }))
 }
 
 const ranks = (nodes: ReadonlyArray<Node>): ReadonlyMap<string, number> =>
@@ -202,6 +205,8 @@ export const layout = (
       routes.push({ ...bundle, from, to, lane: expansion.kind === "session" ? from : to })
     }
   }
+  // Painting follows geometry, so a reordered poll cannot change the foreground track at a crossing.
+  routes.sort((a, b) => a.from - b.from || a.to - b.to || a.id.localeCompare(b.id))
   rows.sort((a, b) => a.row! - b.row!)
   return {
     sessions: sessionColumn.stations,
@@ -260,6 +265,7 @@ const yAt = (line: Segment, x: number): number => {
 
 /** Mask just the lower track where paths genuinely cross. Shared ports keep their common approach. */
 export const crossings = (under: Route, over: Route): ReadonlyArray<{ x: number; y: number }> => {
+  if ((under.from - over.from) * (under.to - over.to) >= 0) return []
   const result: Array<{ x: number; y: number }> = []
   for (const lower of segmentsFor(under)) {
     for (const upper of segmentsFor(over)) {

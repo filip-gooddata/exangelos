@@ -42,6 +42,13 @@ describe("tray graph layout", () => {
     }
   })
 
+  it("keeps paint order and route details stable when a poll reorders subscriptions", () => {
+    const sessions = [station("A"), station("B")]
+    const connectors = [station("X"), station("Y")]
+    const edges = [watch("1", "A", "X"), watch("2", "B", "X"), watch("3", "A", "Y"), watch("4", "A", "X")]
+    expect(layout(sessions, connectors, edges, null)).toEqual(layout(sessions, connectors, [...edges].reverse(), null))
+  })
+
   it("leaves a gap only where routes actually cross", () => {
     const routes = layout([station("one"), station("two")], [station("A"), station("B")], [
       watch("1", "one", "A"), watch("2", "two", "B")

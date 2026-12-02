@@ -37,15 +37,18 @@ export const connectGraphMotion = (root: HTMLElement): (() => void) => {
   }
   const observer = new MutationObserver(() => {
     const paths = [...root.querySelectorAll<SVGPathElement>(".graph-route[data-graph-shape]")]
-    if (paths.length > 96 || motion.matches) {
+    if (motion.matches) {
       reset()
       previous.clear()
       return
     }
+    const clip = root.querySelector(".home-body")?.getBoundingClientRect()
     const next = new Map<string, Geometry>()
     const transitions = paths.flatMap((path) => {
       const watches = JSON.parse(path.dataset.graphWatches ?? "[]") as ReadonlyArray<string>
       const shape = path.dataset.graphShape!
+      const bounds = path.getBoundingClientRect()
+      if (clip && (bounds.bottom < clip.top || bounds.top > clip.bottom)) return []
       const exact = watches.map((watch) => previous.get(watch)).find((old) => old?.shape === shape)
       const points = exact?.points ?? sample(path)
       for (const watch of watches) next.set(watch, { shape, points })
