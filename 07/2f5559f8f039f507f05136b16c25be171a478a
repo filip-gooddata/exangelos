@@ -1,0 +1,29 @@
+apps/tray/src/main.ts
+  s_dcb00ef5c38ac8::t_30df563e624386 6,46,48
+apps/tray/src/view/Main.css
+  s_dcb00ef5c38ac8::t_5d77722761c810 313
+apps/tray/src/view/MainGraph.ts
+  s_dcb00ef5c38ac8::t_f6d8ae7a782110 215
+apps/tray/src/view/PanelInteraction.ts
+  s_dcb00ef5c38ac8::t_3e3d8ae8f7edab 25,97-98,132
+apps/tray/src/view/PanelView.ts
+  s_dcb00ef5c38ac8::t_ee0691e4377039 9,76-77,82,84,93-97
+apps/tray/src/view/ScreenMotion.ts
+  s_dcb00ef5c38ac8::t_aab7efc8f5593f 1-81
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "072f5559f8f039f507f05136b16c25be171a478a",
+  "prompts": {},
+  "sessions": {
+    "s_dcb00ef5c38ac8": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2360a-c079-7ed1-93bc-785b4dcca0f7",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    }
+  }
+}
