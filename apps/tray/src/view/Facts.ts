@@ -461,7 +461,7 @@ export const needsYouItem = (
         action: "Review"
       }
     case "Event":
-      return { connector: alert.connector, title: `${alert.subject}: ${alert.event}`, detail: alert.subscription, action: "Open" }
+      return { connector: alert.connector, title: `${alert.subject}: ${alert.event.summary}`, detail: alert.subscription, action: "Open" }
   }
 }
 

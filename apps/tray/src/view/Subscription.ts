@@ -38,7 +38,7 @@ const detailNotice = (h: H, model: Model): Html => {
 }
 
 const plain = (h: H, model: Model, text: string, missingId?: string): ReadonlyArray<Html> => [
-  header(h, model, "Subscription"),
+  header(h, model, "Subscription", true),
   h.main([h.Class("body detail-body")], [
     detailNotice(h, model),
     missingId === undefined
@@ -339,7 +339,7 @@ export const subscription = (h: H, model: Model, id: string): ReadonlyArray<Html
   const ackThrough = pending.find((stop) => stop.number === model.ackThrough)?.number
   const loadError = Result.isFailure(state.details) ? state.details.failure : undefined
   return [
-    header(h, model, Facts.rowLabel(found)),
+    header(h, model, Facts.rowLabel(found), true),
     h.main([h.Class(`body detail-body detail-connector-${found.connector}`), h.AriaBusy(model.busy)], [
       hero(h, model, found, state, titles),
       Facts.isOpen(found) && model.retargeting ? retargetSection(h, model, found, state, titles) : null,

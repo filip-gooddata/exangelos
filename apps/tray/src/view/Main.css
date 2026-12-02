@@ -40,6 +40,8 @@
 
 .home-menu-icon {
   width: 13px;
+  height: 13px;
+  flex: none;
   color: var(--text-2);
   text-align: center;
 }

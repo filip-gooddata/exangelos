@@ -2,6 +2,7 @@ import { Effect, Schema, Stream } from "effect"
 import { Runtime, Subscription } from "foldkit"
 import type { Html } from "foldkit/html"
 import { PanelState, type Refusal, type Request } from "../state/Panel.ts"
+import type { Selection } from "./GraphLayout.ts"
 import { connectGraphMotion } from "./GraphMotion.ts"
 import { main } from "./Main.ts"
 import { connectPanelInteraction } from "./PanelInteraction.ts"
@@ -21,6 +22,7 @@ export interface Options {
   /** A fixed time; the clock then never moves. */
   readonly now?: number
   readonly screen?: Screen
+  readonly expandedStation?: Selection
 }
 
 const screen = (h: H, model: Model): ReadonlyArray<Html> => {
@@ -70,7 +72,12 @@ export const mount = (container: HTMLElement | null, source: Source, options: Op
   }
   Runtime.run(Runtime.makeElement({
     Model,
-    init: () => ({ model: initial(PanelState.Loading(), options.now ?? Date.now(), options.screen) }),
+    init: () => ({
+      model: {
+        ...initial(PanelState.Loading(), options.now ?? Date.now(), options.screen),
+        graphExpansion: options.expandedStation ?? null
+      }
+    }),
     update: makeUpdate(source.perform),
     view,
     container,

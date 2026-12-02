@@ -142,7 +142,10 @@ const sessionNode = (h: H, model: Model, node: SessionStation & Graph.Station, s
     node.retry
       ? h.div([h.Class("graph-alert"), h.Id(id("retry", node.id)), h.Tabindex(-1)], [
         h.strong([], ["Not answering"]),
-        h.span([], [Facts.retryFact(model.now, node.retry)])
+        h.span([], [`${node.retry.attempts.count} ${node.retry.attempts.count === 1 ? "attempt" : "attempts"}`]),
+        node.retry.attempts.nextAttemptAt === undefined
+          ? null
+          : h.span([], [`Next ${Facts.until(model.now, node.retry.attempts.nextAttemptAt)}`])
       ])
       : null
   ])
@@ -176,8 +179,14 @@ const connectorNode = (
     ...node.alerts.map((alert) => {
       const item = Facts.needsYouItem(model.now, alert, context.statuses, open)
       return h.div([h.Class(`graph-alert graph-alert-${alert._tag === "WaitsForEnable" ? "attn" : "bad"}`), h.Title(item.detail)], [
-        h.strong([], [item.title]),
-        button(h, item.action, go({ _tag: "Connector", name: item.connector }))
+        h.strong([h.Title(item.title)], [alert._tag === "CredentialsRejected" ? "Credentials rejected"
+          : alert._tag === "WaitsForEnable" ? "Waits to be enabled"
+          : alert._tag === "Failing" ? "Keeps failing"
+          : alert._tag === "DigestMismatch" ? "Checksum mismatch"
+          : item.title]),
+        button(h, item.action, alert._tag === "Event"
+          ? go({ _tag: "Subscription", id: alert.subscription })
+          : go({ _tag: "Connector", name: item.connector }))
       ])
     })
   ])
@@ -319,7 +328,7 @@ export const mainGraph = (h: H, model: Model, state: Ready, open: ReadonlyArray<
     retries,
     body: h.div([h.Class("home-graph"), h.Style({ "--graph-height": `${graph.height}px` })], [
       routeSvg(h, model, graph, selected, context),
-      context.sessions.length === 0
+      empty !== null && context.sessions.length === 0
         ? h.div([h.Class("graph-node graph-session"), h.Style({ "--y": "35px" })], [
           h.div([h.Class("graph-station-unlinked")], [harnessIcon(h, undefined), h.span([h.Class("graph-name")], ["No sessions yet"])])
         ])

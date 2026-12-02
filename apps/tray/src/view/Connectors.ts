@@ -230,7 +230,7 @@ export const connectors = (h: H, model: Model): ReadonlyArray<Html> => {
   const source = kind === null || model.busy ? undefined : Facts.importSource(kind, model.importLocation, model.importRef)
   const submit = source === undefined ? undefined : Message.Requested({ request: Request.ImportConnector({ source }) })
   return [
-    header(h, model, "Connectors"),
+    header(h, model, "Connectors", true),
     h.main([h.Class("body connectors-body")], [
       importNotice(h, model),
       Result.isFailure(loaded)
