@@ -1,0 +1,338 @@
+.connectors-body {
+  --connector-secondary: color-mix(in srgb, var(--text) 78%, var(--panel));
+  --connector-off: color-mix(in srgb, var(--text) 57%, var(--panel));
+}
+
+.connectors-body .connector-tone-attn {
+  --connector-status-text: var(--fact-attn, #8a4317);
+  --connector-tint: var(--ember-tint);
+}
+
+.connectors-body .connector-tone-bad {
+  --connector-status-text: var(--fact-bad, var(--danger));
+  --connector-tint: var(--danger-tint);
+}
+
+.connectors-body .connector-tone-off {
+  --connector-status-text: var(--connector-secondary);
+  --connector-tint: var(--fill);
+}
+
+.connectors-body .connector-tone-ok {
+  --connector-status-text: var(--text);
+  --connector-tint: var(--done-tint);
+}
+
+.connector-list {
+  display: grid;
+  gap: 1px;
+  padding: 4px 10px;
+}
+
+.connector-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  padding: 8px 10px;
+  border-inline-start: 2px solid transparent;
+  border-radius: 6px;
+  background: var(--connector-tint);
+}
+
+.connector-row.connector-tone-bad,
+.connector-row.connector-tone-attn {
+  border-inline-start-color: var(--connector-status-text);
+}
+
+.connector-row.connector-tone-off {
+  border-inline-start-color: var(--connector-off);
+}
+
+.connector-row.connector-tone-ok {
+  background: transparent;
+}
+
+.connector-row:hover {
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  background: color-mix(in srgb, var(--connector-tint) 75%, var(--fill-strong));
+}
+
+.connector-row.connector-tone-ok:hover {
+  background: var(--hover);
+}
+
+.connector-row-labels {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.connector-name-line,
+.connector-row-origin {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 6px;
+  min-width: 0;
+}
+
+.connector-name {
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
+.connector-version,
+.connector-row-origin,
+.connector-row-origin .mono,
+.connector-row-reason,
+.connector-unavailable,
+.connector-source-summary {
+  font-size: 11px;
+  color: var(--connector-secondary);
+}
+
+.connector-origin-label,
+.connector-row-reason {
+  overflow-wrap: anywhere;
+}
+
+.connector-dev {
+  padding: 0 4px;
+  border-radius: 3px;
+  background: var(--fill-strong);
+  color: var(--text);
+  font: 600 10px/1.5 var(--mono);
+}
+
+.connectors-body .badge-connector:not(.badge-logo) {
+  color: var(--text);
+}
+
+.connector-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--connector-status-text);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.connector-status::before {
+  content: "";
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.connector-status.connector-tone-ok::before {
+  background: var(--running);
+}
+
+.connector-status.connector-tone-off::before {
+  background: var(--connector-off);
+}
+
+.connector-row-chevron {
+  color: var(--connector-secondary);
+  font-size: 17px;
+  line-height: 1;
+}
+
+.connector-notice,
+.connector-confirm {
+  display: grid;
+  gap: 3px;
+  padding: 8px 10px;
+  border-inline-start: 2px solid var(--connector-status-text, var(--connector-off));
+  border-radius: 6px;
+  background: var(--connector-tint, var(--fill));
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.connectors-body > .connector-notice {
+  margin: 4px 12px 6px;
+}
+
+.connector-notice strong {
+  color: var(--connector-status-text);
+}
+
+.connector-notice p {
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.connector-import-form {
+  transform-origin: top;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .connector-import-form {
+    animation: connector-import-reveal 300ms cubic-bezier(.32, .72, 0, 1) both;
+  }
+}
+
+@keyframes connector-import-reveal {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.connector-import-kinds {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 2px;
+  margin: 8px 0;
+  padding: 2px;
+  border: 1px solid var(--hairline);
+  border-radius: 7px;
+  background: var(--fill);
+}
+
+.connector-import-kind {
+  min-height: 25px;
+  padding: 2px 3px;
+  border-radius: 5px;
+  color: var(--connector-secondary);
+  font-size: 11px;
+  text-align: center;
+}
+
+.connector-import-kind[aria-pressed="true"] {
+  background: var(--panel);
+  box-shadow: 0 1px 3px var(--hairline);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.connector-import-kind:not([aria-pressed="true"]):hover {
+  background: var(--hover);
+}
+
+.connector-actions .button:disabled {
+  opacity: 1;
+  background: var(--fill);
+  border-color: var(--hairline);
+  color: var(--text);
+}
+
+.connector-hero {
+  display: grid;
+  gap: 9px;
+  padding: 8px 12px 0;
+}
+
+.connector-identity {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+}
+
+.connector-identity .badge-connector {
+  height: 28px;
+  width: 28px;
+}
+
+.connector-hero-state {
+  display: grid;
+  justify-items: end;
+}
+
+.connectors-body .field-label,
+.connectors-body .field-required,
+.connectors-body .field-status,
+.connectors-body .field-input::placeholder,
+.connectors-body .fact-label,
+.connectors-body .quiet-line {
+  color: var(--connector-secondary);
+}
+
+.connectors-body .field-input::placeholder {
+  opacity: 1;
+}
+
+.connector-source summary {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 0;
+  border-radius: 4px;
+  list-style: none;
+  font-weight: 600;
+}
+
+.connector-source summary::-webkit-details-marker {
+  display: none;
+}
+
+.connector-source summary::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+}
+
+.connector-source details[open] > summary::before {
+  transform: rotate(45deg);
+}
+
+.connector-source-summary {
+  font-weight: 400;
+  text-align: end;
+}
+
+.connector-source summary:focus-visible,
+.connector-digest-full:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.connector-digest-full {
+  display: inline-block;
+  max-width: 32ch;
+  overflow-wrap: anywhere;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.connector-confirm-footer {
+  display: block;
+}
+
+.connector-confirm {
+  border-inline-start-color: var(--fact-bad, var(--danger));
+  background: var(--danger-tint);
+}
+
+.connector-confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 5px;
+}
+
+.connector-actions .button-primary:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 72%, #141414);
+}
+
+.connector-actions .button-danger:not(:disabled),
+.connector-confirm-actions .button-danger:not(:disabled) {
+  color: var(--fact-bad, var(--danger));
+}

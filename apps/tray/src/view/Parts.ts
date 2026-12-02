@@ -66,11 +66,16 @@ export const fact = (h: H, label: string, value: Child, options: { readonly mono
     h.span([h.Class(options.mono === true ? "fact-value mono" : "fact-value")], [value])
   ])
 
-export const header = (h: H, model: Model, title: string): Html =>
+export const daemonStatus = (h: H, state: Model["state"]): Html =>
+  h.span([h.Class(state._tag === "Ready" ? "status status-running" : "status")], [
+    state._tag === "Ready" ? "Daemon running" : state._tag === "Loading" ? "Connecting" : "Daemon not running"
+  ])
+
+export const header = (h: H, model: Model, title: string, showDaemonStatus = false): Html =>
   h.header([h.Class("bar bar-top")], [
     h.button([h.Type("button"), h.Class("back"), h.OnClick(go(backFrom(model.screen)))], ["‹ Back"]),
     h.h1([h.Class("bar-title")], [title]),
-    h.span([h.Class("bar-spacer")], [])
+    showDaemonStatus ? daemonStatus(h, model.state) : null
   ])
 
 const backFrom = (screen: Screen): Screen => (screen._tag === "Connector" ? { _tag: "Connectors" } : { _tag: "Main" })

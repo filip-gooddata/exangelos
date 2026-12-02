@@ -1,0 +1,72 @@
+import { describe, expect, it } from "@effect/vitest"
+import { crossings, dimensions, layout, pathFor, type Node, type Watch } from "../src/view/GraphLayout.ts"
+
+const station = (id: string, pull = false): Node => ({ id, label: id, extra: 0, pull })
+const watch = (id: string, session: string, connector: string, pending = 0): Watch => ({ id, session, connector, pending, latest: 0 })
+
+describe("tray graph layout", () => {
+  it("orders by degree, keeps pull-only last and puts adjacent ports in destination order", () => {
+    const graph = layout(
+      [station("Solo"), station("Hub"), station("Pull-only", true)],
+      [station("A"), station("B"), station("C")],
+      [watch("1", "Hub", "A", 20), watch("2", "Hub", "B"), watch("3", "Pull-only", "C"), watch("4", "Solo", "A")],
+      null
+    )
+    expect(graph.sessions.map(({ id }) => id)).toEqual(["Hub", "Solo", "Pull-only"])
+    expect(graph.connectors.map(({ id }) => id)).toEqual(["A", "B", "C"])
+    const hub = graph.routes.filter(({ session }) => session === "Hub")
+    expect(hub[0]!.from + 13).toBeLessThan(hub[1]!.from)
+    expect(hub[0]!.to).toBeLessThan(hub[1]!.to)
+  })
+
+  it("groups expanded rows by the opposite station with pending watches first", () => {
+    const left = [station("Hub")]
+    const right = [station("A"), station("B")]
+    const graph = layout(left, right, [
+      watch("quiet", "Hub", "A"), watch("attention", "Hub", "A", 1), watch("other", "Hub", "B", 3)
+    ], { kind: "session", id: "Hub" })
+    expect(graph.routes.map(({ id }) => id)).toEqual(["attention", "quiet", "other"])
+    const [first, second, third] = graph.routes.map(({ row }) => row!)
+    expect(second! - first!).toBe(58)
+    expect(third! - second!).toBe(58)
+    expect(pathFor(graph.routes[0]!)).toContain(`H ${dimensions.rowRight}`)
+  })
+
+  it("keeps a second route outside the expanded station's row block when endpoints are in order", () => {
+    const edges = [watch("1", "A", "X"), watch("2", "A", "X"), watch("3", "A", "X"), watch("4", "B", "Y")]
+    for (const selection of [{ kind: "session", id: "A" }, { kind: "connector", id: "X" }] as const) {
+      const graph = layout([station("A"), station("B")], [station("X"), station("Y")], edges, selection)
+      const [ordinary, ...expanded] = graph.routes
+      expect(expanded).toHaveLength(3)
+      for (const route of expanded) {
+        expect(ordinary!.lane!).toBeGreaterThan(route.row!)
+        expect(crossings(ordinary!, route)).toEqual([])
+      }
+    }
+  })
+
+  it("keeps a station with a long expansion reachable from the first watch", () => {
+    const watches = Array.from({ length: 20 }, (_, index) => watch(String(index), "A", "X"))
+    const graph = layout([station("A")], [station("X")], watches, { kind: "session", id: "A" })
+    expect(graph.height).toBeGreaterThan(660)
+    expect(graph.sessions[0]!.y - graph.routes[0]!.row!).toBeLessThan(100)
+  })
+
+  it("keeps paint order and route details stable when a poll reorders subscriptions", () => {
+    const sessions = [station("A"), station("B")]
+    const connectors = [station("X"), station("Y")]
+    const edges = [watch("1", "A", "X"), watch("2", "B", "X"), watch("3", "A", "Y"), watch("4", "A", "X")]
+    expect(layout(sessions, connectors, edges, null)).toEqual(layout(sessions, connectors, [...edges].reverse(), null))
+  })
+
+  it("leaves a gap only where routes actually cross", () => {
+    const routes = layout([station("one"), station("two")], [station("A"), station("B")], [
+      watch("1", "one", "A"), watch("2", "two", "B")
+    ], null).routes
+    const [a, b] = routes
+    expect(crossings(a!, b!)).toEqual([])
+    const [gap] = crossings({ ...a!, from: 30, to: 130 }, { ...b!, from: 130, to: 30 })
+    expect(gap?.x).toBeCloseTo((dimensions.left + dimensions.right) / 2, 1)
+    expect(gap?.y).toBeCloseTo(80, 1)
+  })
+})

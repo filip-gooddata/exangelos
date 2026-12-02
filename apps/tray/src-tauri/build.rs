@@ -3,6 +3,7 @@ const COMMANDS: &[&str] = &[
     "relay_write",
     "relay_close",
     "tray_set_attention",
+    "panel_set_height",
     "host_info",
     "host_smoke_report",
     "tray_quit",
