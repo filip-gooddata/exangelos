@@ -1,0 +1,37 @@
+README.md
+  s_59308e37fede1c::t_8fe68d42f41d18 20-25
+apps/tray/src-tauri/Cargo.lock
+  s_f776b78d983e74::t_c177b310d43eb9 760
+apps/tray/src-tauri/Cargo.toml
+  s_f776b78d983e74::t_757561a0ecf773 22
+apps/tray/src-tauri/src/homebrew_updates.rs
+  s_59308e37fede1c::t_3fd908decf9273 1-937
+apps/tray/src-tauri/src/lib.rs
+  s_59308e37fede1c::t_f28b2265428530 9-12,23-25,138-140,212,243-248,259
+apps/tray/src-tauri/src/update_menu.rs
+  s_59308e37fede1c::t_d3a1a8410cfdf5 1-296
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1309d8b4bae511e19b5495f593fb866e3124343b",
+  "prompts": {},
+  "sessions": {
+    "s_59308e37fede1c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2366f-049e-7873-b6d0-ac545b92d618",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    },
+    "s_f776b78d983e74": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23672-1b4b-78d3-bb3d-78725cb6ad2e",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    }
+  }
+}
