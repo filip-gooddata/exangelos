@@ -409,14 +409,7 @@ impl Updater {
     }
 
     fn compatible_brew_config(&self) -> Result<PathBuf, Error> {
-        let user_config = ["XDG_CONFIG_HOME", "HOMEBREW_XDG_CONFIG_HOME"]
-            .into_iter()
-            .filter_map(std::env::var_os)
-            .find(|path| !path.is_empty())
-            .map_or_else(
-                || self.home.join(".homebrew"),
-                |path| PathBuf::from(path).join("homebrew"),
-            );
+        let user_config = brew_user_config(&self.home, std::env::vars_os())?;
         for path in [
             PathBuf::from("/etc/homebrew/brew.env"),
             self.prefix.join("etc/homebrew/brew.env"),
@@ -626,6 +619,27 @@ fn verify_receipt(receipt: &Value, commit: Option<&str>) -> Result<(), Error> {
         return Err(changed());
     }
     Ok(())
+}
+
+fn brew_user_config(
+    home: &Path,
+    environment: impl IntoIterator<Item = (OsString, OsString)>,
+) -> Result<PathBuf, Error> {
+    let mut xdg = None;
+    let mut brew_xdg = None;
+    for (key, value) in environment {
+        match key.as_bytes() {
+            b"XDG_CONFIG_HOME" => xdg = Some(value).filter(|path| !path.is_empty()),
+            b"HOMEBREW_XDG_CONFIG_HOME" => brew_xdg = Some(value).filter(|path| !path.is_empty()),
+            b"HOMEBREW_PREFIX" | b"HOMEBREW_CELLAR" | b"HOMEBREW_REPOSITORY" => {}
+            name if name.starts_with(b"HOMEBREW_") => return Err(BREW_CONFIG),
+            _ => {}
+        }
+    }
+    Ok(xdg.or(brew_xdg).map_or_else(
+        || home.join(".homebrew"),
+        |path| PathBuf::from(path).join("homebrew"),
+    ))
 }
 
 fn check_brew_env(path: &Path) -> Result<(), Error> {
@@ -1217,6 +1231,50 @@ mod tests {
         assert!(verify_receipt(&old, Some(SHA)).is_err());
         assert!(verify_receipt(&updated, Some(SHA)).is_ok());
         assert!(verify_receipt(&updated, Some("another-commit")).is_err());
+    }
+
+    #[test]
+    fn inherited_homebrew_policy_requires_manual_install() {
+        let home = Path::new("/Users/fixture");
+        for (key, value) in [
+            ("HOMEBREW_FORBIDDEN_FORMULAE", FORMULA),
+            ("HOMEBREW_FORBIDDEN_CASKS", CASK),
+            ("HOMEBREW_ALLOWED_TAPS", "homebrew/core"),
+            ("HOMEBREW_FORCE_BREW_WRAPPER", "/bin/false"),
+        ] {
+            assert!(matches!(
+                brew_user_config(home, [(key.into(), value.into())]),
+                Err(Error::Manual(_))
+            ));
+        }
+    }
+
+    #[test]
+    fn resolves_homebrew_config_in_xdg_order() {
+        let home = Path::new("/Users/fixture");
+        let config = |xdg: &str, brew_xdg: &str| {
+            brew_user_config(
+                home,
+                [
+                    ("HOMEBREW_XDG_CONFIG_HOME".into(), brew_xdg.into()),
+                    ("XDG_CONFIG_HOME".into(), xdg.into()),
+                    ("HOMEBREW_PREFIX".into(), "/opt/homebrew".into()),
+                    ("HOMEBREW_CELLAR".into(), "/opt/homebrew/Cellar".into()),
+                    ("HOMEBREW_REPOSITORY".into(), "/opt/homebrew".into()),
+                ],
+            )
+            .unwrap()
+        };
+        assert_eq!(
+            config("/config", "/brew-config"),
+            Path::new("/config/homebrew")
+        );
+        assert_eq!(
+            config("", "/brew-config"),
+            Path::new("/brew-config/homebrew")
+        );
+        assert_eq!(config("", ""), home.join(".homebrew"));
+        assert_eq!(brew_user_config(home, []).unwrap(), home.join(".homebrew"));
     }
 
     #[test]
