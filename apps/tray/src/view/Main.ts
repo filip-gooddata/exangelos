@@ -68,9 +68,9 @@ const emptyState = (h: H): Html =>
 const connectorAlertCount = (state: PanelState): number =>
   state._tag === "Ready" ? Result.getOrElse(Result.map(state.needsYou, (alerts) => alerts.length), () => 0) : 0
 
-const menuIcon = (h: H, paths: ReadonlyArray<string>) =>
+const lineIcon = (h: H, className: string, paths: ReadonlyArray<string>) =>
   h.svg([
-    h.Class("home-menu-icon"), h.ViewBox("0 0 24 24"), h.AriaHidden(true),
+    h.Class(className), h.ViewBox("0 0 24 24"), h.AriaHidden(true),
     h.Fill("none"), h.Stroke("currentColor"), h.StrokeWidth("1.8"), h.StrokeLinecap("round"), h.StrokeLinejoin("round")
   ], paths.map((path) => h.path([h.D(path)], [])))
 
@@ -79,20 +79,20 @@ export const footer = (h: H, model: Model): Html => {
   const version = model.state._tag === "Ready" && Result.isSuccess(model.state.status) ? model.state.status.success.version : null
   return h.footer([h.Class("home-menu")], [
     h.button([h.Type("button"), h.Class("home-menu-item"), h.Id("tray-connectors-button"), h.OnClick(go({ _tag: "Connectors" }))], [
-      menuIcon(h, ["M9 3.5v4M15 3.5v4M7 7.5h10v3.5a5 5 0 0 1-10 0ZM12 16v4.5"]),
+      lineIcon(h, "home-menu-icon", ["M9 3.5v4M15 3.5v4M7 7.5h10v3.5a5 5 0 0 1-10 0ZM12 16v4.5"]),
       "Connectors",
       h.span([h.Class("bar-spacer")], []),
       alerts > 0 ? count(h, alerts, "ember") : null,
       h.span([h.AriaHidden(true)], ["›"])
     ]),
     h.button([h.Type("button"), h.Class("home-menu-item"), h.Id("tray-settings-button"), h.OnClick(go({ _tag: "Settings" }))], [
-      menuIcon(h, ["M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0ZM12 2.8v2.4m0 13.6v2.4M2.8 12h2.4m13.6 0h2.4M5.5 5.5l1.7 1.7m9.6 9.6 1.7 1.7m-13 0 1.7-1.7m9.6-9.6 1.7-1.7"]),
+      lineIcon(h, "home-menu-icon", ["M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0ZM12 2.8v2.4m0 13.6v2.4M2.8 12h2.4m13.6 0h2.4M5.5 5.5l1.7 1.7m9.6 9.6 1.7 1.7m-13 0 1.7-1.7m9.6-9.6 1.7-1.7"]),
       "Settings",
       h.span([h.Class("bar-spacer")], []),
       h.span([h.AriaHidden(true)], ["›"])
     ]),
     h.button([h.Type("button"), h.Class("home-menu-item home-quit"), h.OnClick(Message.Requested({ request: Request.Quit() }))], [
-      menuIcon(h, ["M12 3.5V12M7 6.3a7.5 7.5 0 1 0 10 0"]),
+      lineIcon(h, "home-menu-icon", ["M12 3.5V12M7 6.3a7.5 7.5 0 1 0 10 0"]),
       "Quit Exangelos",
       h.span([h.Class("bar-spacer")], []),
       version === null ? null : h.span([h.Class("version mono")], [version])
@@ -128,6 +128,7 @@ export const main = (h: H, model: Model): ReadonlyArray<Html> => {
         top(h, "Daemon not running", false),
         h.main([h.Class("body home-hero")], [
           ...notices(h, model),
+          lineIcon(h, "home-hero-icon", ["M13 3 5.5 13.5H12L11 21l7.5-10.5H12Z", "M3.5 3.5l17 17"]),
           h.h2([], ["The daemon is not running."]),
           h.p([h.Class("mono")], [state.message]),
           h.p([], ["It starts by itself when an agent or the CLI needs it."])

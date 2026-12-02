@@ -46,10 +46,18 @@
   text-align: center;
 }
 
-.home-hero {
+.body.home-hero {
   padding: 37px 24px;
   text-align: center;
   color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.home-hero-icon {
+  display: block;
+  width: 23px;
+  height: 23px;
+  margin: 0 auto 9px;
 }
 
 .home-hero h2 {
@@ -92,7 +100,7 @@
   color: var(--text-2);
 }
 
-.home-body {
+.body.home-body {
   padding-top: 0;
   scrollbar-width: thin;
 }
