@@ -19,9 +19,7 @@ It installs to `~/.claude/skills/exangelos` and `~/.agents/skills/exangelos`. Re
 
 ## Tray updates
 
-On macOS, the Homebrew tray checks for updates at launch and periodically while it is open. Right-click the tray icon to check now, install an available update, or enable automatic installation. The tray updates the Homebrew app and daemon formula to the same release. macOS may ask you to approve the updated tray in System Settings under Privacy & Security.
-
-If the tray says updates are managed by your installer, use the update method for your installation.
+On macOS, the Homebrew tray checks for updates at launch and periodically while it is open. Right-click the tray icon to check for updates, install an update, or opt into automatic installation. The app and daemon formula advance to the same release. If macOS prompts you, approve the updated tray under System Settings > Privacy & Security.
 
 ## Debugging
 

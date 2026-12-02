@@ -1,4 +1,4 @@
-use std::ffi::{CStr, OsStr};
+use std::ffi::{CStr, OsStr, OsString};
 use std::fmt;
 use std::fs;
 use std::io::{self, Read, Write};
@@ -15,12 +15,16 @@ use std::time::{Duration, Instant};
 use serde_json::Value;
 
 const TAP: &str = "filip-gooddata/exangelos";
+const TAP_PATH: &str = "Taps/filip-gooddata/homebrew-exangelos";
+const FORMULA_RECIPE: &str = "Formula/exangelos.rb";
+const CASK_RECIPE: &str = "Casks/exangelos-app.rb";
 const TAP_REF: &str = "refs/exangelos/tray-update";
 const TAP_URL: &str = "https://github.com/filip-gooddata/homebrew-exangelos";
 const FORMULA: &str = "filip-gooddata/exangelos/exangelos";
 const CASK: &str = "filip-gooddata/exangelos/exangelos-app";
 const RELEASES: &str = "https://github.com/filip-gooddata/exangelos/releases/download";
 const BUNDLE: &str = "Exangelos.app";
+const MIN_BREW_VERSION: Version = Version([7, 0, 7]);
 const LABEL: &str = "exangelos.daemon";
 
 #[derive(Debug)]
@@ -58,6 +62,7 @@ impl fmt::Display for Error {
 const MANUAL: Error = Error::Manual("Updates are managed by your installer");
 const SERVICE: Error = Error::Manual("Update manually · Homebrew user daemon required");
 const PACKAGE: Error = Error::Manual("Update manually · Homebrew package pair is unavailable");
+const BREW_RUNTIME: Error = Error::Manual("Update manually · Homebrew runtime is unavailable");
 const PINNED: Error = Error::Manual("Update manually · a Homebrew package is pinned");
 const TAP_STATE: Error = Error::Manual("Update manually · Exangelos Homebrew tap is modified");
 
@@ -122,6 +127,7 @@ struct Pair {
 impl Pair {
     fn read(
         value: &Value,
+        commit: &str,
         installed_formula: Version,
         installed_cask: Version,
     ) -> Result<Self, Error> {
@@ -139,6 +145,8 @@ impl Pair {
             || cask["full_token"] != CASK
             || formula["tap"] != TAP
             || cask["tap"] != TAP
+            || formula["tap_git_head"] != commit
+            || cask["tap_git_head"] != commit
             || formula["pinned"] != false
             || cask["pinned"] != false
             || formula["revision"] != 0
@@ -175,15 +183,19 @@ impl Pair {
         let base = format!("{RELEASES}/v{target}");
         let formula_url = string(&formula["urls"]["stable"]["url"])?;
         let cask_url = string(&cask["url"])?;
-        let checksum = string(&cask["sha256"])?;
+        let checksums = [
+            string(&formula["urls"]["stable"]["checksum"])?,
+            string(&cask["sha256"])?,
+        ];
         if ![("arm64", "aarch64"), ("x64", "x64")]
             .iter()
             .any(|(binary, app)| {
                 formula_url == format!("{base}/exangelos-{target}-darwin-{binary}.tar.gz")
                     && cask_url == format!("{base}/Exangelos_{target}_{app}.dmg")
             })
-            || checksum.len() != 64
-            || !checksum.bytes().all(|byte| byte.is_ascii_hexdigit())
+            || checksums.iter().any(|checksum| {
+                checksum.len() != 64 || !checksum.bytes().all(|byte| byte.is_ascii_hexdigit())
+            })
         {
             return Err(PACKAGE);
         }
@@ -204,6 +216,11 @@ impl Pair {
             None
         }
     }
+}
+
+struct InstalledCask {
+    version: Version,
+    appdir: PathBuf,
 }
 
 pub struct Update {
@@ -234,6 +251,7 @@ pub struct Updater {
     bundle: PathBuf,
     running: Version,
     prefix: PathBuf,
+    brew_repository: PathBuf,
     socket: PathBuf,
     state: PathBuf,
 }
@@ -257,6 +275,12 @@ impl Updater {
                 core == prefix.join("bin/exangelos") && prefix.join("bin/brew").is_file()
             })
             .ok_or(MANUAL)?;
+        let brew_repository = prefix
+            .join("bin/brew")
+            .canonicalize()
+            .ok()
+            .and_then(|path| path.ancestors().nth(2).map(Path::to_path_buf))
+            .ok_or(BREW_RUNTIME)?;
         let socket = crate::socket::daemon_socket_path(|key| std::env::var(key).ok())
             .map_err(|_| SERVICE)?;
         // SAFETY: getuid takes no arguments and returns the current real uid.
@@ -268,6 +292,7 @@ impl Updater {
             bundle,
             running: running.parse()?,
             prefix,
+            brew_repository,
             socket,
             state,
         })
@@ -276,11 +301,15 @@ impl Updater {
     pub fn check(&self) -> Result<Update, Error> {
         let (_, daemon) = self.service()?;
         let formula = self.installed_formula()?;
-        let cask = self.installed_cask()?;
-        let pinned = self.brew(&["list", "--pinned"])?;
-        if pinned
-            .lines()
-            .any(|name| matches!(name, FORMULA | CASK | "exangelos" | "exangelos-app"))
+        let cask = self.installed_cask()?.version;
+        if self
+            .prefix
+            .join("var/homebrew/pinned/exangelos")
+            .is_symlink()
+            || self
+                .prefix
+                .join("var/homebrew/pinned_casks/exangelos-app")
+                .exists()
         {
             return Err(PINNED);
         }
@@ -307,28 +336,39 @@ impl Updater {
 
     pub fn install(&self, expected: Update) -> Result<Status, Error> {
         let target = expected.pair.target;
-        expected.tap.activate()?;
-        let mut current = self.inspect(&expected.tap)?;
+        let appdir = self.installed_cask()?.appdir;
+        let library = expected
+            .tap
+            .stage(&self.brew_repository.join("Library/Homebrew"))?;
+        let brew = IsolatedBrew {
+            home: &self.home,
+            prefix: &self.prefix,
+            repository: &self.brew_repository,
+            library: library.path(),
+            commit: &expected.tap.commit,
+        };
+        brew.prepare()?;
+        let mut current = self.inspect(&brew, &appdir)?;
         verify_target(target, current.target)?;
 
-        // Prefetch both assets through Homebrew's checksum checks before changing either package.
         for (installed, kind, name) in [
             (current.formula, "--formula", FORMULA),
             (current.cask, "--cask", CASK),
         ] {
             if installed != target {
-                self.brew(&["fetch", kind, name])?;
+                brew.run("fetch", [kind, name])?;
             }
+        }
+        if current.next().is_some() {
+            expected.tap.activate()?;
         }
 
         while let Some((kind, name)) = current.next() {
-            let previous = current;
-            current = self.inspect(&expected.tap)?;
-            if current != previous {
+            if self.inspect(&brew, &appdir)? != current {
                 return Err(changed());
             }
-            self.brew(&["upgrade", kind, name])?;
-            current = self.inspect(&expected.tap)?;
+            brew.upgrade(kind, name, &appdir)?;
+            current = self.inspect(&brew, &appdir)?;
             verify_target(target, current.target)?;
             if current.next() == Some((kind, name)) {
                 return Err(Error::Failed(format!(
@@ -339,8 +379,6 @@ impl Updater {
 
         let (_, daemon) = self.service()?;
         if daemon != target {
-            // The Homebrew job has KeepAlive. A graceful stop lets launchd load the new
-            // executable through its existing opt path, preserving the job and its environment.
             let job = service_target();
             run(
                 "/bin/launchctl",
@@ -363,13 +401,20 @@ impl Updater {
         Ok(Status::Relaunched)
     }
 
-    fn inspect(&self, tap: &TapSnapshot) -> Result<Pair, Error> {
-        tap.verify_checkout()?;
+    fn inspect(&self, brew: &IsolatedBrew<'_>, appdir: &Path) -> Result<Pair, Error> {
         self.service()?;
         let installed_cask = self.installed_cask()?;
+        if installed_cask.appdir != appdir {
+            return Err(changed());
+        }
         let installed_formula = self.installed_formula()?;
-        let info = self.brew(&["info", "--json=v2", FORMULA, CASK])?;
-        Pair::read(&json(&info)?, installed_formula, installed_cask)
+        let info = brew.run("info", ["--json=v2", FORMULA, CASK])?;
+        Pair::read(
+            &json(&info)?,
+            brew.commit,
+            installed_formula,
+            installed_cask.version,
+        )
     }
 
     fn installed_formula(&self) -> Result<Version, Error> {
@@ -390,32 +435,22 @@ impl Updater {
         Ok(version)
     }
 
-    fn installed_cask(&self) -> Result<Version, Error> {
-        let directory = PathBuf::from(self.brew(&["--caskroom"])?).join("exangelos-app/.metadata");
+    fn installed_cask(&self) -> Result<InstalledCask, Error> {
+        let directory = self.prefix.join("Caskroom/exangelos-app/.metadata");
         let receipt = read_json(&directory.join("INSTALL_RECEIPT.json"))?;
         let version: Version = string(&receipt["source"]["version"])?.parse()?;
         if receipt["source"]["tap"] != TAP {
             return Err(MANUAL);
         }
         let config = read_json(&directory.join("config.json"))?;
-        let appdir = ["explicit", "env", "default"]
-            .into_iter()
-            .find_map(|section| config[section]["appdir"].as_str())
-            .ok_or(MANUAL)?;
-        let appdir = appdir
-            .strip_prefix("~/")
-            .map_or_else(|| PathBuf::from(appdir), |path| self.home.join(path));
-        let expected = appdir.join(BUNDLE).canonicalize().map_err(|_| MANUAL)?;
-        if !appdir.is_absolute() || self.bundle != expected || !self.bundle.starts_with(&appdir) {
-            return Err(MANUAL);
-        }
+        let appdir = installed_appdir(&config, &self.home, &self.bundle)?;
         let info = plist_json(&self.bundle.join("Contents/Info.plist"))?;
         if info["CFBundleIdentifier"] != "dev.exangelos.tray"
             || string(&info["CFBundleShortVersionString"])?.parse::<Version>()? != version
         {
             return Err(MANUAL);
         }
-        Ok(version)
+        Ok(InstalledCask { version, appdir })
     }
 
     fn cellar_version(&self, executable: &Path) -> Result<Version, Error> {
@@ -478,7 +513,7 @@ impl Updater {
     }
 
     fn fetch_tap(&self) -> Result<TapSnapshot, Error> {
-        let repo = PathBuf::from(self.brew(&["--repository", TAP])?);
+        let repo = self.brew_repository.join("Library").join(TAP_PATH);
         let head = tap_head(&repo)?;
         git(
             &repo,
@@ -497,21 +532,6 @@ impl Updater {
         )?;
         git(&repo, &["merge-base", "--is-ancestor", &head, &commit]).map_err(|_| TAP_STATE)?;
         Ok(TapSnapshot { repo, commit })
-    }
-
-    fn brew(&self, args: &[&str]) -> Result<String, Error> {
-        let mut command = command(self.prefix.join("bin/brew"));
-        command.args(args).envs([
-            ("HOMEBREW_NO_AUTO_UPDATE", "1"),
-            ("HOMEBREW_NO_INSTALL_CLEANUP", "1"),
-            ("HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK", "1"),
-            ("HOMEBREW_NO_ANALYTICS", "1"),
-            ("HOMEBREW_NO_SUDO", "1"),
-            ("HOMEBREW_NO_UPGRADE_QUIT_CASKS", "1"),
-            ("HOMEBREW_CASK_OPTS", "--quarantine"),
-            ("NONINTERACTIVE", "1"),
-        ]);
-        output(command)
     }
 
     fn relaunch(&self, version: Version) -> Result<(), Error> {
@@ -568,11 +588,136 @@ pub fn signal_ready(directory: &Path, version: &str) {
     }
 }
 
+fn installed_appdir(config: &Value, home: &Path, bundle: &Path) -> Result<PathBuf, Error> {
+    let appdir = ["explicit", "env", "default"]
+        .into_iter()
+        .find_map(|section| config[section].get("appdir"))
+        .ok_or(MANUAL)?;
+    let appdir = string(appdir)?;
+    let appdir = appdir
+        .strip_prefix("~/")
+        .map_or_else(|| PathBuf::from(appdir), |path| home.join(path));
+    if !appdir.is_absolute() {
+        return Err(MANUAL);
+    }
+    let appdir = appdir.canonicalize().map_err(|_| MANUAL)?;
+    if appdir.join(BUNDLE) != bundle || bundle.canonicalize().map_err(|_| MANUAL)? != bundle {
+        return Err(MANUAL);
+    }
+    Ok(appdir)
+}
+
+fn appdir_flag(appdir: &Path) -> OsString {
+    let mut flag = OsString::from("--appdir=");
+    flag.push(appdir);
+    flag
+}
+
 fn relaunch_token() -> String {
     let elapsed = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default();
     format!("{}-{}", std::process::id(), elapsed.as_nanos())
+}
+
+struct IsolatedBrew<'a> {
+    home: &'a Path,
+    prefix: &'a Path,
+    repository: &'a Path,
+    library: &'a Path,
+    commit: &'a str,
+}
+
+impl IsolatedBrew<'_> {
+    fn prepare(&self) -> Result<(), Error> {
+        let config = self.library.join("user-config");
+        fs::create_dir(&config).map_err(|err| Error::Failed(err.to_string()))?;
+        let trust = self.home.join(".homebrew/trust.json");
+        if let Err(err) = fs::copy(trust, config.join("trust.json")) {
+            if err.kind() != io::ErrorKind::NotFound {
+                return Err(Error::Failed(err.to_string()));
+            }
+        }
+        let vendor = self.library.join("Homebrew/vendor");
+        let version =
+            fs::read_to_string(vendor.join("portable-ruby-version")).map_err(|_| BREW_RUNTIME)?;
+        let ruby = vendor.join("portable-ruby/current");
+        if ruby.canonicalize().map_err(|_| BREW_RUNTIME)?
+            != vendor
+                .join("portable-ruby")
+                .canonicalize()
+                .map_err(|_| BREW_RUNTIME)?
+                .join(version.trim())
+            || !ruby.join("bin/ruby").is_file()
+            || !ruby.join("bin/bundle").is_file()
+            || !self.library.join("Homebrew/brew.sh").is_file()
+        {
+            return Err(BREW_RUNTIME);
+        }
+        let release = self.run("--version", std::iter::empty::<&str>())?;
+        let version = release
+            .strip_prefix("Homebrew ")
+            .and_then(|release| release.split(['-', '\n', ' ']).next())
+            .and_then(|version| version.parse::<Version>().ok())
+            .ok_or(BREW_RUNTIME)?;
+        let repo = self.run("--repository", [TAP])?;
+        if version < MIN_BREW_VERSION || Path::new(&repo) != self.library.join(TAP_PATH) {
+            return Err(BREW_RUNTIME);
+        }
+        Ok(())
+    }
+
+    fn upgrade(&self, kind: &str, name: &str, appdir: &Path) -> Result<(), Error> {
+        if kind == "--cask" {
+            self.run(
+                "upgrade",
+                [
+                    kind.as_ref(),
+                    name.as_ref(),
+                    appdir_flag(appdir).as_os_str(),
+                ],
+            )?;
+        } else {
+            self.run("upgrade", [kind, name])?;
+        }
+        Ok(())
+    }
+
+    fn run(
+        &self,
+        action: &str,
+        args: impl IntoIterator<Item = impl AsRef<OsStr>>,
+    ) -> Result<String, Error> {
+        let mut brew = command("/bin/bash");
+        brew.arg("-p")
+            .arg(self.library.join("Homebrew/brew.sh"))
+            .arg(action)
+            .args(args)
+            .current_dir(self.library)
+            .env("HOME", self.home)
+            .env(
+                "HOMEBREW_USER_CONFIG_HOME",
+                self.library.join("user-config"),
+            )
+            .env("HOMEBREW_PREFIX", self.prefix)
+            .env("HOMEBREW_REPOSITORY", self.repository)
+            .env("HOMEBREW_LIBRARY", self.library)
+            .envs([
+                ("HOMEBREW_BREW_FILE", "/usr/bin/false"),
+                ("GIT_CONFIG_NOSYSTEM", "1"),
+                ("GIT_CONFIG_GLOBAL", "/dev/null"),
+                ("GIT_NO_REPLACE_OBJECTS", "1"),
+                ("HOMEBREW_NO_AUTO_UPDATE", "1"),
+                ("HOMEBREW_NO_INSTALL_CLEANUP", "1"),
+                ("HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK", "1"),
+                ("HOMEBREW_NO_ANALYTICS", "1"),
+                ("HOMEBREW_NO_SUDO", "1"),
+                ("HOMEBREW_NO_UPGRADE_QUIT_CASKS", "1"),
+                ("HOMEBREW_CASK_OPTS", "--quarantine"),
+                ("NONINTERACTIVE", "1"),
+            ]);
+        output(brew)
+    }
 }
 
 struct TapSnapshot {
@@ -583,8 +728,8 @@ struct TapSnapshot {
 impl TapSnapshot {
     fn version(&self) -> Result<Version, Error> {
         let read = |file: &str| git(&self.repo, &["show", &format!("{}:{file}", self.commit)]);
-        let formula = read("Formula/exangelos.rb")?;
-        let cask = read("Casks/exangelos-app.rb")?;
+        let formula = read(FORMULA_RECIPE)?;
+        let cask = read(CASK_RECIPE)?;
         let version = recipe_version(&formula)?;
         if recipe_version(&cask)? != version || cask.contains("sha256 :no_check") {
             return Err(PACKAGE);
@@ -592,19 +737,52 @@ impl TapSnapshot {
         Ok(version)
     }
 
+    fn stage(&self, homebrew_code: &Path) -> Result<tempfile::TempDir, Error> {
+        let library = tempfile::tempdir().map_err(|err| Error::Failed(err.to_string()))?;
+        let repo = library.path().join(TAP_PATH);
+        fs::create_dir_all(&repo).map_err(|err| Error::Failed(err.to_string()))?;
+        std::os::unix::fs::symlink(homebrew_code, library.path().join("Homebrew"))
+            .map_err(|err| Error::Failed(err.to_string()))?;
+        git(&repo, &["init", "--quiet", "--template="])?;
+        git(&repo, &["remote", "add", "origin", TAP_URL])?;
+        let source = self.repo.to_str().ok_or(TAP_STATE)?;
+        git(
+            &repo,
+            &[
+                "-c",
+                "protocol.file.allow=always",
+                "fetch",
+                "--quiet",
+                "--no-tags",
+                "--no-recurse-submodules",
+                "--update-shallow",
+                "--depth=1",
+                source,
+                &self.commit,
+            ],
+        )?;
+        git(&repo, &["update-ref", "--no-deref", "HEAD", &self.commit])?;
+        for path in [FORMULA_RECIPE, CASK_RECIPE] {
+            let entry = git(&repo, &["ls-tree", "HEAD", "--", path])?;
+            if !entry.starts_with("100644 blob ") {
+                return Err(PACKAGE);
+            }
+        }
+        git(
+            &repo,
+            &["checkout", "HEAD", "--", FORMULA_RECIPE, CASK_RECIPE],
+        )?;
+        Ok(library)
+    }
+
     fn activate(&self) -> Result<(), Error> {
         if tap_head(&self.repo)? != self.commit {
             git(&self.repo, &["merge", "--ff-only", &self.commit]).map_err(|_| TAP_STATE)?;
         }
-        self.verify_checkout()
-    }
-
-    fn verify_checkout(&self) -> Result<(), Error> {
-        if tap_head(&self.repo)? == self.commit {
-            Ok(())
-        } else {
-            Err(changed())
+        if tap_head(&self.repo)? != self.commit {
+            return Err(changed());
         }
+        Ok(())
     }
 }
 
@@ -727,7 +905,12 @@ fn git(repository: &Path, args: &[&str]) -> Result<String, Error> {
             "protocol.https.allow=always",
         ])
         .args(args)
-        .env("GIT_TERMINAL_PROMPT", "0");
+        .envs([
+            ("GIT_TERMINAL_PROMPT", "0"),
+            ("GIT_CONFIG_NOSYSTEM", "1"),
+            ("GIT_CONFIG_GLOBAL", "/dev/null"),
+            ("GIT_NO_REPLACE_OBJECTS", "1"),
+        ]);
     output(command)
 }
 
@@ -806,16 +989,22 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    const SHA: &str = "bbd930254e1dbee1e8dac232df4b08667910688e";
+
     fn metadata(target: &str, formula: &str, cask: &str) -> Value {
         let base = format!("{RELEASES}/v{target}");
         json!({
             "formulae": [{
                 "full_name": FORMULA,
                 "tap": TAP,
+                "tap_git_head": SHA,
                 "pinned": false,
                 "revision": 0,
                 "versions": {"stable": target},
-                "urls": {"stable": {"url": format!("{base}/exangelos-{target}-darwin-arm64.tar.gz")}},
+                "urls": {"stable": {
+                    "url": format!("{base}/exangelos-{target}-darwin-arm64.tar.gz"),
+                    "checksum": "b".repeat(64),
+                }},
                 "installed": [{"version": formula}, {"version": "0.1.40"}],
                 "dependencies": [],
                 "build_dependencies": [],
@@ -825,6 +1014,7 @@ mod tests {
             "casks": [{
                 "full_token": CASK,
                 "tap": TAP,
+                "tap_git_head": SHA,
                 "version": target,
                 "installed": cask,
                 "pinned": false,
@@ -839,6 +1029,7 @@ mod tests {
     fn pair(target: &str, formula: &str, cask: &str) -> Result<Pair, Error> {
         Pair::read(
             &metadata(target, formula, cask),
+            SHA,
             formula.parse()?,
             cask.parse()?,
         )
@@ -888,6 +1079,9 @@ mod tests {
             ("/casks/0/tap", json!("another/tap")),
             ("/casks/0/installed", json!("0.1.55")),
             ("/casks/0/sha256", json!("no_check")),
+            ("/formulae/0/urls/stable/checksum", Value::Null),
+            ("/formulae/0/tap_git_head", json!("advanced-head")),
+            ("/casks/0/tap_git_head", json!("advanced-head")),
             (
                 "/casks/0/depends_on",
                 json!({"formula": [FORMULA, "other"]}),
@@ -896,7 +1090,7 @@ mod tests {
         ] {
             let mut changed = fixture.clone();
             *changed.pointer_mut(path).unwrap() = value;
-            assert!(Pair::read(&changed, old, old).is_err(), "{path}");
+            assert!(Pair::read(&changed, SHA, old, old).is_err(), "{path}");
         }
     }
 
@@ -922,6 +1116,133 @@ mod tests {
             "version \"latest\"",
         ] {
             assert!(recipe_version(recipe).is_err(), "{recipe}");
+        }
+    }
+
+    #[test]
+    fn resolves_and_pins_the_receipt_appdir() {
+        let home = tempfile::tempdir().unwrap();
+        let home = home.path().canonicalize().unwrap();
+        let appdir = home.join("Custom Applications");
+        let bundle = appdir.join(BUNDLE);
+        fs::create_dir_all(&bundle).unwrap();
+        let config = json!({
+            "explicit": {},
+            "env": {"appdir": "~/Custom Applications"},
+            "default": {"appdir": "/Applications"},
+        });
+        assert_eq!(installed_appdir(&config, &home, &bundle).unwrap(), appdir);
+        assert_eq!(
+            appdir_flag(&appdir),
+            format!("--appdir={}", appdir.display()).as_str()
+        );
+
+        let mut explicit = config;
+        explicit["explicit"]["appdir"] = json!("/Applications");
+        assert!(installed_appdir(&explicit, &home, &bundle).is_err());
+    }
+
+    #[test]
+    fn brew_upgrade_keeps_safeguards_and_passes_appdir_as_one_argument() {
+        let fixture = tempfile::tempdir().unwrap();
+        let root = fixture.path();
+        let code = root.join("Homebrew");
+        fs::create_dir(&code).unwrap();
+        let ruby = code.join("vendor/portable-ruby/4.0.10/bin");
+        fs::create_dir_all(&ruby).unwrap();
+        fs::write(code.join("vendor/portable-ruby-version"), "4.0.10\n").unwrap();
+        fs::write(ruby.join("ruby"), "").unwrap();
+        fs::write(ruby.join("bundle"), "").unwrap();
+        std::os::unix::fs::symlink("4.0.10", code.join("vendor/portable-ruby/current")).unwrap();
+        fs::create_dir(root.join(".homebrew")).unwrap();
+        fs::write(root.join(".homebrew/trust.json"), "{}").unwrap();
+        fs::write(
+            root.join(".homebrew/brew.env"),
+            "HOMEBREW_NO_SUDO=\nHOMEBREW_CASK_OPTS=--no-quarantine\n",
+        )
+        .unwrap();
+        fs::write(
+            code.join("brew.sh"),
+            r#"set -eu
+if [ "$1" = --version ]; then
+    printf '%s\n' 'Homebrew 7.0.18-53-g919b65b'
+    exit
+fi
+if [ "$1" = --repository ]; then
+    printf '%s\n' "$HOMEBREW_LIBRARY/Taps/filip-gooddata/homebrew-exangelos"
+    exit
+fi
+[ "$HOMEBREW_NO_SUDO" = 1 ]
+[ "$HOMEBREW_NO_AUTO_UPDATE" = 1 ]
+[ "$HOMEBREW_NO_INSTALL_CLEANUP" = 1 ]
+[ "$HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK" = 1 ]
+[ "$HOMEBREW_CASK_OPTS" = --quarantine ]
+[ "$HOMEBREW_BREW_FILE" = /usr/bin/false ]
+[ "$HOMEBREW_USER_CONFIG_HOME" = "$HOMEBREW_LIBRARY/user-config" ]
+printf '%s' 'fixture changed trust' > "$HOMEBREW_USER_CONFIG_HOME/trust.json"
+[ "$#" = 4 ]
+[ "$1" = upgrade ]
+[ "$2" = --cask ]
+[ "$3" = filip-gooddata/exangelos/exangelos-app ]
+[ "$4" = "--appdir=$HOME/Custom Applications" ]
+"#,
+        )
+        .unwrap();
+        let brew = IsolatedBrew {
+            home: root,
+            prefix: root,
+            repository: root,
+            library: root,
+            commit: SHA,
+        };
+        brew.prepare().unwrap();
+        assert_eq!(
+            fs::read_to_string(root.join("user-config/trust.json")).unwrap(),
+            "{}"
+        );
+        brew.upgrade("--cask", CASK, &root.join("Custom Applications"))
+            .unwrap();
+        assert_eq!(
+            fs::read_to_string(root.join(".homebrew/trust.json")).unwrap(),
+            "{}"
+        );
+    }
+
+    #[test]
+    fn staged_tap_keeps_the_verified_recipes_after_the_original_tap_advances() {
+        let fixture = tempfile::tempdir().unwrap();
+        let repo = fixture.path();
+        git(repo, &["init", "--quiet", "--template="]).unwrap();
+        git(repo, &["config", "user.name", "Exangelos Fixture"]).unwrap();
+        git(repo, &["config", "user.email", "fixture@example.invalid"]).unwrap();
+        for path in [FORMULA_RECIPE, CASK_RECIPE] {
+            let path = repo.join(path);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, "version \"0.1.60\"\n").unwrap();
+        }
+        git(repo, &["add", "."]).unwrap();
+        git(repo, &["commit", "-qm", "Verified release"]).unwrap();
+        let commit = git(repo, &["rev-parse", "HEAD"]).unwrap();
+        let source = TapSnapshot {
+            repo: repo.to_owned(),
+            commit: commit.clone(),
+        };
+        let library = source.stage(repo).unwrap();
+        let staged_repo = library.path().join(TAP_PATH);
+
+        fs::write(repo.join(FORMULA_RECIPE), "version \"0.1.61\"\n").unwrap();
+        git(repo, &["commit", "-qam", "New release"]).unwrap();
+        assert_ne!(git(repo, &["rev-parse", "HEAD"]).unwrap(), commit);
+        assert_eq!(git(&staged_repo, &["rev-parse", "HEAD"]).unwrap(), commit);
+        assert_eq!(
+            git(&staged_repo, &["remote", "get-url", "origin"]).unwrap(),
+            TAP_URL
+        );
+        for path in [FORMULA_RECIPE, CASK_RECIPE] {
+            assert_eq!(
+                fs::read_to_string(staged_repo.join(path)).unwrap(),
+                "version \"0.1.60\"\n"
+            );
         }
     }
 

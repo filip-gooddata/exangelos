@@ -20,6 +20,7 @@ tokio = { version = "=1.54.1", features = ["net", "io-util", "rt", "sync"] }
 [target.'cfg(target_os = "macos")'.dependencies]
 tauri-nspanel = "=2.1.1"
 libc = "=0.2.191"
+tempfile = "=3.27.0"
 
 [dev-dependencies]
 tokio = { version = "=1.54.1", features = ["net", "io-util", "rt", "rt-multi-thread", "macros", "sync", "time"] }
