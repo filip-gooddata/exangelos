@@ -1,0 +1,23 @@
+apps/tray/src-tauri/src/lib.rs
+  s_dcb00ef5c38ac8::t_79cf8252978451 10,37,92-99,185,261,301-315,319-320,355-358
+apps/tray/src/main.ts
+  s_dcb00ef5c38ac8::t_3b48153862ee2a 4,33-38,40-48,50,62-65
+apps/tray/src/view/panel.css
+  s_dcb00ef5c38ac8::t_7e045a9ebbea33 155
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "6e002d9a42bebb7591f00c49bf38771bdfcc9a35",
+  "prompts": {},
+  "sessions": {
+    "s_dcb00ef5c38ac8": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2360a-c079-7ed1-93bc-785b4dcca0f7",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    }
+  }
+}
