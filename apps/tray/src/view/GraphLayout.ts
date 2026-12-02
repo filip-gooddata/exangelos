@@ -32,6 +32,7 @@ interface Bundle {
 export interface Route extends Bundle {
   readonly from: number
   readonly to: number
+  readonly lane?: number
   readonly row?: number
 }
 
@@ -112,7 +113,8 @@ const arrange = (
   nodes: ReadonlyArray<Node>,
   bundles: ReadonlyArray<Bundle>,
   opposite: ReadonlyArray<Node>,
-  side: "session" | "connector"
+  side: "session" | "connector",
+  expansion: Selection | null
 ) => {
   const rank = ranks(opposite)
   const other = side === "session" ? "connector" : "session"
@@ -123,6 +125,7 @@ const arrange = (
     edges.set(bundle[side], attached)
   }
   const positions = new Map<string, number>()
+  const rows = new Map<string, number>()
   let bottom = 22
   const stations = nodes.map((node): Station => {
     const attached = edges.get(node.id) ?? []
@@ -138,12 +141,20 @@ const arrange = (
       offsets.push(span)
     }
     const half = Math.max(13, span / 2)
-    const y = bottom + half
+    const expanded = expansion?.kind === side && expansion.id === node.id
+      ? attached.flatMap(({ watches }) => [...watches].sort((a, b) =>
+        Number(!!b.pending) - Number(!!a.pending) || b.latest - a.latest || a.id.localeCompare(b.id)
+      ))
+      : []
+    const rowHeight = expanded.length * pitch
+    const slot = Math.max(half * 2 + 37 + node.extra, rowHeight + 20)
+    const y = bottom + Math.max(half, Math.min(rowHeight / 2, slot - half - 37 - node.extra))
     for (const [index, bundle] of attached.entries()) positions.set(bundle.id, y - span / 2 + offsets[index]!)
-    bottom = y + half + 37 + node.extra
+    for (const [index, watch] of expanded.entries()) rows.set(watch.id, bottom + 42 + index * pitch)
+    bottom += slot
     return { ...node, y }
   })
-  return { stations, positions, bottom }
+  return { stations, positions, rows, bottom }
 }
 
 export const layout = (
@@ -159,47 +170,44 @@ export const layout = (
     reduceCrossings(left, right, bundles, "session")
     reduceCrossings(right, left, bundles, "connector")
   }
-  const sessionSide = arrange(left, bundles, right, "session")
-  const connectorSide = arrange(right, bundles, left, "connector")
+  const sessionSide = arrange(left, bundles, right, "session", expansion)
+  const connectorSide = arrange(right, bundles, left, "connector", expansion)
   const center = (side: ReturnType<typeof arrange>, otherHeight: number) => {
     const offset = Math.max(0, (otherHeight - side.bottom) / 2)
     if (offset === 0) return side
     return {
       stations: side.stations.map((station) => ({ ...station, y: station.y + offset })),
       positions: new Map([...side.positions].map(([key, y]) => [key, y + offset])),
+      rows: new Map([...side.rows].map(([key, y]) => [key, y + offset])),
       bottom: side.bottom + offset
     }
   }
   const sessionColumn = center(sessionSide, connectorSide.bottom)
   const connectorColumn = center(connectorSide, sessionSide.bottom)
-  const selected = expansion === null ? [] : bundles.filter((bundle) => bundle[expansion.kind] === expansion.id)
-  const positionOnOtherSide = expansion?.kind === "connector" ? sessionColumn.positions : connectorColumn.positions
-  const expanded = [...selected].sort((a, b) => (positionOnOtherSide.get(a.id) ?? 0) - (positionOnOtherSide.get(b.id) ?? 0))
-    .flatMap((bundle) =>
-      [...bundle.watches].sort((a, b) => Number(!!b.pending) - Number(!!a.pending) || b.latest - a.latest || a.id.localeCompare(b.id))
-        .map((watch) => ({ bundle, watch }))
-    )
-  const selectedIds = new Set(selected.map((bundle) => bundle.id))
-  const routes: Array<Route> = bundles.filter((bundle) => !selectedIds.has(bundle.id)).map((bundle) => ({
-    ...bundle,
-    from: sessionColumn.positions.get(bundle.id) ?? 0,
-    to: connectorColumn.positions.get(bundle.id) ?? 0
-  }))
-  for (const [index, { bundle, watch }] of expanded.entries()) {
-    routes.push({
-      ...bundle,
-      id: watch.id,
-      watches: [watch],
-      from: sessionColumn.positions.get(bundle.id) ?? 0,
-      to: connectorColumn.positions.get(bundle.id) ?? 0,
-      row: 48 + index * pitch
-    })
+  const selectedColumn = expansion?.kind === "connector" ? connectorColumn : sessionColumn
+  const routes: Array<Route> = []
+  const rows: Array<Route> = []
+  for (const bundle of bundles) {
+    const from = sessionColumn.positions.get(bundle.id) ?? 0
+    const to = connectorColumn.positions.get(bundle.id) ?? 0
+    if (expansion === null) {
+      routes.push({ ...bundle, from, to })
+    } else if (bundle[expansion.kind] === expansion.id) {
+      for (const watch of bundle.watches) {
+        const row = selectedColumn.rows.get(watch.id)!
+        rows.push({ ...bundle, from, to, id: watch.id, watches: [watch], lane: row, row })
+      }
+    } else {
+      // Preserve endpoint order on the selected side. Any inversion is crossed on the other side only.
+      routes.push({ ...bundle, from, to, lane: expansion.kind === "session" ? from : to })
+    }
   }
+  rows.sort((a, b) => a.row! - b.row!)
   return {
     sessions: sessionColumn.stations,
     connectors: connectorColumn.stations,
-    routes,
-    height: Math.max(sessionSide.bottom, connectorSide.bottom, 44 + expanded.length * pitch)
+    routes: [...routes, ...rows],
+    height: Math.max(sessionColumn.bottom, connectorColumn.bottom)
   }
 }
 
@@ -224,14 +232,14 @@ export const segment = ({ x1, x2, y1, y2 }: Segment, first = true): string => {
   return `${first ? `M ${x1} ${y1} ` : ""}H ${start} Q ${start + dx} ${y1} ${start + 2 * dx} ${y1 + dy} L ${end - 2 * dx} ${y2 - dy} Q ${end - dx} ${y2} ${end} ${y2} H ${x2}`
 }
 
-export const segmentsFor = ({ from, to, row }: Route): ReadonlyArray<Segment> => {
+export const segmentsFor = ({ from, to, lane }: Route): ReadonlyArray<Segment> => {
   const { left, right, rowLeft, rowRight } = dimensions
-  return row === undefined
+  return lane === undefined
     ? [{ x1: left, x2: right, y1: from, y2: to }]
     : [
-      { x1: left, x2: rowLeft, y1: from, y2: row },
-      { x1: rowLeft, x2: rowRight, y1: row, y2: row },
-      { x1: rowRight, x2: right, y1: row, y2: to }
+      { x1: left, x2: rowLeft, y1: from, y2: lane },
+      { x1: rowLeft, x2: rowRight, y1: lane, y2: lane },
+      { x1: rowRight, x2: right, y1: lane, y2: to }
     ]
 }
 

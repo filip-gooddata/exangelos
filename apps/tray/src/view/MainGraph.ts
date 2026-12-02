@@ -71,7 +71,7 @@ const data = (model: Model, state: Ready, open: ReadonlyArray<Subscription.Subsc
       label: target ? Facts.sessionTitle(target, titles) : "Pull-only",
       ...(target ? { target } : { pull: true }),
       ...(retry ? { retry } : {}),
-      extra: retry ? 57 : 0
+      extra: retry ? 75 : 0
     })
     for (const subscription of group.subscriptions) {
       const event = newest(detailById.get(subscription.id))
@@ -92,7 +92,7 @@ const data = (model: Model, state: Ready, open: ReadonlyArray<Subscription.Subsc
     return {
       id: name,
       label: name,
-      extra: stationAlerts.length * 52,
+      extra: stationAlerts.length * 75,
       ...(status ? { status } : {}),
       alerts: stationAlerts
     }
@@ -142,6 +142,7 @@ const sessionNode = (h: H, model: Model, node: SessionStation & Graph.Station, s
     node.retry
       ? h.div([h.Class("graph-alert"), h.Id(id("retry", node.id)), h.Tabindex(-1)], [
         h.strong([], ["Not answering"]),
+        h.span([], ["Retrying wake"]),
         h.span([], [`${node.retry.attempts.count} ${node.retry.attempts.count === 1 ? "attempt" : "attempts"}`]),
         node.retry.attempts.nextAttemptAt === undefined
           ? null
@@ -157,6 +158,7 @@ const connectorNode = (
   context: ReturnType<typeof data>,
   open: ReadonlyArray<Subscription.Subscription>
 ): Html => {
+  const suspended = open.filter((watch) => watch.connector === node.label && Facts.suspendedOn(watch, context.statuses) !== undefined).length
   const tone = node.alerts.some((alert) => alert._tag !== "WaitsForEnable") ? "bad" : "attn"
   const contents = [
     h.span([h.Class("graph-icon")], [
@@ -184,6 +186,9 @@ const connectorNode = (
           : alert._tag === "Failing" ? "Keeps failing"
           : alert._tag === "DigestMismatch" ? "Checksum mismatch"
           : item.title]),
+        suspended > 0 && alert === node.alerts[0]
+          ? h.span([h.Class("graph-alert-impact")], [suspended === 1 ? "1 watch suspended" : `${suspended} watches suspended`])
+          : null,
         button(h, item.action, alert._tag === "Event"
           ? go({ _tag: "Subscription", id: alert.subscription })
           : go({ _tag: "Connector", name: item.connector }))
@@ -323,6 +328,12 @@ export const mainGraph = (h: H, model: Model, state: Ready, open: ReadonlyArray<
       ])
     )
     : []
+  const rows = graph.routes.flatMap((route) => {
+    const watch = watchById.get(route.id)
+    return route.row === undefined || watch === undefined ? [] : [watchRow(h, model, route, watch, context)]
+  })
+  const stationAndRows = (kind: Graph.Selection["kind"], id: string, station: Html) =>
+    selected?.kind === kind && selected.id === id ? [station, ...rows] : [station]
   return {
     cue,
     retries,
@@ -333,12 +344,12 @@ export const mainGraph = (h: H, model: Model, state: Ready, open: ReadonlyArray<
           h.div([h.Class("graph-station-unlinked")], [harnessIcon(h, undefined), h.span([h.Class("graph-name")], ["No sessions yet"])])
         ])
         : null,
-      ...graph.sessions.map((station) => sessionNode(h, model, { ...sessionById.get(station.id)!, ...station }, selected)),
-      ...graph.routes.flatMap((route) => {
-        const watch = watchById.get(route.id)
-        return route.row === undefined || watch === undefined ? [] : [watchRow(h, model, route, watch, context)]
-      }),
-      ...graph.connectors.map((station) => connectorNode(h, model, { ...connectorById.get(station.id)!, ...station }, context, open)),
+      ...graph.sessions.flatMap((station) => stationAndRows("session", station.id, sessionNode(
+        h, model, { ...sessionById.get(station.id)!, ...station }, selected
+      ))),
+      ...graph.connectors.flatMap((station) => stationAndRows("connector", station.id, connectorNode(
+        h, model, { ...connectorById.get(station.id)!, ...station }, context, open
+      ))),
       empty
     ])
   }

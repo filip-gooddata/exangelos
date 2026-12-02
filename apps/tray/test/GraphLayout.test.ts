@@ -26,8 +26,20 @@ describe("tray graph layout", () => {
       watch("quiet", "Hub", "A"), watch("attention", "Hub", "A", 1), watch("other", "Hub", "B", 3)
     ], { kind: "session", id: "Hub" })
     expect(graph.routes.map(({ id }) => id)).toEqual(["attention", "quiet", "other"])
-    expect(graph.routes.map(({ row }) => row)).toEqual([48, 106, 164])
+    const [first, second, third] = graph.routes.map(({ row }) => row!)
+    expect(second! - first!).toBe(58)
+    expect(third! - second!).toBe(58)
     expect(pathFor(graph.routes[0]!)).toContain(`H ${dimensions.rowRight}`)
+  })
+
+  it("keeps a second route outside the expanded station's row block when endpoints are in order", () => {
+    const edges = [watch("1", "A", "X"), watch("2", "A", "X"), watch("3", "A", "X"), watch("4", "B", "Y")]
+    for (const selection of [{ kind: "session", id: "A" }, { kind: "connector", id: "X" }] as const) {
+      const graph = layout([station("A"), station("B")], [station("X"), station("Y")], edges, selection)
+      const [ordinary, ...expanded] = graph.routes
+      expect(expanded).toHaveLength(3)
+      for (const route of expanded) expect(crossings(ordinary!, route)).toEqual([])
+    }
   })
 
   it("leaves a gap only where routes actually cross", () => {
