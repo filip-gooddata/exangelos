@@ -6,6 +6,7 @@ import { layerSettingsStore } from "@exangelos/application/testing"
 import { WakeText } from "@exangelos/contracts"
 import type { Session } from "@exangelos/domain"
 import { Codex, layer, T3 } from "../src/index.ts"
+import type { Answer, Spawned } from "./fixtures.ts"
 import { content, exited, fakeBin, recordingSpawner } from "./fixtures.ts"
 
 const timedOut = { _tag: "TimedOut", limit: Duration.seconds(30) } as const
@@ -33,6 +34,8 @@ describe("T3 Code", () => {
       _tag: "Failed",
       reason: "t3 exited with 1: Thread t1 is archived and cannot receive messages."
     })
+    expect(T3.isMissing(exited(1, "", "Thread x is no longer available. Did you mean `mcp:x`?\n"))).toBe(true)
+    expect(T3.isMissing(exited(1, "", "Thread t1 is archived and cannot receive messages.\n"))).toBe(false)
     expect(T3.interpret(timedOut)).toEqual({
       _tag: "Failed",
       reason: "t3 did not finish within 30s; the wake may not have arrived and is sent again"
@@ -44,6 +47,57 @@ describe("T3 Code", () => {
       const { exit, spawned } = yield* deliverTo({ harness: "t3", sessionId: "-x:1" })
       expect(Exit.isSuccess(exit)).toBe(true)
       expect(spawned).toEqual([{ program: "/fake/bin/t3", args: ["thread", "send", "--", "-x:1", "-"], stdin: text }])
+    }))
+
+  const deliverWith = (sessionId: string, answer: (run: Spawned) => Answer) =>
+    Effect.gen(function*() {
+      const runner = yield* recordingSpawner(answer)
+      const exit = yield* Effect.exit(
+        Effect.gen(function*() {
+          yield* (yield* WakeTarget.WakeTarget).deliver({ harness: "t3", sessionId }, content)
+        }).pipe(
+          Effect.provide(layer({ lookup: () => fakeBin }).pipe(Layer.provide([runner.layer, layerSettingsStore()])))
+        )
+      )
+      return { exit, threads: (yield* runner.spawned).map((run) => run.args[3]) }
+    })
+
+  const onlyAgentThreads = (run: Spawned): Answer =>
+    run.args[3]?.startsWith("mcp:") === true
+      ? { exitCode: 0, stdout: "Sent.\n" }
+      : { exitCode: 1, stderr: `Thread ${run.args[3]} was not found.\n` }
+
+  it.effect("sends to the agent thread mcp:<id> when t3 has no thread under the bare id", () =>
+    Effect.gen(function*() {
+      const { exit, threads } = yield* deliverWith("a3614b53-c233-4690-859a-6d17da2167c0", onlyAgentThreads)
+      expect(Exit.isSuccess(exit)).toBe(true)
+      expect(threads).toEqual(["a3614b53-c233-4690-859a-6d17da2167c0", "mcp:a3614b53-c233-4690-859a-6d17da2167c0"])
+    }))
+
+  it.effect("sends once to a bare id t3 knows", () =>
+    Effect.gen(function*() {
+      const { exit, threads } = yield* deliverWith("0c557c0a", () => ({ exitCode: 0, stdout: "Sent.\n" }))
+      expect(Exit.isSuccess(exit)).toBe(true)
+      expect(threads).toEqual(["0c557c0a"])
+    }))
+
+  it.effect("does not try the agent thread after another failure", () =>
+    Effect.gen(function*() {
+      const { exit, threads } = yield* deliverWith("t1", () => ({ exitCode: 1, stderr: "Thread t1 is archived and cannot receive messages.\n" }))
+      expect(exit).toEqual(Exit.fail(new WakeTarget.DeliveryFailed({ reason: "t3 exited with 1: Thread t1 is archived and cannot receive messages." })))
+      expect(threads).toEqual(["t1"])
+    }))
+
+  it.effect("names the thread t3 has under neither id, in the failure and its message", () =>
+    Effect.gen(function*() {
+      const missing = (run: Spawned): Answer => ({ exitCode: 1, stderr: `Thread ${run.args[3]} was not found.\n` })
+      const bare = yield* deliverWith("7ec7c0e4", missing)
+      const reason = "t3 has no thread 7ec7c0e4 or mcp:7ec7c0e4; the session is gone or was never a T3 thread"
+      expect(bare.exit).toEqual(Exit.fail(new WakeTarget.DeliveryFailed({ reason })))
+      expect(new WakeTarget.DeliveryFailed({ reason }).message).toBe(reason)
+      expect(bare.threads).toEqual(["7ec7c0e4", "mcp:7ec7c0e4"])
+      const prefixed = yield* deliverWith("t3-f40a4b45:x", missing)
+      expect(prefixed.threads).toEqual(["t3-f40a4b45:x"])
     }))
 
   it.effect("gives a slow t3 two minutes, then fails the attempt so the wake is sent again", () =>
