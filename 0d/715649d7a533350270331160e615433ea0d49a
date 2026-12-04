@@ -1,0 +1,27 @@
+adapters/wake-targets/src/T3.ts
+  s_e14da3288be446::t_13d831e06452a6 41-61
+adapters/wake-targets/src/WakeTargets.ts
+  s_e14da3288be446::t_53dbdd39e0b44d 1,44,47-57,59,64-65,72-100,139
+adapters/wake-targets/test/fixtures.ts
+  s_e14da3288be446::t_9de1e4857752d1 29,34,43-45,54
+adapters/wake-targets/test/harnesses.test.ts
+  s_e14da3288be446::t_8dc9955bfc925b 9,37-38,52-102
+packages/application/src/ports/WakeTarget.ts
+  s_e14da3288be446::t_2e23dede822f0e 7-11
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "0d715649d7a533350270331160e615433ea0d49a",
+  "prompts": {},
+  "sessions": {
+    "s_e14da3288be446": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "bfa9c9f9-46dc-4114-884d-3d5d956df27b",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    }
+  }
+}
