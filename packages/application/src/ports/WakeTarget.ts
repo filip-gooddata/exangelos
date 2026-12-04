@@ -4,7 +4,11 @@ import type { Session, Wake } from "@exangelos/domain"
 
 export class DeliveryFailed extends Schema.TaggedError<DeliveryFailed>()("DeliveryFailed", {
   reason: Schema.String
-}) {}
+}) {
+  override get message(): string {
+    return this.reason
+  }
+}
 
 export class WakeTarget extends Context.Service<WakeTarget, {
   /** Renders the wake text and hands it to the session through its harness. */

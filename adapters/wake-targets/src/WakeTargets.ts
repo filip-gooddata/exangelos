@@ -1,4 +1,4 @@
-import { Cause, Duration, Effect, Layer, Record } from "effect"
+import { Cause, Duration, Effect, Layer, Option, Record } from "effect"
 import { ChildProcessSpawner } from "effect/process"
 import { SettingsStore, WakeTarget } from "@exangelos/application"
 import { CommandHarness, Session } from "@exangelos/domain"
@@ -41,26 +41,61 @@ const runner = (options: Options): Effect.Effect<Runner, never, ChildProcessSpaw
     }
   })
 
-const attempt = (
+const outcomeOf = (
   { limit, lookup, spawner }: Runner,
+  planned: Invocation,
+  harnessLimit: Duration.Duration
+): Effect.Effect<Outcome> =>
+  Effect.suspend(() => {
+    const located = Executable.locate(planned, lookup())
+    return "_tag" in located ? Effect.succeed(located) : run(spawner, located, limit ?? harnessLimit)
+  })
+
+/** Turns an outcome into a delivery or a failure. The log gets `logged`, which never carries tool output. */
+const conclude = (
+  outcome: Outcome,
+  verdict: Verdict,
+  label: string,
+  logged: string = quietReason(label, outcome)
+): Effect.Effect<void, WakeTarget.DeliveryFailed> =>
+  Effect.gen(function*() {
+    const annotations = { command: label, result: outcome._tag }
+    if (verdict._tag === "Failed") {
+      yield* Effect.logWarning("wake command failed", Cause.fail(new WakeTarget.DeliveryFailed({ reason: logged }))).pipe(
+        Effect.annotateLogs({ ...annotations, error: logged })
+      )
+      return yield* new WakeTarget.DeliveryFailed({ reason: verdict.reason })
+    }
+    if (verdict.note !== undefined) yield* Effect.logWarning("wake delivered with a note").pipe(Effect.annotateLogs(annotations))
+  })
+
+const attempt = (
+  runner: Runner,
   planned: Invocation,
   interpret: (outcome: Outcome) => Verdict,
   label: string,
   harnessLimit: Duration.Duration = defaultLimit
 ): Effect.Effect<void, WakeTarget.DeliveryFailed> =>
+  Effect.flatMap(outcomeOf(runner, planned, harnessLimit), (outcome) => conclude(outcome, interpret(outcome), label))
+
+/**
+ * Sends to the thread as stored. When t3 has no such thread and the id is bare, sends again to the
+ * agent thread `mcp:<id>`, because a session inside an agent thread sees its id without the prefix.
+ */
+const t3 = (runner: Runner, sessionId: string, text: string): Effect.Effect<void, WakeTarget.DeliveryFailed> =>
   Effect.gen(function*() {
-    const located = Executable.locate(planned, lookup())
-    const outcome = "_tag" in located ? located : yield* run(spawner, located, limit ?? harnessLimit)
-    const verdict = interpret(outcome)
-    const annotations = { command: label, result: outcome._tag }
-    if (verdict._tag === "Failed") {
-      const error = quietReason(label, outcome)
-      yield* Effect.logWarning("wake command failed", Cause.fail(new WakeTarget.DeliveryFailed({ reason: error }))).pipe(
-        Effect.annotateLogs({ ...annotations, error })
-      )
-      return yield* new WakeTarget.DeliveryFailed({ reason: verdict.reason })
+    const send = (id: string) => outcomeOf(runner, T3.invocation(id, text), T3.limit)
+    const first = yield* send(sessionId)
+    if (!T3.isMissing(first)) return yield* conclude(first, T3.interpret(first), "t3")
+    const tried = [sessionId]
+    let last = first
+    for (const id of Option.toArray(T3.agentThread(sessionId))) {
+      last = yield* send(id)
+      if (!T3.isMissing(last)) return yield* conclude(last, T3.interpret(last), "t3")
+      tried.push(id)
     }
-    if (verdict.note !== undefined) yield* Effect.logWarning("wake delivered with a note").pipe(Effect.annotateLogs(annotations))
+    const reason = T3.missingReason(tried)
+    return yield* conclude(last, { _tag: "Failed", reason }, "t3", reason)
   })
 
 const named = (
@@ -101,7 +136,7 @@ export const layer = (
         const session = target
         switch (session.harness) {
           case "t3":
-            return attempt(run, T3.invocation(session.sessionId, WakeText.render(content)), T3.interpret, "t3", T3.limit)
+            return t3(run, session.sessionId, WakeText.render(content))
           case "codex":
             return attempt(run, Codex.invocation(session.sessionId, WakeText.render(content)), Codex.interpret, "codex")
           case "claude-code":

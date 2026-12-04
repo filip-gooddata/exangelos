@@ -38,6 +38,27 @@ export const interpret = (outcome: Outcome): Verdict => {
   }
 }
 
+const missing = /^Thread \S+ (?:was not found|is no longer available)\./m
+
+/**
+ * Whether t3 answered that it has no such thread: "Thread <id> was not found." from `thread send`
+ * (t3 0.1.7, hand check 2026-12-04), "... is no longer available." from `thread show`.
+ */
+export const isMissing = (outcome: Outcome): boolean =>
+  outcome._tag === "Exited" && outcome.exitCode !== 0 && missing.test(`${outcome.stderr}\n${outcome.stdout}`)
+
+/**
+ * The agent thread a bare id may stand for. T3 names a thread an agent started `mcp:<id>`, while the
+ * session inside it sees `<id>` in T3CODE_THREAD_ID (t3 0.1.7: `thread show -- <id>` answers "Did you
+ * mean `mcp:<id>`?", 2026-12-04). An id that already has a prefix stands for nothing else.
+ */
+export const agentThread = (sessionId: string): Option.Option<string> =>
+  sessionId.includes(":") ? Option.none() : Option.some(`mcp:${sessionId}`)
+
+/** The failure for a thread t3 has under none of the ids tried. It names only our own ids. */
+export const missingReason = (tried: ReadonlyArray<string>): string =>
+  `t3 has no thread ${tried.join(" or ")}; the session is gone or was never a T3 thread`
+
 /**
  * `t3 thread show --json --messages 0 -- <thread>`: the thread without its messages. A known thread
  * exits 0 with `{ "thread": { "threadId", "title", ... }, "messages": [] }`; an unknown one exits 1

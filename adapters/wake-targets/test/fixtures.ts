@@ -26,21 +26,23 @@ export interface Spawned {
 export interface Answer {
   readonly exitCode: number
   readonly stdout?: string
+  readonly stderr?: string
   readonly hangs?: boolean
 }
 
 /** A command runner that records each command and answers with the given answer, read at each run. */
-export const recordingSpawner = (answerOf: Answer | (() => Answer)) =>
+export const recordingSpawner = (answerOf: Answer | ((command: Spawned) => Answer)) =>
   Effect.gen(function*() {
     const spawned = yield* Ref.make<ReadonlyArray<Spawned>>([])
     const environments = yield* Ref.make<ReadonlyArray<Readonly<Record<string, unknown>> | undefined>>([])
     const spawn = (command: ChildProcess.Command) =>
       Effect.gen(function*() {
         if (command._tag !== "StandardCommand") return yield* Effect.die("piped commands are not expected")
-        const answer = typeof answerOf === "function" ? answerOf() : answerOf
         const input = command.options.stdin
         const stdin = Stream.isStream(input) ? yield* Stream.mkString(Stream.decodeText(input)) : ""
-        yield* Ref.update(spawned, (all) => [...all, { program: command.command, args: command.args.map(String), stdin }])
+        const run: Spawned = { program: command.command, args: command.args.map(String), stdin }
+        const answer = typeof answerOf === "function" ? answerOf(run) : answerOf
+        yield* Ref.update(spawned, (all) => [...all, run])
         yield* Ref.update(environments, (all) => [...all, command.options.env])
         return ChildProcessSpawner.makeHandle({
           pid: ChildProcessSpawner.ProcessId(1),
@@ -49,7 +51,7 @@ export const recordingSpawner = (answerOf: Answer | (() => Answer)) =>
           kill: () => Effect.void,
           stdin: Sink.drain,
           stdout: Stream.encodeText(Stream.make(answer.stdout ?? "")),
-          stderr: Stream.empty,
+          stderr: Stream.encodeText(Stream.make(answer.stderr ?? "")),
           all: Stream.empty,
           getInputFd: () => Sink.drain,
           getOutputFd: () => Stream.empty,
