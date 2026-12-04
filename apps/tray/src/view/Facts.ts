@@ -256,13 +256,19 @@ export const connectorIcon = (connectors: ReadonlyArray<Connector.Status>, name:
 }
 
 /** What a row is called: the connector's label, else the agent's intent; never the raw subject, which only the tooltip and detail view show. */
+/** The subject as people read it: its current name, then the one it was subscribed under once renamed. */
+export const subjectText = (subscription: Pick<Subscription.Subscription, "subject" | "renamed">): string =>
+  subscription.renamed === undefined || subscription.renamed === subscription.subject
+    ? subscription.subject
+    : `${subscription.renamed} (was ${subscription.subject})`
+
 export const rowLabel = (subscription: Subscription.Subscription): string =>
   subscription.label === "" ? subscription.intent : subscription.label
 
 /** What a row's tooltip tells beyond its label: the connector, the raw subject and the expiry. */
 export const rowHover = (now: number, subscription: Subscription.Subscription): string =>
   [
-    `${subscription.connector}: ${subscription.subject}`,
+    `${subscription.connector}: ${subjectText(subscription)}`,
     ...(isOpen(subscription) ? [`Expires ${until(now, subscription.expiresAt)}`] : [])
   ].join("\n")
 

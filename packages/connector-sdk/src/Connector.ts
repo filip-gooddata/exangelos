@@ -114,9 +114,21 @@ export const cursor = (cursor: string): Event.WatchItem => ({ _tag: "Cursor", cu
  */
 export const pending = (reason: string, cursor: string): Event.WatchItem => ({ _tag: "Pending", reason, cursor })
 
-/** For a daemon that cannot read Pending, the cursor it carries. */
-const forDaemon = (acceptsPending: boolean) => (item: Event.WatchItem): Event.WatchItem =>
-  item._tag === "Pending" && !acceptsPending ? cursor(item.cursor) : item
+/**
+ * Reports the subject's current name when it no longer matches the one the subscription was made with,
+ * such as an issue moved to another project. The daemon keeps the subscription, its cursor and its acks,
+ * and shows "<current> (was <subject>)". Naming the original subject again clears it.
+ */
+export const renamed = (subject: string): Event.WatchItem => ({ _tag: "Renamed", subject })
+
+/** For a daemon that cannot read Pending, the cursor it carries; for one that cannot read Renamed, nothing. */
+const forDaemon = (accepts: { readonly pending: boolean; readonly renamed: boolean }) =>
+(item: Event.WatchItem): ReadonlyArray<Event.WatchItem> =>
+  item._tag === "Pending" && !accepts.pending
+    ? [cursor(item.cursor)]
+    : item._tag === "Renamed" && !accepts.renamed
+    ? []
+    : [item]
 
 const missingRequired = (fields: ReadonlyArray<ConfigurationField>, values: Wire.ConfigurationValues) =>
   fields.find((field) => field.required && (values[field.key] ?? "") === "")
@@ -202,7 +214,7 @@ export const make = <Params extends Parameters<any>, R = never, E = never, RB = 
               Effect.as(Effect.logWarning("Serving no icon", cause), { _tag: "None" } as const)
             )
           ),
-        Watch: ({ parameters, eventTypes, cursor, wakeWindow, acceptsPending, createdAt }) =>
+        Watch: ({ parameters, eventTypes, cursor, wakeWindow, acceptsPending, acceptsRenamed, createdAt }) =>
           decode(parameters).pipe(
             Effect.mapError((error) => new SourceFailed({ reason: `Invalid parameters: ${error.message}` })),
             Effect.map((decoded) =>
@@ -215,7 +227,7 @@ export const make = <Params extends Parameters<any>, R = never, E = never, RB = 
               }).pipe(
                 Stream.map(selectTypes(eventTypes)),
                 Stream.filter((item) => item !== undefined),
-                Stream.map(forDaemon(acceptsPending === true)),
+                Stream.flatMap((item) => Stream.fromIterable(forDaemon({ pending: acceptsPending === true, renamed: acceptsRenamed === true })(item))),
                 Stream.takeUntil((item) => item._tag === "End")
               )
             ),

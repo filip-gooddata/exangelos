@@ -18,7 +18,8 @@ export const eventTypes = {
   commitAdded: "commit.added",
   releaseFound: "release.found",
   githubUnavailable: "github.unavailable",
-  jiraUnavailable: "jira.unavailable"
+  jiraUnavailable: "jira.unavailable",
+  issueMoved: "issue.moved"
 } as const
 export type JiraEventType = typeof eventTypes[keyof typeof eventTypes]
 
@@ -174,6 +175,8 @@ export const diffIssue = (input: {
   readonly siteUrl: string
   readonly previous: IssueCursor | undefined
   readonly snapshot: IssueSnapshot
+  /** The key the subscription names, which the issue had before any move the cursor records. */
+  readonly subscribedKey?: string | undefined
   readonly fields?: ReadonlyArray<string> | undefined
   readonly observedAt: DateTime.Utc
 }): IssuePoll => {
@@ -217,6 +220,17 @@ export const diffIssue = (input: {
       })
     }
   }
+  const formerKey = known?.key ?? input.subscribedKey ?? snapshot.key
+  if (known !== undefined && formerKey !== snapshot.key) {
+    events.push({
+      type: eventTypes.issueMoved,
+      occurredAt: observedAt,
+      summary: `${snapshot.key}: the issue is now ${snapshot.key}, was ${formerKey}`,
+      payload: { issue: { id: snapshot.id, key: snapshot.key, summary: snapshot.summary }, from: formerKey, to: snapshot.key },
+      link,
+      dedupeKey: `${snapshot.id}:key:${formerKey}:${snapshot.key}`
+    })
+  }
   if (known !== undefined) {
     const before = known.comments.consumed
     const after = comments.position.consumed
@@ -238,6 +252,7 @@ export const diffIssue = (input: {
       v: 2,
       target: "issue",
       issueId: snapshot.id,
+      key: snapshot.key,
       changelog: changelog.position,
       comments: comments.position,
       github: known?.github ?? null,

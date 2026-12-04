@@ -29,4 +29,11 @@ describe("subscription text", () => {
     expect(Text.subscription(failing)).not.toContain("Not in the local cache yet")
     expect(Text.subscriptions([failing])).toContain("failing (unavailable)")
   })
+
+  it("shows a renamed subject by its current name, with the name it was subscribed under", () => {
+    const moved = { ...waiting, connector: Ids.ConnectorName.make("jira"), subject: "issue:GDAI-2977", renamed: "issue:CCF-144" }
+    expect(Text.subscriptions([moved])).toContain("issue:CCF-144 (was issue:GDAI-2977)")
+    expect(Text.subscription(moved)).toMatch(/Subject:\s+issue:CCF-144 \(was issue:GDAI-2977\)/)
+    expect(Text.subscription({ ...moved, renamed: "issue:GDAI-2977" })).toMatch(/Subject:\s+issue:GDAI-2977\n/)
+  })
 })

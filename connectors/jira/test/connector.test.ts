@@ -96,7 +96,8 @@ describe("Jira connector", () => {
         "commit.added",
         "release.found",
         "github.unavailable",
-        "jira.unavailable"
+        "jira.unavailable",
+        "issue.moved"
       ])
       expect(catalogue.eventTypes[5]?.description).toContain("enters and leaves the result between two polls is never seen")
       expect(catalogue.parameters.main).toBe("target")

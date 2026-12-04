@@ -32,6 +32,7 @@ describe("update of an active subscription", () => {
         cursor: "c1",
         wakeWindow: Duration.seconds(5),
         acceptsPending: true,
+        acceptsRenamed: true,
         createdAt: DateTime.makeUnsafe(0)
       })
     })))

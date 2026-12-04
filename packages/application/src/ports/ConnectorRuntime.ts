@@ -35,6 +35,8 @@ export const WatchRequest = Schema.Struct({
   wakeWindow: Schema.DurationFromMillis,
   /** Tells the connector this daemon reads Pending items. */
   acceptsPending: Schema.optionalKey(Schema.Boolean),
+  /** Tells the connector this daemon reads Renamed items. */
+  acceptsRenamed: Schema.optionalKey(Schema.Boolean),
   /** When the subscription was created. */
   createdAt: Schema.optionalKey(Schema.DateTimeUtc)
 })

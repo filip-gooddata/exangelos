@@ -120,6 +120,30 @@ describe("SubscriptionIntake", () => {
       expect((yield* reload(once)).waiting).toBeUndefined()
     }).pipe(Effect.provide(layer)))
 
+  it.effect("keeps a Renamed subject beside the original, wakes with both, and clears it when the original returns", () =>
+    Effect.gen(function*() {
+      const intake = yield* SubscriptionIntake
+      const target = yield* WakeTargetFake
+      const subscription = yield* seed()
+      yield* intake.ingest(subscription.id, { _tag: "Cursor", cursor: "c1" })
+
+      expect(yield* intake.ingest(subscription.id, { _tag: "Renamed", subject: "c/d" })).toBe("continue")
+      const stored = yield* reload(subscription)
+      expect(stored).toMatchObject({ id: subscription.id, subject: "a/b", renamed: "c/d", cursor: "c1", lastNumber: 0 })
+      yield* intake.ingest(subscription.id, { _tag: "Renamed", subject: "c/d" })
+      expect(yield* reload(subscription)).toBe(stored)
+      expect(yield* eventsOf(subscription)).toEqual([])
+
+      yield* intake.ingest(subscription.id, { _tag: "Event", event: reported("a"), cursor: "c2" })
+      yield* TestClock.adjust("5 seconds")
+      yield* deliverDue
+      expect((yield* target.delivered).map((content) => content.subject)).toEqual(["c/d (was a/b)"])
+
+      yield* intake.ingest(subscription.id, { _tag: "Renamed", subject: "a/b" })
+      expect((yield* reload(subscription)).renamed).toBeUndefined()
+      expect(yield* reload(subscription)).toMatchObject({ cursor: "c2", lastNumber: 1 })
+    }).pipe(Effect.provide(layer)))
+
   it.effect("sends one suspended wake once the connector has been unavailable an hour, and drops it on return", () =>
     Effect.gen(function*() {
       const intake = yield* SubscriptionIntake

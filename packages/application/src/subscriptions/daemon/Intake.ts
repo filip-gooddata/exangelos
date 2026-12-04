@@ -120,6 +120,15 @@ const apply = (before: Subscription.Subscription, item: Event.WatchItem) =>
         if (before.waiting === undefined) yield* Effect.logInfo("watch waiting for its subject")
         return unchanged(subscription)
       }
+      case "Renamed": {
+        const renamed = item.subject === before.subject ? undefined : item.subject
+        if (renamed === before.renamed) return unchanged(before)
+        const { renamed: _, ...rest } = before
+        const subscription = renamed === undefined ? rest : { ...rest, renamed }
+        yield* commit(Option.some(before), { subscription, wake: Option.none() })
+        yield* Effect.logInfo("subject renamed")
+        return unchanged(subscription)
+      }
       case "End": {
         const now = yield* DateTime.now
         const ended = Lifecycle.end(settled(before), { _tag: "Connector", reason: item.reason }, now)

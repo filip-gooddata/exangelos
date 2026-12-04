@@ -95,6 +95,91 @@ describe("Watch", () => {
       expect(cursor).toMatchObject({ issueId: "10042", github: null, githubFailure: null })
     }))
 
+  it.effect("follows a moved issue: names its new key, reports issue.moved once", () =>
+    Effect.gen(function*() {
+      const moved: IssueSnapshot = { ...snapshot, key: "CCF-144" }
+      const client: JiraClient["Service"] = {
+        checkSite: () => Effect.succeed(site),
+        resolveRoute: () => Effect.succeed(site),
+        readIssue: () => Effect.succeed(moved),
+        readJql: () => Effect.die("unused"),
+        checkJql: () => Effect.die("unused")
+      }
+      const run = (cursor: string, polls: number) =>
+        watch({
+          client,
+          github: unusedGitHub,
+          site,
+          target: { kind: "issue", key: "DEMO-7" },
+          options: { fields: undefined, github: undefined },
+          githubToken: undefined,
+          cursor
+        }).pipe(Stream.take(polls), Stream.runCollect, Effect.forkChild)
+      const before = encodeCursor({
+        v: 2,
+        target: "issue",
+        issueId: "10042",
+        changelog: { consumed: 0, recent: [], lastCreated: "", atLast: [] },
+        comments: { consumed: 0, recent: [], lastCreated: "", atLast: [] },
+        github: null,
+        githubFailure: null,
+        githubFailures: 0
+      })
+      const fiber = yield* run(before, 3)
+      const items = yield* Fiber.join(fiber)
+      expect(items.map((item) => item._tag === "Event" ? item.event.type : item._tag)).toEqual(["Renamed", "issue.moved", "Cursor"])
+      expect(items[0]).toEqual({ _tag: "Renamed", subject: "issue:CCF-144" })
+      const event = items[1]?._tag === "Event" ? items[1].event : undefined
+      expect(event).toMatchObject({
+        summary: "CCF-144: the issue is now CCF-144, was DEMO-7",
+        payload: { issue: { id: "10042", key: "CCF-144" }, from: "DEMO-7", to: "CCF-144" },
+        link: "https://acme.atlassian.net/browse/CCF-144",
+        dedupeKey: "10042:key:DEMO-7:CCF-144"
+      })
+      const after = items[2]?._tag === "Cursor" ? JSON.parse(items[2].cursor) : undefined
+      expect(after).toMatchObject({ issueId: "10042", key: "CCF-144", changelog: { consumed: 0 } })
+
+      const again = yield* run(items[2]?._tag === "Cursor" ? items[2].cursor : "", 1)
+      yield* TestClock.adjust("60 seconds")
+      expect((yield* Fiber.join(again)).map((item) => item._tag)).toEqual(["Cursor"])
+    }))
+
+  it.effect("names the current key in a Jira outage once the issue moved", () =>
+    Effect.gen(function*() {
+      const client: JiraClient["Service"] = {
+        checkSite: () => Effect.succeed(site),
+        resolveRoute: () => Effect.succeed(site),
+        readIssue: () => Effect.fail(new HttpFailure({ status: 503, reason: "Jira answered 503." })),
+        readJql: () => Effect.die("unused"),
+        checkJql: () => Effect.die("unused")
+      }
+      const cursor = encodeCursor({
+        v: 2,
+        target: "issue",
+        issueId: "10042",
+        key: "CCF-144",
+        changelog: { consumed: 0, recent: [], lastCreated: "", atLast: [] },
+        comments: { consumed: 0, recent: [], lastCreated: "", atLast: [] },
+        github: null,
+        githubFailure: null,
+        githubFailures: 0
+      })
+      const fiber = yield* watch({
+        client,
+        github: unusedGitHub,
+        site,
+        target: { kind: "issue", key: "DEMO-7" },
+        options: { fields: undefined, github: undefined },
+        githubToken: undefined,
+        cursor
+      }).pipe(Stream.take(1), Stream.runCollect, Effect.forkChild)
+      yield* TestClock.adjust(`${60 * (failureLimit - 1)} seconds`)
+      const [item] = yield* Fiber.join(fiber)
+      const event = item?._tag === "Event" ? item.event : undefined
+      expect(event?.summary).toMatch(/^CCF-144 \(was DEMO-7\): Jira polling failed 12 times/)
+      expect(event).toMatchObject({ link: "https://acme.atlassian.net/browse/CCF-144", dedupeKey: "issue:DEMO-7:unavailable:1970-01-01T00:00:00.000Z" })
+    }))
+
   it.effect("reports a Jira outage once, after the failure limit, across reopened watches", () =>
     Effect.gen(function*() {
       let down = true

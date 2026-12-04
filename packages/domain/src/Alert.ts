@@ -2,7 +2,7 @@ import { Option, Schema } from "effect"
 import { type Event, Event as EventRecord } from "./Event.ts"
 import { ConnectorName, SubscriptionId } from "./Ids.ts"
 import type { Settings } from "./Settings.ts"
-import type { Subscription } from "./Subscription.ts"
+import { shownSubject, type Subscription } from "./Subscription.ts"
 
 export const Alert = Schema.TaggedUnion({
   WaitsForEnable: { connector: ConnectorName },
@@ -19,7 +19,7 @@ export const forEvent = (settings: Settings, subscription: Subscription, event: 
       _tag: "Event",
       subscription: subscription.id,
       connector: subscription.connector,
-      subject: subscription.subject,
+      subject: shownSubject(subscription),
       event
     })
     : Option.none()

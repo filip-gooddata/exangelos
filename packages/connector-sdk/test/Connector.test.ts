@@ -46,6 +46,17 @@ const waiting = Connector.make({
   })
 })
 
+const moving = Connector.make({
+  events: [closed],
+  parameters: Catalogue.parameters({ main: "repo", schema: Schema.Struct({ repo: Schema.String }) }),
+  configuration: [],
+  handlers: Effect.succeed({
+    configure: () => Effect.void,
+    describe: (parameters) => Effect.succeed({ subject: parameters.repo, label: parameters.repo }),
+    watch: () => Stream.make(Connector.renamed("acme/new"), Connector.cursor("c1"), Connector.end("gone"))
+  })
+})
+
 const issues = Connector.make({
   events: [opened, closed],
   parameters: Catalogue.parameters({
@@ -167,6 +178,15 @@ describe("Connector", () => {
         "Cursor c0",
         "End"
       ])
+    }).pipe(Effect.scoped))
+
+  it.effect("streams Renamed to a daemon that reads it and leaves it out for one that does not", () =>
+    Effect.gen(function*() {
+      const client = yield* ConnectorTest.makeClient(moving)
+      const newer = yield* client.Watch({ parameters: { repo: "a/b" }, eventTypes: [], acceptsRenamed: true }).pipe(Stream.runCollect)
+      const older = yield* client.Watch({ parameters: { repo: "a/b" }, eventTypes: [] }).pipe(Stream.runCollect)
+      expect(newer).toEqual([{ _tag: "Renamed", subject: "acme/new" }, { _tag: "Cursor", cursor: "c1" }, { _tag: "End", reason: "gone" }])
+      expect(older.map((item) => item._tag)).toEqual(["Cursor", "End"])
     }).pipe(Effect.scoped))
 
   it("round-trips a Pending item and the Watch request's creation time through the wire's JSON", () => {
