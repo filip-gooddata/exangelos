@@ -77,7 +77,7 @@ An active subscription whose subject is not readable yet, such as a conversation
 _Avoid_: Pending (pending means events not yet acknowledged)
 
 **Failing**:
-An active subscription whose connector runs but cannot read its subject, retrying until a read succeeds again. Its session gets one wake once it has failed for five minutes, at most one an hour, and one more when it recovers.
+An active subscription whose connector runs but cannot read its subject, retrying until a read succeeds again. Its session gets one wake once it has failed for five minutes, at most one an hour, and one more when it recovers. When it recovers before that failing wake is sent, the session hears of neither.
 _Avoid_: Suspended, degraded, broken, erroring
 
 **Paused**:

@@ -9,7 +9,7 @@ import { SubscriptionIntake } from "../../src/seam/SubscriptionIntake.ts"
 import { deliverDue } from "../../src/subscriptions/daemon/Delivery.ts"
 import { list, show, subscribe } from "../../src/subscriptions/useCases/index.ts"
 import { catalogue, connector } from "../fixtures.ts"
-import { layer, reported } from "./daemon/support.ts"
+import { layer, reported, wakesOf } from "./daemon/support.ts"
 
 const own: Session.Session = { harness: "t3", sessionId: "own" }
 const prs = Ids.ConnectorName.make("github-pr")
@@ -154,7 +154,7 @@ describe("a subscription end to end", () => {
       expect(yield* whys).toEqual(["Events", "Failing", "Events", "Recovered"])
     }).pipe(Effect.provide(layer)))
 
-  it.effect("a failing wake still goes out when the stream recovers before it is sent, then the recovered wake", () =>
+  it.effect("a failing wake dropped when the stream recovers before it is sent owes no recovered wake", () =>
     Effect.gen(function*() {
       yield* (yield* ConnectorRepository).store(connector("github-pr"))
       const access = yield* ConnectorAccessFake
@@ -185,13 +185,11 @@ describe("a subscription end to end", () => {
       yield* intake.observationRecovered(subscription.id)
       yield* deliverDue
       yield* deliverDue
-      expect((yield* target.delivered).map((content) => content.why)).toMatchObject([
-        { _tag: "Failing", reason: "socket closed" },
-        { _tag: "Recovered" }
-      ])
+      expect(yield* target.attempts).toEqual([])
+      expect((yield* wakesOf(subscription)).map((wake) => [wake.reason, wake.state])).toEqual([["failing", "dropped"]])
     }).pipe(Effect.provide(layer)))
 
-  it.effect("a brief read while the failing wake waits keeps the failing wake, its event and the recovered wake", () =>
+  it.effect("a brief read while the failing wake waits drops it and sends its event in an events wake", () =>
     Effect.gen(function*() {
       yield* (yield* ConnectorRepository).store(connector("github-pr"))
       const access = yield* ConnectorAccessFake
@@ -218,12 +216,10 @@ describe("a subscription end to end", () => {
       yield* access.observe(subscription.id, undefined)
       yield* intake.observationRecovered(subscription.id)
       yield* access.observe(subscription.id, { ...failure, since: yield* DateTime.now })
+      yield* TestClock.adjust("5 seconds")
       yield* deliverDue
       yield* deliverDue
-      expect(yield* target.delivered).toMatchObject([
-        { why: { _tag: "Failing" }, pending: [{ number: 1 }] },
-        { why: { _tag: "Recovered" } }
-      ])
+      expect(yield* target.delivered).toMatchObject([{ why: { _tag: "Events" }, pending: [{ number: 1 }] }])
     }).pipe(Effect.provide(layer)))
 
   it.effect("a failing wake replaced by an event while it is sent still counts, and recovery wakes once", () =>

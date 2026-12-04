@@ -61,7 +61,8 @@ const suspensionOf = (
 
 /**
  * What to do with the wake now. A suspended wake of a removed connector waits while the connector half
- * has not yet said why it is gone after a restart.
+ * has not yet said why it is gone after a restart, and an events wake with only fresh outage reports
+ * waits for the source to heal.
  */
 export const decide = (
   wake: Wake.Wake,
@@ -81,6 +82,7 @@ export const decide = (
     if (!Delivery.hasSomethingToSayWhen(wake, subscription, available)) return drop
     switch (wake.reason) {
       case "events":
+        if (Delivery.holdsOutage(subscription, pending, now)) return wait
         return send(Option.some(Delivery.content(subscription, { _tag: "Events" }, pending)))
       case "suspended": {
         const why = yield* suspensionOf(subscription, connector, now, limits)
