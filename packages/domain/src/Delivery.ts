@@ -112,6 +112,38 @@ export const hasSomethingToSayWhen = (wake: Wake, subscription: Subscription, av
   }
 }
 
+/** Whether the event reports that the subscription's own source cannot be read, such as `jira.unavailable` on a Jira watch. */
+export const isOutage = (subscription: Subscription, event: Event): boolean =>
+  event.type === `${subscription.connector}.unavailable`
+
+/**
+ * Whether an events wake waits for its source to heal: every pending event is an outage report and the
+ * newest arrived within `Lifecycle.failingBeforeWake`, like a failing wake. Any other event lifts it.
+ */
+export const holdsOutage = (subscription: Subscription, pending: ReadonlyArray<Event>, now: DateTime.Utc): boolean => {
+  const unacked = pending.filter((event) => event.number > subscription.ackedThrough)
+  if (unacked.length === 0 || !unacked.every((event) => isOutage(subscription, event))) return false
+  const newest = unacked.reduce((a, b) => DateTime.isGreaterThan(b.receivedAt, a.receivedAt) ? b : a)
+  return DateTime.isLessThan(now, DateTime.addDuration(newest.receivedAt, Lifecycle.failingBeforeWake))
+}
+
+/**
+ * The acknowledgement a healed outage allows: the run of outage reports at the head of the pending
+ * events that no sent wake covered. Real events and anything after them stay pending, in order.
+ */
+export const healedThrough = (
+  subscription: Subscription,
+  pending: ReadonlyArray<Event>,
+  toldThrough: number
+): Option.Option<number> => {
+  let through = Option.none<number>()
+  for (const event of pending.filter((e) => e.number > subscription.ackedThrough).toSorted((a, b) => a.number - b.number)) {
+    if (event.number <= toldThrough || !isOutage(subscription, event)) break
+    through = Option.some(event.number)
+  }
+  return through
+}
+
 export const content = (subscription: Subscription, why: Why, events: ReadonlyArray<Event>): WakeContent => ({
   subscription: subscription.id,
   connector: subscription.connector,

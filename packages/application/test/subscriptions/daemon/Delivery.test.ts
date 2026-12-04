@@ -1,5 +1,6 @@
 import { describe, expect, it } from "@effect/vitest"
 import { DateTime, Duration, Effect } from "effect"
+import type { Connector } from "@exangelos/domain"
 import { AlertSinkFake, WakeTargetFake } from "@exangelos/application/testing"
 import { connector } from "../../fixtures.ts"
 import { ConnectorRepository } from "../../../src/ports/ConnectorRepository.ts"
@@ -8,6 +9,7 @@ import { SubscriptionRepository } from "../../../src/ports/SubscriptionRepositor
 import { SubscriptionIntake } from "../../../src/seam/SubscriptionIntake.ts"
 import { deliverDue } from "../../../src/subscriptions/daemon/Delivery.ts"
 import { eventsOf, layer, reload, reported, seed, wakesOf } from "./support.ts"
+import { ConnectorAccessFake } from "@exangelos/application/testing"
 
 describe("deliverDue", () => {
   it.effect("omits stored Slack excerpts from a retried wake after previews are disabled", () =>
@@ -95,4 +97,106 @@ describe("deliverDue", () => {
       expect((yield* wakesOf(subscription)).map((wake) => wake.state)).toEqual(["dropped"])
       expect(yield* target.attempts).toEqual([])
     }).pipe(Effect.provide(layer)))
+
+  describe("outage coalescing", () => {
+    const outage = (key: string) => reported(key, "github.unavailable")
+    const failingFor = (subscriptionId: Parameters<SubscriptionIntake["Service"]["observationFailing"]>[0]) =>
+      Effect.gen(function*() {
+        const access = yield* ConnectorAccessFake
+        const intake = yield* SubscriptionIntake
+        const failure: Connector.ObservationFailure = { category: "unavailable", reason: "socket closed", since: yield* DateTime.now }
+        yield* access.observe(subscriptionId, failure)
+        yield* TestClock.adjust("6 minutes")
+        yield* intake.observationFailing(subscriptionId, failure)
+      })
+    const heal = (subscriptionId: Parameters<SubscriptionIntake["Service"]["observationRecovered"]>[0]) =>
+      Effect.gen(function*() {
+        yield* (yield* ConnectorAccessFake).observe(subscriptionId, undefined)
+        yield* (yield* SubscriptionIntake).observationRecovered(subscriptionId)
+      })
+
+    it.effect("holds an outage report while the source may heal, then drops it with no wake when it does", () =>
+      Effect.gen(function*() {
+        const intake = yield* SubscriptionIntake
+        const target = yield* WakeTargetFake
+        const subscription = yield* seed()
+        yield* intake.ingest(subscription.id, { _tag: "Event", event: outage("down") })
+        yield* TestClock.adjust("1 minute")
+        yield* deliverDue
+        expect(yield* target.attempts).toEqual([])
+
+        yield* heal(subscription.id)
+        yield* TestClock.adjust("10 minutes")
+        yield* deliverDue
+
+        expect(yield* target.attempts).toEqual([])
+        expect((yield* reload(subscription)).ackedThrough).toBe(1)
+        expect((yield* wakesOf(subscription)).map((wake) => wake.state)).toEqual(["dropped"])
+      }).pipe(Effect.provide(layer)))
+
+    it.effect("sends an outage report once the source has stayed down past the hold", () =>
+      Effect.gen(function*() {
+        const intake = yield* SubscriptionIntake
+        const target = yield* WakeTargetFake
+        const subscription = yield* seed()
+        yield* intake.ingest(subscription.id, { _tag: "Event", event: outage("down") })
+        yield* TestClock.adjust("5 minutes")
+        yield* deliverDue
+        expect((yield* target.delivered).map((content) => content.pending.map((line) => line.type))).toEqual([["github.unavailable"]])
+
+        yield* heal(subscription.id)
+        expect((yield* reload(subscription)).ackedThrough).toBe(0)
+      }).pipe(Effect.provide(layer)))
+
+    it.effect("a real event lifts the hold, and healing acknowledges only the outage reports ahead of it", () =>
+      Effect.gen(function*() {
+        const intake = yield* SubscriptionIntake
+        const target = yield* WakeTargetFake
+        const subscription = yield* seed()
+        yield* intake.ingest(subscription.id, { _tag: "Event", event: outage("down") })
+        yield* intake.ingest(subscription.id, { _tag: "Event", event: reported("comment") })
+        yield* intake.ingest(subscription.id, { _tag: "Event", event: outage("down-again") })
+        yield* heal(subscription.id)
+        yield* TestClock.adjust("5 seconds")
+        yield* deliverDue
+
+        expect((yield* reload(subscription)).ackedThrough).toBe(1)
+        expect((yield* target.delivered).map((content) => content.pending.map((line) => line.number))).toEqual([[2, 3]])
+        expect((yield* eventsOf(subscription)).map((event) => event.type)).toEqual(["github.unavailable", "tick", "github.unavailable"])
+      }).pipe(Effect.provide(layer)))
+
+    it.effect("drops a queued failing wake when the source heals, keeping its events for an events wake", () =>
+      Effect.gen(function*() {
+        const intake = yield* SubscriptionIntake
+        const target = yield* WakeTargetFake
+        const subscription = yield* seed()
+        yield* failingFor(subscription.id)
+        yield* intake.ingest(subscription.id, { _tag: "Event", event: outage("down") })
+        yield* intake.ingest(subscription.id, { _tag: "Event", event: reported("status") })
+        yield* heal(subscription.id)
+        yield* TestClock.adjust("5 seconds")
+        yield* deliverDue
+        yield* deliverDue
+
+        expect((yield* target.delivered).map((content) => [content.why._tag, content.pending.map((line) => line.number)])).toEqual([
+          ["Events", [2]]
+        ])
+        expect((yield* wakesOf(subscription)).map((wake) => [wake.reason, wake.state])).toEqual([
+          ["failing", "dropped"],
+          ["events", "delivered"]
+        ])
+      }).pipe(Effect.provide(layer)))
+
+    it.effect("a delivered failing wake still gets its recovered wake", () =>
+      Effect.gen(function*() {
+        const target = yield* WakeTargetFake
+        const subscription = yield* seed()
+        yield* failingFor(subscription.id)
+        yield* deliverDue
+        yield* heal(subscription.id)
+        yield* deliverDue
+
+        expect((yield* target.delivered).map((content) => content.why._tag)).toEqual(["Failing", "Recovered"])
+      }).pipe(Effect.provide(layer)))
+  })
 })

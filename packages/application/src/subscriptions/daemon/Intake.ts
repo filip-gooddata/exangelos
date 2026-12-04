@@ -258,16 +258,47 @@ const followRecoveryLocked = (subscription: Subscription.Subscription) =>
 /** Follows the subscription's recovered wake after a delivery attempt frees its queue. */
 export const followRecovery = (id: Ids.SubscriptionId) => Effect.asVoid(withSubscription(id, followRecoveryLocked))
 
+/** The highest event number a wake sent or being sent covered, which the session may already have read. */
+const toldThrough = (wakes: ReadonlyArray<Wake.Wake>) =>
+  wakes.reduce((through, wake) =>
+    wake.state === "delivered" || wake.state === "sending" ? Math.max(through, wake.through) : through, 0)
+
+/**
+ * The source reads again. An outage the session has not heard of yet leaves no trace: a failing wake
+ * still waiting is dropped with the recovered wake it would owe, and outage reports at the head of the
+ * pending events that no sent wake covered are acknowledged. A failing wake already sent gets its
+ * recovered wake, and other events stay pending in order, owing an events wake of their own.
+ */
 const observationRecovered = (id: Ids.SubscriptionId) =>
   withSubscription(id, (subscription) =>
     Effect.gen(function*() {
       const wakes = yield* WakeRepository
-      const failing = Arr.findLast(yield* wakes.list(subscription.id), (wake) =>
+      const all = yield* wakes.list(subscription.id)
+      const failing = Arr.findLast(all, (wake) =>
         wake.reason === "failing" && wake.state !== "dropped" && wake.state !== "replaced")
-      if (Option.isSome(failing) && failing.value.readAgainAt === undefined) {
+      const unsent = Option.filter(failing, (wake) => wake.state === "waiting")
+      if (Option.isSome(unsent)) {
+        yield* wakes.update({ ...unsent.value, state: "dropped" })
+        yield* Effect.logInfo("failing wake dropped as the source healed before it was sent")
+      } else if (Option.isSome(failing) && failing.value.readAgainAt === undefined) {
         yield* wakes.update({ ...failing.value, readAgainAt: yield* DateTime.now })
       }
-      yield* followRecoveryLocked(subscription)
+      const pending = yield* (yield* EventRepository).list(subscription.id, subscription.ackedThrough)
+      const healed = Delivery.healedThrough(subscription, pending, toldThrough(all))
+      const current = Option.match(healed, {
+        onNone: () => subscription,
+        onSome: (through) => Intake.acknowledge(subscription, through)
+      })
+      if (current !== subscription) {
+        yield* commit(Option.some(subscription), { subscription: current, wake: Option.none() })
+        yield* Effect.logInfo("outage reports acknowledged as the source healed").pipe(
+          Effect.annotateLogs("through", current.ackedThrough)
+        )
+      }
+      if (Option.isSome(unsent) && current.ackedThrough < current.lastNumber) {
+        yield* requestWake(current, { _tag: "Events" })
+      }
+      if (Option.isNone(unsent)) yield* followRecoveryLocked(current)
     }))
 
 /** The subscription half's intake, as the connector half's Watch streams and supervision call it. */
