@@ -118,6 +118,12 @@ export const jiraUnavailable = Catalogue.event(eventTypes.jiraUnavailable, {
   payload: Schema.Struct({ subject: Schema.String, failures: Schema.Finite, since: Schema.String, reason: Schema.String })
 })
 
+export const issueMoved = Catalogue.event(eventTypes.issueMoved, {
+  description:
+    "The issue has a new key: it moved to another project or its project key changed. The subscription follows the issue and shows the new key; from is the key before.",
+  payload: Schema.Struct({ issue: Issue, from: Schema.String, to: Schema.String })
+})
+
 export const all = [
   statusChanged,
   commentAdded,
@@ -131,7 +137,8 @@ export const all = [
   commitAdded,
   releaseFound,
   githubUnavailable,
-  jiraUnavailable
+  jiraUnavailable,
+  issueMoved
 ] as const
 
 export type WatchItem = ReturnType<typeof Connector.end>
@@ -149,7 +156,8 @@ const byType: Record<JiraEventType, Catalogue.EventType<any>> = {
   [eventTypes.commitAdded]: commitAdded,
   [eventTypes.releaseFound]: releaseFound,
   [eventTypes.githubUnavailable]: githubUnavailable,
-  [eventTypes.jiraUnavailable]: jiraUnavailable
+  [eventTypes.jiraUnavailable]: jiraUnavailable,
+  [eventTypes.issueMoved]: issueMoved
 }
 
 /** The watch item for a diffed event; its payload is checked against the catalogue as it is encoded. */

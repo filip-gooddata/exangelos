@@ -58,6 +58,8 @@ export class Watch extends Rpc.make("Watch", {
      * item they cannot decode, so the SDK turns Pending into a Cursor for them.
      */
     acceptsPending: Schema.optionalKey(Schema.Boolean),
+    /** The daemon reads Renamed items. Daemons before this field send none, so the SDK drops Renamed for them. */
+    acceptsRenamed: Schema.optionalKey(Schema.Boolean),
     /** When the subscription was created, the same on every Watch call. Daemons before this field send none. */
     createdAt: Schema.optionalKey(Schema.DateTimeUtc)
   },

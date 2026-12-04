@@ -33,6 +33,11 @@ export const WatchItem = Schema.TaggedUnion({
    * for it to appear. Not an event and not a failure; a later Cursor or Event clears it.
    */
   Pending: { reason: Schema.String, cursor: Schema.String },
+  /**
+   * The subject now goes by another name, such as an issue moved to another project. The subscription keeps
+   * its subject and shows this name beside it. Naming the subject itself again clears it. Not an event.
+   */
+  Renamed: { subject: Schema.NonEmptyString },
   End: { reason: Schema.String }
 })
 export type WatchItem = typeof WatchItem.Type

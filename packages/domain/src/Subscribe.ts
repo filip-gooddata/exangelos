@@ -61,7 +61,7 @@ export const similar = (
   const matches = subscriptions.filter((subscription) =>
     Lifecycle.isOpen(subscription) &&
     subscription.connector === candidate.connector &&
-    subscription.subject === candidate.subject &&
+    (subscription.subject === candidate.subject || subscription.renamed === candidate.subject) &&
     sameTarget(candidate.wakeTarget, subscription.wakeTarget)
   )
   const [first, ...rest] = matches

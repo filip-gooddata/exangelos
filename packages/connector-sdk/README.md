@@ -10,6 +10,8 @@ The stored waiting state outlives the stream, so every Watch call, including the
 
 Keep secrets out of the reason anyway; the daemon also scrubs configured secrets and cuts it to 300 characters, as it does for an End reason. To give up, end the stream with `Connector.end(reason)`: the subscribing session gets one ended wake with that reason.
 
+When the subject gets a new name while its identity stays, such as an issue moved to another project, stream `Connector.renamed(subject)` with the subject string a fresh subscribe would name. The daemon shows `<current> (was <subject>)` and keeps everything else; `Connector.renamed` with the original subject clears it. Report the change as one of your own events too, so the agent learns of it. A daemon before Renamed does not send `acceptsRenamed`, and the SDK drops the item for it.
+
 The Watch request's `createdAt` is when the subscription was created, the same on every call including after a daemon restart, so it can serve as the cutoff for a subject that appears later. A daemon before Pending sends neither `createdAt` nor `acceptsPending`; the SDK then hands it each Pending item as a plain Cursor.
 
 ```ts

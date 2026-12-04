@@ -46,11 +46,19 @@ export const Subscription = Schema.Struct({
    * and bounded. Absent once a Cursor or Event follows. Never logged.
    */
   waiting: Schema.optionalKey(Schema.String),
+  /** The subject's current name, from the connector's latest Renamed item, while it differs from `subject`. */
+  renamed: Schema.optionalKey(Schema.NonEmptyString),
   lastNumber: AckedThrough,
   ackedThrough: AckedThrough,
   eventAlerts: Schema.Boolean
 })
 export type Subscription = typeof Subscription.Type
+
+/** The subject as people read it: its current name, followed by the one it was subscribed under once renamed. */
+export const shownSubject = (subscription: { readonly subject: string; readonly renamed?: string | undefined }): string =>
+  subscription.renamed === undefined || subscription.renamed === subscription.subject
+    ? subscription.subject
+    : `${subscription.renamed} (was ${subscription.subject})`
 
 /** A subscription as list reports it: the stored record and, while its source keeps failing, since when. */
 export const Listed = Schema.Struct({

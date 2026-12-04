@@ -27,6 +27,8 @@ interface PollState {
   readonly ended: boolean
   /** Whether this run already re-resolved the route after a 401; the next 401 ends it. */
   readonly recovered: boolean
+  /** The issue key at this run's last good poll; undefined before it. */
+  readonly named?: string
   readonly outage?: { readonly failures: number; readonly since: DateTime.Utc }
   readonly fail?: Connector.SourceFailed
 }
@@ -96,10 +98,12 @@ const read = (watched: Watched, site: JiraSite, cursor: string | undefined) =>
     if (target.kind === "issue") {
       const previous = cursor === undefined ? undefined : yield* decodeIssueCursor(cursor).pipe(Effect.catch(rebaseline))
       const snapshot = yield* client.readIssue({ site, key: target.key, position: issuePosition(previous), fields: options.fields ?? defaultValueFields })
-      const jira = diffIssue({ siteUrl: site.url, previous, snapshot, fields: options.fields, observedAt: yield* DateTime.now })
+      const jira = diffIssue({ siteUrl: site.url, previous, snapshot, subscribedKey: target.key, fields: options.fields, observedAt: yield* DateTime.now })
+      /** The key the daemon last heard: the cursor's, or the subscribed one when the cursor predates keys. */
+      const former = previous?.issueId === snapshot.id ? previous.key ?? target.key : target.key
       const signals = options.github
       if (signals === undefined) {
-        return { events: jira.events, cursor: { ...jira.cursor, github: null, githubFailure: null } }
+        return { events: jira.events, cursor: { ...jira.cursor, github: null, githubFailure: null }, key: snapshot.key, former }
       }
       const issue = { id: snapshot.id, key: snapshot.key, summary: snapshot.summary }
       const token = watched.githubToken
@@ -127,25 +131,31 @@ const read = (watched: Watched, site: JiraSite, cursor: string | undefined) =>
         case "Read":
           return {
             events: [...jira.events, ...outcome.poll.events],
-            cursor: { ...jira.cursor, github: outcome.poll.cursor, githubFailure: null }
+            cursor: { ...jira.cursor, github: outcome.poll.cursor, githubFailure: null },
+            key: snapshot.key,
+            former
           }
         case "Skipped":
-          return jira
+          return { ...jira, key: snapshot.key, former }
         case "Unavailable": {
           const scope = [signals.repo, signals.search, signals.sha ?? ""].join(" ")
           const failure = { scope, reason: outcome.reason }
-          if (jira.cursor.githubFailure?.scope === scope) return { ...jira, cursor: { ...jira.cursor, githubFailure: failure } }
+          if (jira.cursor.githubFailure?.scope === scope) {
+            return { ...jira, cursor: { ...jira.cursor, githubFailure: failure }, key: snapshot.key, former }
+          }
           const episode = jira.cursor.githubFailures + 1
           return {
             events: [...jira.events, unavailableEvent({ issue, repo: signals.repo, reason: outcome.reason, episode, siteUrl: site.url, at: yield* DateTime.now })],
-            cursor: { ...jira.cursor, githubFailure: failure, githubFailures: episode }
+            cursor: { ...jira.cursor, githubFailure: failure, githubFailures: episode },
+            key: snapshot.key,
+            former
           }
         }
       }
     }
     const previous = cursor === undefined ? undefined : yield* decodeJqlCursor(cursor).pipe(Effect.catch(rebaseline))
     const snapshot = yield* client.readJql({ site, jql: target.jql })
-    return diffJql({ siteUrl: site.url, previous, snapshot, observedAt: yield* DateTime.now })
+    return { ...diffJql({ siteUrl: site.url, previous, snapshot, observedAt: yield* DateTime.now }), key: undefined, former: undefined }
   })
 
 const ended = (state: PollState, reason: string): Poll => ({
@@ -189,14 +199,15 @@ const poll = (watched: Watched, state: PollState) => {
       })
     )
   return routed.pipe(
-    Effect.map(({ cursor: after, events }): Poll => {
+    Effect.map(({ cursor: after, events, former, key }): Poll => {
       const next = encodeCursor(after)
-      const items = events.map((event) => toItem(event))
+      const named = key === undefined || key === (state.named ?? former) ? [] : [Connector.renamed(subject({ kind: "issue", key }))]
+      const items = [...named, ...events.map((event) => toItem(event))]
       return {
         items: next === cursor && state.wait !== undefined && state.outage === undefined
           ? items
           : [...items, Connector.cursor(next)],
-        next: { ...reached, cursor: next, wait: defaultPollInterval, ended: false }
+        next: { ...reached, cursor: next, wait: defaultPollInterval, ended: false, ...(key === undefined ? {} : { named: key }) }
       }
     }),
     Effect.catchTags({
@@ -272,6 +283,16 @@ export const defaultValueFields = ["status", "assignee", "resolution", "fixVersi
 
 const Outage = Schema.Struct({ since: Schema.String })
 const CursorOutage = Schema.fromJsonString(Schema.Struct({ outage: Schema.optionalKey(Outage) }))
+const CursorKey = Schema.fromJsonString(Schema.Struct({ key: Schema.optionalKey(Schema.String) }))
+
+/** The issue key the cursor last saw, when the issue has moved since the subscription named it. */
+const movedKey = (target: Target, cursor: string | undefined): Effect.Effect<string | undefined> =>
+  target.kind !== "issue" || cursor === undefined
+    ? Effect.succeed(undefined)
+    : Schema.decodeEffect(CursorKey)(cursor).pipe(
+      Effect.map(({ key }) => key === target.key ? undefined : key),
+      Effect.orElseSucceed(() => undefined)
+    )
 
 const reportedOutage = (cursor: string | undefined) =>
   cursor === undefined
@@ -299,12 +320,13 @@ const failedPoll = (input: Watched, state: PollState, failed: Connector.SourceFa
     const since = DateTime.formatIso(outage.since)
     const cursor = JSON.stringify({ ...(state.cursor === undefined ? {} : JSON.parse(state.cursor)), outage: { since } })
     const { target } = input
+    const moved = yield* movedKey(target, state.cursor)
     const event: JiraEvent = {
       type: eventTypes.jiraUnavailable,
       occurredAt: now,
-      summary: `${label(target)}: Jira polling failed ${outage.failures} times in a row since ${since}: ${failed.reason}`,
+      summary: `${moved === undefined ? label(target) : `${moved} (was ${label(target)})`}: Jira polling failed ${outage.failures} times in a row since ${since}: ${failed.reason}`,
       payload: { subject: subject(target), failures: outage.failures, since, reason: failed.reason },
-      link: target.kind === "issue" ? browseLink(input.site.url, target.key) : input.site.url,
+      link: target.kind === "issue" ? browseLink(input.site.url, moved ?? target.key) : input.site.url,
       dedupeKey: `${subject(target)}:unavailable:${since}`
     }
     return { items: [toItem(event, cursor)], next: { ...stopped, cursor } } satisfies Poll

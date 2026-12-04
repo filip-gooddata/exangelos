@@ -44,6 +44,15 @@ describe("Subscribe", () => {
     expect(Result.isSuccess(Subscribe.similar(others, candidate, [Ids.SubscriptionId.make("sub_a")]))).toBe(true)
   })
 
+  it("rule 3: a renamed subject is similar under its current name as under the one it was subscribed with", () => {
+    const moved = subscription({ id: Ids.SubscriptionId.make("sub_m"), subject: "issue:GDAI-2977", renamed: "issue:CCF-144" })
+    for (const subject of ["issue:GDAI-2977", "issue:CCF-144"]) {
+      expect(failure(Subscribe.similar([moved], { connector: moved.connector, subject, wakeTarget: Option.some(alice) }, []))).toMatchObject({
+        matches: [{ id: "sub_m" }]
+      })
+    }
+  })
+
   it("rule 5: an update applies while the connector reports the same subject, within the lifetime", () => {
     const context = { reportedSubject: "acme/app#123", lastStart: start, now: later(start, "1 day"), limits }
     const updated = Subscribe.update(

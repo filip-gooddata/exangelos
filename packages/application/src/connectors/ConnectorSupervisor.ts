@@ -374,6 +374,7 @@ export const layerConnectorSupervisor: Layer.Layer<
           ...(subscription.cursor === undefined ? {} : { cursor: subscription.cursor }),
           wakeWindow,
           acceptsPending: true,
+          acceptsRenamed: true,
           createdAt: subscription.createdAt
         }).pipe(
           Stream.runForEachWhile((item) =>

@@ -1,6 +1,7 @@
 import { DateTime, Duration } from "effect"
 import type { DaemonContract } from "@exangelos/contracts"
-import type { Event, Connector, Session, Settings, Subscription } from "@exangelos/domain"
+import type { Event, Connector, Session, Settings } from "@exangelos/domain"
+import { Subscription } from "@exangelos/domain"
 import { parameterValue, parametersText, wakeHint } from "./Messages.ts"
 
 const time = (value: DateTime.Utc): string => DateTime.formatIso(value)
@@ -71,7 +72,7 @@ const waiting = (subscription: Subscription.Listed | Subscription.Shown): string
 const subscriptionRow = (subscription: Subscription.Listed): Array<string> => [
   subscription.id,
   subscription.connector,
-  subscription.subject,
+  Subscription.shownSubject(subscription),
   subscription.observation !== undefined
     ? `${stateText(subscription.state)}, failing (${subscription.observation.category})`
     : waiting(subscription) !== undefined
@@ -84,7 +85,7 @@ export const subscription = (subscription: Subscription.Listed | Subscription.Sh
   fields([
     ["Subscription", subscription.id],
     ["Connector", subscription.connector],
-    ["Subject", subscription.subject],
+    ["Subject", Subscription.shownSubject(subscription)],
     ["Intent", subscription.intent],
     ["Parameters", parametersText(subscription.parameters) || undefined],
     ["Event types", subscription.eventTypes?.join(", ") ?? "all"],

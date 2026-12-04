@@ -31,6 +31,8 @@ export const IssueCursor = Schema.Struct({
   v: Schema.Literal(2),
   target: Schema.Literal("issue"),
   issueId: Schema.String,
+  /** The issue's key at the last poll; absent in cursors written before moves were followed. */
+  key: Schema.optionalKey(Schema.String),
   changelog: Position,
   comments: Position,
   github: Schema.NullOr(GitHubCursor),

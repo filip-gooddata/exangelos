@@ -71,7 +71,10 @@ None of these parameters change the subject, so `exangelos update` can change th
 | `release.found` | `<issue id>:github:<repo>:release:<sha>` |
 | `github.unavailable` | `<issue id>:github:unavailable:<outage number>` |
 | `jira.unavailable` | `<subject>:unavailable:<time the outage began>` |
+| `issue.moved` | `<issue id>:key:<key before>:<key after>` |
 | `field.changed` from a value | `<issue id>:value:<change number>:<field id>` |
+
+A subscription follows the issue's id, not its key. When the issue moves to another project or its project key changes, the next poll reports `issue.moved` with the keys before and after, and the subscription keeps its id, cursor and acknowledgements while `list`, `show`, wakes and `jira.unavailable` name it as `issue:CCF-144 (was issue:GDAI-2977)`. Subscribing again with either key finds it as a similar subscription.
 
 Jira events come from the issue's changelog and comments, so a change and its reversal between two polls are both reported. The first poll reports no history.
 

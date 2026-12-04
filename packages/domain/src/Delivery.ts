@@ -5,7 +5,7 @@ import * as Lifecycle from "./Lifecycle.ts"
 import * as ConnectorRules from "./ConnectorRules.ts"
 import type { Limits } from "./Limits.ts"
 import type { Connector } from "./Connector.ts"
-import type { Subscription } from "./Subscription.ts"
+import { shownSubject, type Subscription } from "./Subscription.ts"
 import type { Wake, WakeContent, WakeReason, Why } from "./Wake.ts"
 
 export const retryBase = Duration.seconds(5)
@@ -115,7 +115,7 @@ export const hasSomethingToSayWhen = (wake: Wake, subscription: Subscription, av
 export const content = (subscription: Subscription, why: Why, events: ReadonlyArray<Event>): WakeContent => ({
   subscription: subscription.id,
   connector: subscription.connector,
-  subject: subscription.subject,
+  subject: shownSubject(subscription),
   why,
   pending: events
     .filter((event) => event.number > subscription.ackedThrough)

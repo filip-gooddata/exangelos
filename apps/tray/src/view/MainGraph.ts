@@ -297,7 +297,7 @@ const watchRow = (h: H, model: Model, route: Graph.Route, watch: Watch, context:
   ], [
     h.span([h.Class("graph-watch-marker"), h.AriaHidden(true)], []),
     h.span([h.Class("graph-watch-title")], [Facts.rowLabel(subscription)]),
-    h.span([h.Class("graph-watch-subject")], [subscription.subject]),
+    h.span([h.Class("graph-watch-subject")], [Facts.subjectText(subscription)]),
     h.span([h.Class("graph-watch-facts")], [
       h.span([h.Title(endpoint ?? "")], [endpoint ?? ""]),
       fact ? h.span([h.Class(suspended ? "graph-bad" : "")], [fact]) : null,
