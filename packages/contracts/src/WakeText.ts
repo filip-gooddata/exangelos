@@ -26,8 +26,16 @@ const pauseText = (reason: Subscription.PauseReason, pending: ReadonlyArray<Wake
   }
 }
 
-const endText = (reason: Subscription.EndReason): string =>
-  reason._tag === "MaxEvents" ? "It reached its number of events." : `The connector ended it: ${reason.reason}`
+const endText = (reason: Subscription.EndReason): string => {
+  switch (reason._tag) {
+    case "MaxEvents":
+      return "It reached its number of events."
+    case "Connector":
+      return `The connector ended it: ${reason.reason}`
+    case "TargetGone":
+      return `Its wake target is gone: ${reason.reason}`
+  }
+}
 
 const table = (rows: ReadonlyArray<readonly [string, string]>, indent: string, gap: number): Array<string> => {
   const width = Math.max(...rows.map(([left]) => left.length)) + gap

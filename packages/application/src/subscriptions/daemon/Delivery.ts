@@ -1,4 +1,4 @@
-import { Array as Arr, Cause, Clock, DateTime, Duration, Effect, Option } from "effect"
+import { Array as Arr, Cause, Clock, DateTime, Duration, Effect, Option, Result } from "effect"
 import { Delivery, Lifecycle, ConnectorRules } from "@exangelos/domain"
 import type { Event, Ids, Limits, Connector, Session, Subscription, Wake } from "@exangelos/domain"
 import { eventsForDisplay } from "../eventPreviews.ts"
@@ -7,10 +7,10 @@ import { ConnectorRepository } from "../../ports/ConnectorRepository.ts"
 import type { SettingsStore } from "../../ports/SettingsStore.ts"
 import { SubscriptionRepository } from "../../ports/SubscriptionRepository.ts"
 import { WakeRepository } from "../../ports/WakeRepository.ts"
-import { DeliveryFailed, WakeTarget } from "../../ports/WakeTarget.ts"
+import { DeliveryFailed, type TargetGone, WakeTarget } from "../../ports/WakeTarget.ts"
 import { currentLimits } from "../Limits.ts"
 import type { SubscriptionLocks } from "../Locks.ts"
-import { logAnnotations } from "../Transitions.ts"
+import { type CommitServices, commit, logAnnotations } from "../Transitions.ts"
 import { followRecovery, withSubscription } from "./Intake.ts"
 import { RemovedConnectors } from "../RemovedConnectors.ts"
 import { ConnectorAccess } from "../../seam/ConnectorAccess.ts"
@@ -25,6 +25,7 @@ export type DeliveryServices =
   | SubscriptionLocks
   | RemovedConnectors
   | ConnectorAccess
+  | CommitServices
 
 /**
  * How long one attempt may take before it counts as failed, so a hung session cannot stall delivery. It
@@ -106,6 +107,7 @@ interface Claim {
   readonly wake: Wake.Wake
   readonly session: Session.Target
   readonly content: Wake.WakeContent
+  readonly events: ReadonlyArray<Event.Event>
 }
 
 const findWake = (subscription: Ids.SubscriptionId, id: Ids.WakeId) =>
@@ -134,7 +136,7 @@ const claim = (listed: Wake.Wake, now: DateTime.Utc, limits: Limits.Limits) =>
         }
         const sending: Wake.Wake = { ...wake, state: "sending" }
         yield* wakes.update(sending)
-        return Option.some<Claim>({ wake: sending, session: subscription.wakeTarget, content: decision.content })
+        return Option.some<Claim>({ wake: sending, session: subscription.wakeTarget, content: decision.content, events: pending })
       })),
     Option.flatten
   )
@@ -155,6 +157,24 @@ const settle = (wake: Wake.Wake) =>
       yield* wakes.update(readAgainAt === undefined ? wake : { ...wake, readAgainAt })
     }))
 
+/**
+ * Under the subscription's lock: drops the wake and ends the subscription when the target is gone for
+ * good. The ended subscription owes no wake, since nothing is left to take it; its events stay.
+ */
+const giveUp = (wake: Wake.Wake, gone: TargetGone) =>
+  withSubscription(wake.subscription, (subscription) =>
+    Effect.gen(function*() {
+      const wakes = yield* WakeRepository
+      const current = yield* findWake(wake.subscription, wake.id)
+      if (Option.exists(current, (found) => found.state === "sending")) yield* wakes.update({ ...wake, state: "dropped" })
+      const ended = Lifecycle.end(subscription, { _tag: "TargetGone", reason: gone.reason }, yield* DateTime.now)
+      if (Result.isFailure(ended)) return
+      yield* Effect.uninterruptible(commit(Option.some(subscription), { ...ended.success, wake: Option.none() }))
+      yield* Effect.logWarning("wake target gone; subscription ended").pipe(
+        Effect.annotateLogs({ ...logAnnotations(subscription), error: gone.reason })
+      )
+    }))
+
 const attempt = (listed: Wake.Wake, now: DateTime.Utc, limits: Limits.Limits) =>
   Effect.andThen(attemptOnce(listed, now, limits), followRecovery(listed.subscription))
 
@@ -162,11 +182,11 @@ const attemptOnce = (listed: Wake.Wake, now: DateTime.Utc, limits: Limits.Limits
   Effect.gen(function*() {
     const claimed = yield* claim(listed, now, limits)
     if (Option.isNone(claimed)) return
-    const { content, session, wake } = claimed.value
+    const { content, events, session, wake } = claimed.value
     const sender = yield* WakeTarget
     const started = yield* Clock.currentTimeMillis
     const elapsed = Effect.map(Clock.currentTimeMillis, (now) => now - started)
-    yield* sender.deliver(session, content).pipe(
+    yield* sender.deliver(session, content, { wake: wake.id, events }).pipe(
       Effect.timeoutOrElse({
         duration: deliveryTimeout,
         orElse: () => {
@@ -189,6 +209,7 @@ const attemptOnce = (listed: Wake.Wake, now: DateTime.Utc, limits: Limits.Limits
           Effect.andThen(DateTime.now),
           Effect.flatMap((failedAt) => settle(Delivery.retry(wake, failure.reason, failedAt, limits)))
         )),
+      Effect.catchTag("TargetGone", (gone) => giveUp(wake, gone)),
       Effect.annotateLogs({ connector: content.connector, session: session.sessionId, target: session.harness })
     )
   }).pipe(Effect.annotateLogs({ subscription: listed.subscription, wake: listed.id, reason: listed.reason }))

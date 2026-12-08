@@ -46,6 +46,8 @@ export const stateText = (state: Subscription.State): string => {
     case "Ended":
       return state.reason._tag === "MaxEvents"
         ? "ended (reached its number of events)"
+        : state.reason._tag === "TargetGone"
+        ? `ended: ${state.reason.reason}`
         : `ended by the connector: ${state.reason.reason}`
     case "Cancelled":
       return `cancelled by ${actorText(state.actor)}`

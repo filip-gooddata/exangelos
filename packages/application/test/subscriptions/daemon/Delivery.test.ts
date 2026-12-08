@@ -61,6 +61,24 @@ describe("deliverDue", () => {
       expect(yield* alerts.shown).toEqual([])
     }).pipe(Effect.provide(layer)))
 
+  it.effect("ends the subscription without another wake when its target is gone, keeping its events", () =>
+    Effect.gen(function*() {
+      const intake = yield* SubscriptionIntake
+      const target = yield* WakeTargetFake
+      const subscription = yield* seed()
+      yield* target.goneWith("workflow run r1 is cancelled")
+      yield* intake.ingest(subscription.id, { _tag: "Event", event: reported("a") })
+      yield* TestClock.adjust("5 seconds")
+      yield* deliverDue
+      yield* deliverDue
+
+      const after = yield* reload(subscription)
+      expect(after.state).toEqual({ _tag: "Ended", reason: { _tag: "TargetGone", reason: "workflow run r1 is cancelled" } })
+      expect((yield* wakesOf(subscription)).map((wake) => [wake.reason, wake.state])).toEqual([["events", "dropped"]])
+      expect((yield* target.attempts).length).toBe(1)
+      expect((yield* eventsOf(subscription)).length).toBe(1)
+    }).pipe(Effect.provide(layer)))
+
   it.effect("sends the newer wake in place of a failing one", () =>
     Effect.gen(function*() {
       const intake = yield* SubscriptionIntake

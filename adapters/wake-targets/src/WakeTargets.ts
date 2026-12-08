@@ -2,6 +2,7 @@ import { Cause, Duration, Effect, Layer, Option, Record } from "effect"
 import { ChildProcessSpawner } from "effect/process"
 import { SettingsStore, WakeTarget } from "@exangelos/application"
 import { CommandHarness, Session } from "@exangelos/domain"
+import type { Wake } from "@exangelos/domain"
 import { WakeText } from "@exangelos/contracts"
 import type { Invocation, Outcome, Verdict } from "./Attempt.ts"
 import { quietReason, run } from "./Attempt.ts"
@@ -10,6 +11,7 @@ import * as Codex from "./Codex.ts"
 import * as Command from "./Command.ts"
 import * as Executable from "./Executable.ts"
 import * as T3 from "./T3.ts"
+import * as T3Workflow from "./T3Workflow.ts"
 
 export interface Options {
   /** How long one attempt may run before it counts as failed, for every harness. Default per harness. */
@@ -98,6 +100,24 @@ const t3 = (runner: Runner, sessionId: string, text: string): Effect.Effect<void
     return yield* conclude(last, { _tag: "Failed", reason }, "t3", reason)
   })
 
+/** Checks that the run can still take a signal, then signals its channel. */
+const workflow = (
+  runner: Runner,
+  target: Session.WorkflowRun,
+  content: Wake.WakeContent,
+  delivery: WakeTarget.Delivery | undefined
+): Effect.Effect<void, WakeTarget.DeliveryFailed | WakeTarget.TargetGone> =>
+  Effect.gen(function*() {
+    const address = Session.workflowAddress(target)
+    const shown = yield* outcomeOf(runner, T3Workflow.showInvocation(address.run), T3Workflow.limit)
+    const state = T3Workflow.runState(address.run, shown)
+    if (state._tag === "Gone") return yield* new WakeTarget.TargetGone({ reason: state.reason })
+    if (state._tag === "Unknown") return yield* conclude(shown, state.verdict, "t3-workflow")
+    const id = T3Workflow.signalId(content, delivery?.wake)
+    const value = T3Workflow.signalValue(content, delivery?.events)
+    return yield* attempt(runner, T3Workflow.signalInvocation(address, id, value), T3Workflow.interpret, "t3-workflow", T3Workflow.limit)
+  })
+
 const named = (
   runner: Runner,
   settings: SettingsStore.SettingsStore["Service"],
@@ -131,7 +151,8 @@ export const layer = (
     const run = yield* runner(options)
     const settings = yield* SettingsStore.SettingsStore
     return {
-      deliver: (target, content) => {
+      deliver: (target, content, delivery) => {
+        if (Session.isWorkflowRun(target)) return workflow(run, target, content, delivery)
         if (!Session.isBuiltInTarget(target)) return named(run, settings, target, content)
         const session = target
         switch (session.harness) {

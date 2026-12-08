@@ -13,7 +13,9 @@ export type PauseReason = typeof PauseReason.Type
 
 export const EndReason = Schema.TaggedUnion({
   Connector: { reason: Schema.String },
-  MaxEvents: {}
+  MaxEvents: {},
+  /** The wake target can no longer take wakes, such as a workflow run that has ended. */
+  TargetGone: { reason: Schema.String }
 })
 export type EndReason = typeof EndReason.Type
 

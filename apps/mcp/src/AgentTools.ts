@@ -14,7 +14,7 @@ export class ToolFailure extends Schema.TaggedError<ToolFailure>()("ToolFailure"
 const id = { id: Ids.SubscriptionId }
 
 const SessionTarget = Session.Target.annotate({
-  description: "A session to wake: harness t3, codex or claude-code, or a harness the user defined in Exangelos settings, and its session id"
+  description: "A session to wake: harness t3, codex or claude-code, or a harness the user defined in Exangelos settings, and its session id. For a T3 Code workflow run, harness t3-workflow with session id <run-id>/<workflow>/<channel>"
 })
 
 const target = {

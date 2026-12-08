@@ -1,6 +1,6 @@
 import { Context, Schema } from "effect"
 import type { Effect } from "effect"
-import type { Session, Wake } from "@exangelos/domain"
+import type { Event, Ids, Session, Wake } from "@exangelos/domain"
 
 export class DeliveryFailed extends Schema.TaggedError<DeliveryFailed>()("DeliveryFailed", {
   reason: Schema.String
@@ -10,7 +10,29 @@ export class DeliveryFailed extends Schema.TaggedError<DeliveryFailed>()("Delive
   }
 }
 
+/** The target will never take a wake again, such as a workflow run that has ended or was deleted. */
+export class TargetGone extends Schema.TaggedError<TargetGone>()("TargetGone", {
+  reason: Schema.String
+}) {
+  override get message(): string {
+    return this.reason
+  }
+}
+
+/** What the daemon knows about the wake beyond its text: its id and the full pending events. */
+export interface Delivery {
+  readonly wake: Ids.WakeId
+  readonly events: ReadonlyArray<Event.Event>
+}
+
 export class WakeTarget extends Context.Service<WakeTarget, {
-  /** Renders the wake text and hands it to the session through its harness. */
-  readonly deliver: (session: Session.Target, content: Wake.WakeContent) => Effect.Effect<void, DeliveryFailed>
+  /**
+   * Renders the wake and hands it to the target through its harness. Fails with TargetGone only when
+   * the target says it is gone for good; every other failure is DeliveryFailed and is tried again.
+   */
+  readonly deliver: (
+    target: Session.Target,
+    content: Wake.WakeContent,
+    delivery?: Delivery
+  ) => Effect.Effect<void, DeliveryFailed | TargetGone>
 }>()("@exangelos/application/WakeTarget") {}
