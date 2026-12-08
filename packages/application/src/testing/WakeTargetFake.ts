@@ -1,6 +1,6 @@
 import { Context, Deferred, Effect, Layer, Option, Ref } from "effect"
 import type { Session, Wake } from "@exangelos/domain"
-import { DeliveryFailed, WakeTarget } from "../ports/WakeTarget.ts"
+import { DeliveryFailed, TargetGone, WakeTarget } from "../ports/WakeTarget.ts"
 
 export interface Delivery {
   readonly session: Session.Target
@@ -16,6 +16,8 @@ export class WakeTargetFake extends Context.Service<WakeTargetFake, {
   readonly delivered: Effect.Effect<ReadonlyArray<Wake.WakeContent>>
   /** Every later attempt fails with the reason until `recover`. */
   readonly failWith: (reason: string) => Effect.Effect<void>
+  /** Every later attempt says the target is gone for good, until `recover`. */
+  readonly goneWith: (reason: string) => Effect.Effect<void>
   readonly recover: Effect.Effect<void>
   /** Every later attempt waits, as if the session were slow to answer, until `release`. */
   readonly hold: Effect.Effect<void>
@@ -24,7 +26,7 @@ export class WakeTargetFake extends Context.Service<WakeTargetFake, {
 
 export const layerWakeTarget: Layer.Layer<WakeTarget | WakeTargetFake> = Layer.unwrap(Effect.gen(function*() {
   const attempts = yield* Ref.make<ReadonlyArray<Delivery>>([])
-  const failure = yield* Ref.make(Option.none<string>())
+  const failure = yield* Ref.make(Option.none<{ readonly reason: string; readonly gone: boolean }>())
   const gate = yield* Ref.make(Option.none<Deferred.Deferred<void>>())
   return Layer.merge(
     Layer.succeed(WakeTarget, {
@@ -35,11 +37,11 @@ export const layerWakeTarget: Layer.Layer<WakeTarget | WakeTargetFake> = Layer.u
             Ref.get(failure)
           ),
           Option.match({
-          onNone: () => Ref.update(attempts, (all) => [...all, { session, content }]),
-          onSome: (reason) =>
+          onNone: (): Effect.Effect<void, DeliveryFailed | TargetGone> => Ref.update(attempts, (all) => [...all, { session, content }]),
+          onSome: ({ gone, reason }): Effect.Effect<void, DeliveryFailed | TargetGone> =>
             Effect.andThen(
               Ref.update(attempts, (all) => [...all, { session, content, failure: reason }]),
-              new DeliveryFailed({ reason })
+              Effect.fail<DeliveryFailed | TargetGone>(gone ? new TargetGone({ reason }) : new DeliveryFailed({ reason }))
             )
         }))
     }),
@@ -47,7 +49,8 @@ export const layerWakeTarget: Layer.Layer<WakeTarget | WakeTargetFake> = Layer.u
       attempts: Ref.get(attempts),
       delivered: Effect.map(Ref.get(attempts), (all) =>
         all.filter((attempt) => attempt.failure === undefined).map((attempt) => attempt.content)),
-      failWith: (reason) => Ref.set(failure, Option.some(reason)),
+      failWith: (reason) => Ref.set(failure, Option.some({ reason, gone: false })),
+      goneWith: (reason) => Ref.set(failure, Option.some({ reason, gone: true })),
       recover: Ref.set(failure, Option.none()),
       hold: Effect.flatMap(Deferred.make<void>(), (deferred) => Ref.set(gate, Option.some(deferred))),
       release: Effect.flatMap(Ref.getAndSet(gate, Option.none()), Option.match({

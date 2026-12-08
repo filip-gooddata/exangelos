@@ -30,7 +30,7 @@ export const removeHarness = (actor: Session.Actor, name: Session.HarnessName) =
 
 export const requireKnown = (target: Session.Target | undefined) =>
   Effect.gen(function*() {
-    if (target === undefined || Session.isBuiltInTarget(target)) return
+    if (target === undefined || Session.isBuiltInTarget(target) || Session.isWorkflowRun(target)) return
     const settings: Settings.Settings = yield* Effect.orDie((yield* SettingsStore).read)
     if (!Record.has(settings.harnesses, target.harness)) return yield* new UnknownHarness({ harness: target.harness })
   })

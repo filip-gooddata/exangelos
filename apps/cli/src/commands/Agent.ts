@@ -33,7 +33,7 @@ const untilFlag = Flag.String("until").pipe(
   Flag.optional
 )
 const targetFlag = Flag.String("target").pipe(
-  Flag.withDescription("Wake this session instead of the calling one, as <harness>:<session-id>"),
+  Flag.withDescription("Wake this session instead of the calling one, as <harness>:<session-id>, or signal a T3 Code workflow run as t3-workflow:<run-id>/<workflow>/<channel>"),
   Flag.optional
 )
 const pullOnlyFlag = Flag.Boolean("pull-only").pipe(

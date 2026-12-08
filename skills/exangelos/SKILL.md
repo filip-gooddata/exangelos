@@ -9,7 +9,7 @@ The `exangelos` daemon keeps one subscription per watched subject, polls it, sto
 
 ## Subscribe
 
-Always pass `--intent`: one line, for the human, on why the watch exists. `--target <harness>:<session id>` (`t3`, `claude-code`, `codex`) picks the session to wake; it defaults to the calling session. Quote subjects and values that contain `#`, `[` or spaces. List parameters take a JSON array.
+Always pass `--intent`: one line, for the human, on why the watch exists. `--target <harness>:<session id>` (`t3`, `claude-code`, `codex`) picks the session to wake, and `t3-workflow:<run>/<workflow>/<channel>` a workflow run (below); it defaults to the calling session. Quote subjects and values that contain `#`, `[` or spaces. List parameters take a JSON array.
 
 ```bash
 # A PR you own, driven to merge
@@ -87,6 +87,40 @@ A push needs no new subscription: the subscription follows the new head.
 - Before expiry, run `exangelos renew <sub>` if the watch is still needed. This sets its expiry to one configured lifetime from now (7 days by default) and keeps the same watch, events and acknowledgements. Renewal requires the new expiry to be later than the current one.
 - At expiry, the wake ends with `exangelos resume <sub>`: ack the backlog, then resume if the watch is still needed, or subscribe again with current parameters.
 - A refused credential suspends the subscription and wakes you. Tell the human; reconfiguring the connector is their step.
+
+## Wake a T3 Code workflow run
+
+`--target t3-workflow:<run id>/<workflow>/<channel>` signals a durable T3 Code workflow run instead of waking a session. On each wake the daemon runs `t3 workflow show <run>`, then `t3 workflow signal --workflow <workflow> --channel <channel> --id <id> <json>`. T3 buffers the signal until a `wait` on that channel opens, so each wake reaches exactly one wait, and a retry reuses the id so T3 keeps one copy. The value is `{ source, subscription, connector, subject, reason, why, events: [{ number, type, occurredAt, summary, payload, link }], through, ack }`; `reason` is `Events`, `Paused`, `Expired`, `Ended`, `Cancelled`, `Suspended`, `Failing` or `Recovered`.
+
+Delivery does not acknowledge. Ack in a step once the events are handled; until then, every later signal carries them again, so skip numbers at or below the last one handled. When the run has ended or is gone, the daemon ends the subscription (`ended: workflow run … is cancelled`) and keeps its events. Cancel it in `onEnd` anyway, so it stops at once.
+
+```ts
+import { execFileSync } from "node:child_process";
+const { workflow, step, wait } = T3;
+const exangelos = (...args: string[]) => Effect.sync(() => execFileSync("exangelos", args, { encoding: "utf8" }));
+const Wake = Schema.Struct({ reason: Schema.String, through: Schema.optional(Schema.Number), events: Schema.Array(Schema.Unknown) });
+
+workflow("pr-drive", {
+  input: Schema.Struct({ pr: Schema.String }),
+  onEnd: (_input, end) => exangelos("list", "--all", "--json").pipe(Effect.flatMap((out) => {
+    const open = JSON.parse(out).filter((s: any) => s.wakeTarget?.sessionId?.startsWith(`${end.id}/`) && !["Ended", "Cancelled"].includes(s.state._tag));
+    return Effect.forEach(open, (s: any) => exangelos("cancel", s.id), { discard: true });
+  }))
+}, Effect.fn(function* ({ pr }, run) {
+  const channel = `exangelos-${run.id}`;
+  const sub = yield* step("subscribe", { returns: Schema.String },
+    exangelos("subscribe", "github-pr", pr, "--types", "checks.failed,merge.ready",
+      "--intent", `pr-drive run ${run.id}`, "--target", `t3-workflow:${run.id}/pr-drive/${channel}`, "--json")
+      .pipe(Effect.map((out) => JSON.parse(out).id)));
+  for (let i = 1; ; i++) {
+    const got = yield* wait(`wake-${i}`, { channel, returns: Wake, timeout: "7 days" });
+    if (Option.isNone(got) || got.value.reason === "Ended" || got.value.reason === "Cancelled") return;
+    // handle got.value.events
+    const through = got.value.through;
+    if (through !== undefined) yield* step(`ack-${i}`, { returns: Schema.Void }, Effect.asVoid(exangelos("ack", sub, "--through", String(through))));
+  }
+}));
+```
 
 ## Inspect
 

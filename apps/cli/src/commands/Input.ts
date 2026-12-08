@@ -102,6 +102,6 @@ export const target = (options: {
   return at > 0 && isTarget(session)
     ? Effect.succeed({ _tag: "Session", session })
     : invalid(
-      `"${text}" is not a wake target. Write it as <harness>:<session-id>, where the harness is t3, claude-code, codex or one you defined with \`exangelos settings harness set\`. For a harness you defined, the session id holds only letters, digits and . _ : @ -, and does not start with -.`
+      `"${text}" is not a wake target. Write it as <harness>:<session-id>, where the harness is t3, claude-code, codex or one you defined with \`exangelos settings harness set\`. For a harness you defined, the session id holds only letters, digits and . _ : @ -, and does not start with -. A T3 Code workflow run is t3-workflow:<run-id>/<workflow>/<channel>.`
     )
 }

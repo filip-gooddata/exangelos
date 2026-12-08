@@ -130,6 +130,8 @@ export const stateFact = (
     case "Ended":
       return state.reason._tag === "MaxEvents"
         ? `Ended ${ago(now, stateSince)} after its last allowed event`
+        : state.reason._tag === "TargetGone"
+        ? `Ended ${ago(now, stateSince)}: ${state.reason.reason}`
         : `Ended ${ago(now, stateSince)} by the connector: ${state.reason.reason}`
     case "Cancelled":
       return `Cancelled ${ago(now, stateSince)} by ${actorName(state.actor, titles)}`
