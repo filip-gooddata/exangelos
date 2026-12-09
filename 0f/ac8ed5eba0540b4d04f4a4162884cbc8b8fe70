@@ -1,0 +1,27 @@
+packaging/test/homebrew.test.ts
+  s_94284a1cab9e53::t_396615b8b8323d 31-32
+docs/spec.md
+  s_94284a1cab9e53::t_24e99058e6463b 496
+skills/exangelos/SKILL.md
+  s_94284a1cab9e53::t_1c5b76604ea3de 72
+README.md
+  s_94284a1cab9e53::t_57c18fed3430e7 18
+packaging/src/homebrew.ts
+  s_94284a1cab9e53::t_4c955d366d0f16 54-60
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "cb23b298b53e3a29a88514dc5a53c7dfa032065f",
+  "prompts": {},
+  "sessions": {
+    "s_94284a1cab9e53": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "25d36b95-911d-4c04-acef-fb1ec6f8af70",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    }
+  }
+}
