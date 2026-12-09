@@ -1,0 +1,35 @@
+README.md
+  s_94284a1cab9e53::t_8a1360f12e847e 22
+apps/tray/src/host/Host.ts
+  s_94284a1cab9e53::t_93cbb5d8bdfc75 11
+apps/tray/src/main.ts
+  s_94284a1cab9e53::t_911e9a20c9251b 64
+apps/tray/src/view/Facts.ts
+  s_94284a1cab9e53::t_a3c7e1a5300893 5,428,447-448,450-456
+apps/tray/src/view/Main.ts
+  s_94284a1cab9e53::t_6a6fa4c04ccf40 21,24-29,31,33,97,157
+apps/tray/src/view/Model.ts
+  s_94284a1cab9e53::t_ccef049256077c 6,42-43,98,103
+apps/tray/src/view/PanelView.ts
+  s_94284a1cab9e53::t_e804f5bce03d9f 4,28-29,92
+apps/tray/test/VersionSkew.test.ts
+  s_94284a1cab9e53::t_4c00d176943f99 6-7,21-23,30,32-35,41,44,49-60,70-71,79,92,94-95,102,111,116,129
+docs/spec.md
+  s_94284a1cab9e53::t_b6a2497d1688ed 438
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d6b4588546b8e6341da30c76d1c95aeee73ad1e8",
+  "prompts": {},
+  "sessions": {
+    "s_94284a1cab9e53": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "25d36b95-911d-4c04-acef-fb1ec6f8af70",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    }
+  }
+}
