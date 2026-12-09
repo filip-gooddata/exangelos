@@ -85,6 +85,29 @@ class SourceTests(unittest.TestCase):
             for raw in (SELECTION[1], str(root), 'ab' * 32):
                 self.assertNotIn(raw, first.stdout)
 
+    def test_undefined_file_placeholder_keeps_neighbor_available(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            state = fixture()
+            ts = '1700000001.000002'
+            rows = state['messages'][CHANNEL]
+            query = request(root)
+            placeholder = dict(ts=ts, channel=CHANNEL, files=b'_')
+            rows[ts] = placeholder
+            database(root, state)
+            for previews in (False, True):
+                with self.subTest(previews=previews):
+                    result = self.invoke(dict(query, includePreview=previews))
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    snapshot = json.loads(result.stdout)
+                    self.assertTrue(snapshot['complete'])
+                    self.assertEqual([row['messageTs'] for row in snapshot['messages']], [TIME])
+            for changes in (dict(files=None), dict(channel='C9999999'), dict(type='message')):
+                with self.subTest(changes=changes):
+                    rows[ts] = dict(placeholder, **changes)
+                    database(root, state)
+                    self.assertEqual(self.invoke(query).returncode, 1)
+
     def test_invalid_file_text_keeps_peer_and_reactions(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

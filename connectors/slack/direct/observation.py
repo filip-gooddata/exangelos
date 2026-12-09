@@ -12,6 +12,7 @@ import unicodedata
 connector_dir = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(connector_dir.parent / 'shared' if (connector_dir / 'package.json').is_file() else connector_dir / 'dist'))
 from excerpt import finish_excerpt, mask_secrets
+from projection import UNDEFINED_FILES
 
 
 TIMESTAMP = r'[0-9]{1,20}\.[0-9]{1,10}'
@@ -401,6 +402,8 @@ def snapshot(state, selection, key, *, require_reactions=True, thread_root=None,
                 raise ValueError('incomplete')
             if thread != thread_root or timestamp == thread_root:
                 continue
+        if not require_reactions and message.get('channel') == channel and message.get('files') is UNDEFINED_FILES:
+            continue
         fallback = message.get('text')
         eligible = not hidden and same_team(message, workspace) and excerpt_eligible(message)
         no_caption = 'text' not in message or isinstance(fallback, str) and not fallback.strip()

@@ -4,6 +4,7 @@ import skip_v8
 field_v8=skip_v8.field_v8
 ABSENT_PROFILE = object()
 UNDEFINED_TEXT = object()
+UNDEFINED_FILES = object()
 # Project display layout only in the selected conversations.
 LAYOUT_OBJECTS = {
     'file': {'id': 'fileField', 'name': 'fileField', 'mode': 'fileField', 'file_access': 'fileField',
@@ -126,6 +127,7 @@ class Reader(skip_v8.Reader):
             else:
                 self.pos=start;self.value(depth,'skip')
             return None
+        if role=='files' and tag==ord('_'):return UNDEFINED_FILES
         if role in LAYOUT_LISTS and tag not in (ord('a'),ord('A')):
             self.pos=start;self.value(depth,'skip');return None
         if role in LAYOUT_OBJECTS and tag!=ord('o'):
@@ -156,6 +158,9 @@ class Reader(skip_v8.Reader):
                     if key in out:raise ValueError('duplicate')
                     out[key]=v
             if self.uint()!=count:raise ValueError('count')
+            # Preserve undefined files only on a skeletal attachment row.
+            if role=='layoutMessage' and out.get('files') is UNDEFINED_FILES and out.keys()!={'ts','channel','files'}:
+                out['files']=None
             if role=='layoutMessage' and out.get('text') is UNDEFINED_TEXT:
                 del out['text']
             if role=='accountUser' and out.get('profile') is ABSENT_PROFILE:
