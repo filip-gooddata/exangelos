@@ -57,10 +57,11 @@ const panelHeights = (container: HTMLElement) =>
 
 const main = Effect.gen(function*() {
   const host = yield* Host.Host
-  if ((yield* host.info).smoke) return yield* smoke
+  const info = yield* host.info
+  if (info.smoke) return yield* smoke
   const container = document.getElementById("panel")
   if (container === null) return
-  PanelView.mount(container, yield* Panel.Panel)
+  PanelView.mount(container, yield* Panel.Panel, { app: { version: info.version, platform: info.platform } })
   return yield* panelHeights(container).pipe(
     Stream.runForEach((height) => host.setPanelHeight(height).pipe(
       Effect.retry({ times: 2, schedule: Schedule.spaced("100 millis") }),

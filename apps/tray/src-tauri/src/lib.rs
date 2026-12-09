@@ -109,12 +109,14 @@ fn panel_set_height(
 struct HostInfo {
     smoke: bool,
     platform: &'static str,
+    version: String,
 }
 
 #[tauri::command]
-fn host_info(host: State<'_, Host>) -> HostInfo {
+fn host_info(app: AppHandle, host: State<'_, Host>) -> HostInfo {
     HostInfo {
         smoke: host.smoke,
+        version: app.package_info().version.to_string(),
         platform: if cfg!(target_os = "macos") {
             "macos"
         } else {

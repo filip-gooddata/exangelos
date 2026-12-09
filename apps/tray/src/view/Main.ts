@@ -16,6 +16,24 @@ const titlesOf = (state: Ready): Facts.Titles => Result.getOrElse(Result.map(sta
 const loaded = <A>(section: Result.Result<ReadonlyArray<A>, string>): ReadonlyArray<A> =>
   Result.getOrElse(section, () => [])
 
+const versionNotice = (h: H, skew: Facts.VersionSkew): Html => {
+  const versions = `This app is ${skew.app} and the daemon is ${skew.daemon}.`
+  const macos = skew.platform === "macos"
+  const command = skew.daemonBehind
+    ? skew.startMethod === "homebrew" ? Facts.daemonUpdateCommand : null
+    : macos ? Facts.appUpdateCommand : null
+  const advice = skew.daemonBehind
+    ? "The daemon is behind the app, so it may lack what this app expects. Upgrade and restart it so it matches."
+    : `A newer daemon can send records this app cannot read, so parts of this panel may fail to load. ${
+      macos ? "Update the app and open it again." : "Update the tray package with the installer you used, then open the app again."
+    }`
+  return h.div([h.Class("notice notice-skew"), h.Id("version-skew"), h.Role("status")], [
+    h.p([], [`${versions} ${advice}`]),
+    command === null ? null : h.pre([h.Class("command mono")], [command]),
+    skew.daemonBehind || !macos ? null : h.p([h.Class("notice-aside")], ["Or right-click the tray icon and check for updates."])
+  ])
+}
+
 const failure = (h: H, what: string, section: Result.Result<unknown, string>): Html =>
   Result.isFailure(section) ? h.p([h.Class("home-warning")], [`Could not load ${what}: ${section.failure}`]) : null
 
@@ -76,7 +94,7 @@ const lineIcon = (h: H, className: string, paths: ReadonlyArray<string>) =>
 
 export const footer = (h: H, model: Model): Html => {
   const alerts = connectorAlertCount(model.state)
-  const version = model.state._tag === "Ready" && Result.isSuccess(model.state.status) ? model.state.status.success.version : null
+  const version = model.app?.version ?? null
   return h.footer([h.Class("home-menu")], [
     h.button([h.Type("button"), h.Class("home-menu-item"), h.Id("tray-connectors-button"), h.OnClick(go({ _tag: "Connectors" }))], [
       lineIcon(h, "home-menu-icon", ["M9 3.5v4M15 3.5v4M7 7.5h10v3.5a5 5 0 0 1-10 0ZM12 16v4.5"]),
@@ -136,6 +154,7 @@ export const main = (h: H, model: Model): ReadonlyArray<Html> => {
         footer(h, model)
       ]
     case "Ready": {
+      const skew = Result.isSuccess(state.status) ? Facts.versionSkew(model.app, state.status.success) : null
       const shown = Result.isFailure(state.subscriptions) ? model.lastKnownGraph : null
       const graphState = shown === null ? state : {
         ...state,
@@ -154,6 +173,7 @@ export const main = (h: H, model: Model): ReadonlyArray<Html> => {
         top(h, "Daemon running", true, graph?.cue, graph?.retries),
         h.main([h.Class("body home-body")], [
           ...notices(h, model),
+          skew === null ? null : versionNotice(h, skew),
           failure(h, "subscriptions", state.subscriptions),
           shown === null ? null : h.p([h.Class("home-cached")], ["Showing last known watches and counts."]),
           failure(h, "connectors", state.connectors),

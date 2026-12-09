@@ -457,6 +457,21 @@ summary:focus-visible,
   color: var(--danger);
 }
 
+.notice-skew {
+  background: var(--ember-tint);
+  box-shadow: inset 0 0 0 1px var(--ember-line);
+  color: var(--text);
+}
+
+.notice-skew .command {
+  margin-top: 8px;
+}
+
+.notice-aside {
+  margin-top: 8px;
+  color: var(--text-2);
+}
+
 .notice-done {
   background: var(--done-tint);
   color: var(--done);
@@ -851,6 +866,7 @@ summary:focus-visible,
 .fact-value,
 .load-error,
 .notice-refused,
+.notice-skew,
 .wake .line-quiet {
   user-select: text;
   -webkit-user-select: text;

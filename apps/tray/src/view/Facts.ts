@@ -2,6 +2,7 @@ import type { DaemonContract } from "@exangelos/contracts"
 import type { Alert, Catalogue, Event, Connector, Session, Subscription, Wake } from "@exangelos/domain"
 import { DateTime, Duration } from "effect"
 import type { Detail, ServiceStatus } from "../daemon/DaemonClient.ts"
+import type { AppInfo } from "../host/Host.ts"
 import type { Refusal } from "../state/Panel.ts"
 
 const minute = 60_000
@@ -418,6 +419,41 @@ export const startMethodText: Record<ServiceStatus["startMethod"], string> = {
   "systemd-user": "Started by its systemd user service",
   foreground: "Started in a terminal, in the foreground"
 }
+
+export const appUpdateCommand = "brew upgrade --cask exangelos-app"
+export const daemonUpdateCommand = "brew upgrade exangelos && brew services restart exangelos"
+
+export interface VersionSkew {
+  readonly app: string
+  readonly platform: AppInfo["platform"]
+  readonly daemon: string
+  readonly daemonBehind: boolean
+  readonly startMethod: ServiceStatus["startMethod"]
+}
+
+const versionParts = (version: string): ReadonlyArray<number> => version.split(".").map((part) => Number.parseInt(part, 10) || 0)
+
+const versionBehind = (version: string, other: string): boolean => {
+  const left = versionParts(version)
+  const right = versionParts(other)
+  for (let index = 0; index < Math.max(left.length, right.length); index++) {
+    const delta = (left[index] ?? 0) - (right[index] ?? 0)
+    if (delta !== 0) return delta < 0
+  }
+  return false
+}
+
+/** The app and the daemon run different versions, and which of the two is behind. */
+export const versionSkew = (app: AppInfo | null, status: ServiceStatus): VersionSkew | null =>
+  app === null || app.version === status.version
+    ? null
+    : {
+      app: app.version,
+      platform: app.platform,
+      daemon: status.version,
+      daemonBehind: versionBehind(status.version, app.version),
+      startMethod: status.startMethod
+    }
 
 export interface NeedsYouItem {
   readonly connector: string

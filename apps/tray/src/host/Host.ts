@@ -4,9 +4,11 @@ export type Invoke = (command: string, args?: Record<string, unknown>) => Promis
 
 export const HostInfo = Schema.Struct({
   smoke: Schema.Boolean,
-  platform: Schema.Literals(["macos", "linux"])
+  platform: Schema.Literals(["macos", "linux"]),
+  version: Schema.String
 })
 export type HostInfo = typeof HostInfo.Type
+export type AppInfo = Pick<HostInfo, "version" | "platform">
 
 export class HostCommandFailed extends Schema.TaggedError<HostCommandFailed>()("HostCommandFailed", {
   command: Schema.String,
