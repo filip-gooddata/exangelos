@@ -1,0 +1,21 @@
+apps/tray/src/view/GraphLayout.ts
+  s_f655dede64915a::t_9f0c922c96cb24 308,310,312,314-324,330-351
+apps/tray/test/GraphLayout.test.ts
+  s_f655dede64915a::t_36e24b42babd01 7-21,141-160
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "2329d60eb761b670e01be7e75312611e6e14f100",
+  "prompts": {},
+  "sessions": {
+    "s_f655dede64915a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "eeb03df5-2d26-4073-ad91-897ff286ebcc",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    }
+  }
+}
