@@ -15,3 +15,20 @@ describe("panel height bridge", () => {
     })
   )
 })
+
+describe("host info bridge", () => {
+  it.effect("reads the app's own version from the native host", () =>
+    Effect.gen(function*() {
+      const host = Host.make(() => Promise.resolve({ smoke: false, platform: "macos", version: "0.1.63" }))
+      expect(yield* host.info).toEqual({ smoke: false, platform: "macos", version: "0.1.63" })
+    })
+  )
+
+  it.effect("fails when the native host does not report a version", () =>
+    Effect.gen(function*() {
+      const host = Host.make(() => Promise.resolve({ smoke: false, platform: "macos" }))
+      const failure = yield* Effect.flip(host.info)
+      expect(failure.command).toBe("host_info")
+    })
+  )
+})

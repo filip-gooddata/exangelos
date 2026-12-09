@@ -105,6 +105,7 @@ Version 1 ships six official connectors (github-pr, github-repo, jira, file-watc
 72. As someone installing, I want the daemon to run as a user service through Homebrew when Homebrew installed it, and through its own LaunchAgent or systemd user unit otherwise, so that it fits how I installed it.
 73. As someone installing, I want all files under the XDG directories, with one environment variable that puts everything in a single directory, so that I can run tests or a second install side by side.
 74. As someone installing, I want to register the MCP server in my harness with one command line, so that agents get the tools without extra setup.
+75. As you, I want the panel to tell me when the tray app and the daemon run different versions and how to bring them level, so that a daemon newer than the app, whose records the app cannot read, is explained instead of showing only load errors.
 
 ## Implementation decisions
 
@@ -434,6 +435,7 @@ What the panel shows:
 - A connector's logo always at full opacity, in every row state. Brand rules forbid altering a logo's transparency, so a paused, expired or closed row shows its state by dimming its text, and only a connector shown by its initials dims them too.
 - What needs you: a connector waiting to be enabled, a connector that keeps failing, rejected credentials, an official connector whose checksum does not match. Each raises an alert and is findable in the panel.
 - An unreachable wake target as a quiet fact on its session and on the waiting wake, not in the "needs you" list.
+- The app's own version in the footer beside quit. When the daemon's version differs from the app's, one notice names both versions and the command that brings them level, above the sections' own load errors, which it leaves in place: a daemon newer than the app says to update the app, because the app fails to decode a record kind that only the newer daemon writes (on macOS `brew upgrade --cask exangelos-app`, or check for updates from the tray icon's menu; on Linux, through the installer that installed the package, which the tray's menu says manages updates); a daemon behind the app says to upgrade and restart the daemon (`brew upgrade exangelos && brew services restart exangelos` when Homebrew runs it).
 - Whether the daemon runs, its version and how it started; settings (event alerts on or off globally and per subscription, default limits, and the harnesses you defined, which the panel only lists); quit.
 - An empty state that says only agents subscribe and shows `exangelos subscribe github-pr acme/app#123 --intent "Waiting on checks and review"`.
 

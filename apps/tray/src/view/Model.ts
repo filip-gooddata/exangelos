@@ -3,6 +3,7 @@ import { Duration, Effect, Result, Schema } from "effect"
 import { Command } from "foldkit"
 import type { Update } from "foldkit"
 import { defineMessageUnion } from "foldkit/message"
+import type { AppInfo } from "../host/Host.ts"
 import { type PanelState, type Refusal, Request } from "../state/Panel.ts"
 import { refusalText } from "./Facts.ts"
 
@@ -38,6 +39,8 @@ export const Model = Schema.Struct({
   state: PanelStateSchema,
   now: Schema.Finite,
   screen: Screen,
+  /** This app's version and platform, unknown until the host says. */
+  app: Schema.NullOr(Schema.Struct({ version: Schema.String, platform: Schema.Literals(["macos", "linux"]) })),
   closedOpen: Schema.Boolean,
   lastKnownGraph: Schema.NullOr(ReadyPanelStateSchema),
   arrivals: Schema.Record(Schema.String, Schema.Finite),
@@ -88,10 +91,16 @@ export const Message = defineMessageUnion({
 })
 export type Message = typeof Message.Type
 
-export const initial = (state: PanelState, now: number, screen: Screen = { _tag: "Main" }): Model => ({
+export const initial = (
+  state: PanelState,
+  now: number,
+  screen: Screen = { _tag: "Main" },
+  app: AppInfo | null = null
+): Model => ({
   state,
   now,
   screen,
+  app,
   closedOpen: false,
   graphHarness: null,
   graphExpansion: null,

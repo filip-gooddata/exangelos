@@ -1,6 +1,7 @@
 import { Effect, Schema, Stream } from "effect"
 import { Runtime, Subscription } from "foldkit"
 import type { Html } from "foldkit/html"
+import type { AppInfo } from "../host/Host.ts"
 import { PanelState, type Refusal, type Request } from "../state/Panel.ts"
 import type { Selection } from "./GraphLayout.ts"
 import { connectGraphMotion } from "./GraphMotion.ts"
@@ -24,6 +25,8 @@ export interface Options {
   readonly now?: number
   readonly screen?: Screen
   readonly expandedStation?: Selection
+  /** This app's version, which the footer shows and the daemon's is compared with, and the platform that decides how it updates. */
+  readonly app?: AppInfo
 }
 
 const screen = (h: H, model: Model): ReadonlyArray<Html> => {
@@ -86,7 +89,7 @@ export const mount = (container: HTMLElement | null, source: Source, options: Op
     Model,
     init: () => ({
       model: {
-        ...initial(PanelState.Loading(), options.now ?? Date.now(), options.screen),
+        ...initial(PanelState.Loading(), options.now ?? Date.now(), options.screen, options.app),
         graphExpansion: options.expandedStation ?? null
       }
     }),
