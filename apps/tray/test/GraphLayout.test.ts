@@ -4,6 +4,21 @@ import { crossings, dimensions, layout, pathFor, segment, type Node, type Watch 
 const station = (id: string, pull = false): Node => ({ id, label: id, extra: 0, pull })
 const watch = (id: string, session: string, connector: string, pending = 0): Watch => ({ id, session, connector, pending, latest: 0 })
 
+/** Sloped and vertical pieces of a drawn path, as the line they lie on and their extent along it. */
+const pieces = (path: string) => {
+  let x = 0
+  let y = 0
+  return [...path.matchAll(/([MHVL]) ([\d.]+)(?: ([\d.]+))?/g)].flatMap(([, command, first, second]) => {
+    const [oldX, oldY] = [x, y]
+    x = command === "V" ? x : Number(first)
+    y = command === "H" ? y : Number(second ?? first)
+    if (command === "M" || y === oldY) return []
+    if (x === oldX) return [{ slope: 0, offset: x, lo: Math.min(y, oldY), hi: Math.max(y, oldY) }]
+    const slope = Math.sign((y - oldY) / (x - oldX))
+    return [{ slope, offset: (y - slope * x) / Math.SQRT2, lo: oldX, hi: x }]
+  })
+}
+
 describe("tray graph layout", () => {
   it("orders by degree, keeps pull-only last and puts adjacent ports in destination order", () => {
     const graph = layout(
@@ -122,5 +137,25 @@ describe("tray graph layout", () => {
     expect(gap?.x).toBeLessThan(dimensions.right)
     expect(gap?.y).toBeGreaterThan(30)
     expect(gap?.y).toBeLessThan(130)
+  })
+
+  it("crosses a route it must cross instead of sharing its diagonal", () => {
+    const graph = layout(
+      [{ ...station("T3"), extra: 75 }, station("TW"), station("Pull-only", true)],
+      ["slack", "jira", "github-pr", "teams", "github-repo"].map((id) => station(id)),
+      [
+        watch("a", "T3", "slack"), watch("b", "T3", "jira", 3), watch("c", "T3", "github-pr", 4),
+        watch("d", "T3", "teams"), watch("e", "T3", "github-repo"),
+        watch("f", "TW", "slack"), watch("g", "TW", "jira"), watch("h", "Pull-only", "slack", 1)
+      ],
+      null
+    )
+    const tracks = graph.routes.map((route) => ({ id: route.id, pieces: pieces(pathFor(route)) }))
+    const shared = tracks.flatMap((a, i) => tracks.slice(i + 1).flatMap((b) =>
+      a.pieces.flatMap((p) => b.pieces.filter((q) =>
+        p.slope === q.slope && Math.abs(p.offset - q.offset) < 2 && Math.min(p.hi, q.hi) > Math.max(p.lo, q.lo)
+      ).map(() => [a.id, b.id]))
+    ))
+    expect(shared).toEqual([])
   })
 })

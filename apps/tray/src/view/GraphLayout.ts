@@ -305,15 +305,49 @@ const spaceBends = (routes: ReadonlyArray<Route>): ReadonlyArray<Route> => {
     const available = window.width - 2 * maxRun
     const weights = turns.map(({ part }) => Math.abs(part.y2 - part.y1) > maxRun * 2 ? 1 : 0.25)
     const total = weights.reduce((sum, weight) => sum + weight, 0)
+    const occupied: Array<Track> = []
     let used = 0
-    for (const [rank, { route }] of turns.entries()) {
+    for (const [rank, { part, route }] of turns.entries()) {
       const weight = weights[rank]!
-      placed[route]![index] = { center: window.lo + maxRun + available * (used + weight / 2) / total, maxRun }
+      const preferred = window.lo + maxRun + available * (used + weight / 2) / total
       used += weight
+      // Two tracks drawn on one line read as one. Nudge the later turn until it crosses instead.
+      const shifts = [0, ...Array.from({ length: 8 }, (_, i) => (i % 2 === 0 ? 1 : -1) * Math.ceil((i + 1) / 2))]
+      const candidates = shifts
+        .map((shift) => preferred + shift * lanePitch)
+        .filter((center) => center === preferred || (center >= window.lo + maxRun && center <= window.lo + maxRun + available))
+        .map((center) => ({ center, tracks: tracksFor({ ...part, bend: { center, maxRun } }) }))
+      const choice = candidates.find(({ tracks }) =>
+        !tracks.some((track) => occupied.some((other) => overlaps(track, other, lanePitch)))
+      ) ?? candidates[0]!
+      placed[route]![index] = { center: choice.center, maxRun }
+      occupied.push(...choice.tracks)
     }
   }
   return routes.map((route, index) => ({ ...route, bends: placed[index]! }))
 }
+
+/** A vertical or 45-degree piece of a path, as its perpendicular offset and extent along the line. */
+interface Track {
+  readonly slope: number
+  readonly offset: number
+  readonly lo: number
+  readonly hi: number
+}
+
+const tracksFor = (part: Segment): ReadonlyArray<Track> => {
+  const points = pointsFor(part)
+  return points.slice(1).flatMap(([x, y], i): ReadonlyArray<Track> => {
+    const [oldX, oldY] = points[i]!
+    if (y === oldY) return []
+    if (x === oldX) return [{ slope: 0, offset: x, lo: Math.min(y, oldY), hi: Math.max(y, oldY) }]
+    const slope = Math.sign((y - oldY) / (x - oldX))
+    return [{ slope, offset: (y - slope * x) / Math.SQRT2, lo: oldX, hi: x }]
+  })
+}
+
+const overlaps = (a: Track, b: Track, gap: number): boolean =>
+  a.slope === b.slope && Math.abs(a.offset - b.offset) < gap && Math.min(a.hi, b.hi) > Math.max(a.lo, b.lo)
 
 export const pathFor = (route: Route): string =>
   segmentsFor(route).map((part, index) => segment(part, index === 0)).join(" ")
