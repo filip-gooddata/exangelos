@@ -28,6 +28,8 @@ describe("Homebrew definitions", () => {
     expect(formula).toContain(`bin.install_symlink "exangelos" => "xng"`)
     expect(formula).toContain(`homepage "https://github.com/filip-gooddata/exangelos"`)
     expect(formula).toContain("exangelos skill install")
+    expect(formula).toContain("brew upgrade exangelos exangelos-app")
+    expect(formula).toContain("brew services restart exangelos")
     expect(formula).toContain(`assert_equal "exangelos #{version}", shell_output("#{bin}/xng --version").strip`)
   })
 

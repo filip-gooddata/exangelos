@@ -15,7 +15,7 @@ exangelos skill uninstall
 exangelos skill show               # print it, for any other harness
 ```
 
-It installs to `~/.claude/skills/exangelos` and `~/.agents/skills/exangelos`. Rerun `exangelos skill install` after each upgrade. `brew upgrade exangelos` does not restart the running daemon, so follow it with `brew services restart exangelos`. It leaves an `exangelos` skill it did not write alone unless you pass `--force`.
+It installs to `~/.claude/skills/exangelos` and `~/.agents/skills/exangelos`. Rerun `exangelos skill install` after each upgrade. Upgrade the daemon and the tray app together with `brew upgrade exangelos exangelos-app`, so both run the same version (without the tray app, `brew upgrade exangelos`). `brew upgrade` does not restart the running daemon, so follow it with `brew services restart exangelos`. It leaves an `exangelos` skill it did not write alone unless you pass `--force`.
 
 ## Tray updates
 

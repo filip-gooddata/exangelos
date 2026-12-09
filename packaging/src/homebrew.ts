@@ -51,8 +51,13 @@ ${binaryResource(release, "linux-x64", "      ")}    end
         exangelos skill install
       Rerun it after each upgrade to update the skill.
 
-      brew upgrade exangelos does not restart the running daemon. Restart it
-      after each upgrade so it runs the new version:
+      Upgrade the daemon and the tray app together, so both run the same
+      version:
+        brew upgrade exangelos exangelos-app
+      Without the tray app, run brew upgrade exangelos.
+
+      brew upgrade does not restart the running daemon. Restart it after each
+      upgrade so it runs the new version:
         brew services restart exangelos
     EOS
   end
