@@ -8,7 +8,7 @@ import { SecretStore, type SecretStoreFailed } from "../ports/SecretStore.ts"
 import { ServiceManager } from "../ports/ServiceManager.ts"
 import { SessionTitles } from "../ports/SessionTitles.ts"
 import { SettingsStore } from "../ports/SettingsStore.ts"
-import { ConnectorNotFound } from "../seam/ConnectorAccess.ts"
+import { ConnectorAccess, ConnectorNotFound } from "../seam/ConnectorAccess.ts"
 import { listConnectorAlerts } from "./listConnectorAlerts.ts"
 import { ConnectorSupervisor } from "./ConnectorSupervisor.ts"
 import { redact } from "./redact.ts"
@@ -264,6 +264,8 @@ export const devUnlink = (actor: Session.Actor, name: Ids.ConnectorName) =>
     yield* forget(connector, "dev-unlink", actor)
   }))
 
+export const updateConnectors = (name: Option.Option<Ids.ConnectorName>) => ConnectorAccess.use((access) => access.update(name))
+
 export const getSettings = SettingsStore.use((store) => store.read)
 
 export const setSettings = (actor: Session.Actor, settings: Settings.Settings) =>
@@ -292,6 +294,7 @@ export const management = {
   ConfigureConnector: configureConnector,
   DevLink: devLink,
   DevUnlink: devUnlink,
+  UpdateConnectors: updateConnectors,
   ListConnectorAlerts: listConnectorAlerts,
   GetSettings: getSettings,
   SetSettings: setSettings,

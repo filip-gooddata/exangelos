@@ -244,6 +244,7 @@ export const layerConnectorAccess: Layer.Layer<
     unwatch: supervisor.unwatch,
     rewatch: supervisor.rewatch,
     observation: (subscription) => Effect.sync(() => supervisor.observation(subscription)),
-    reading: (subscription) => Effect.sync(() => supervisor.reading(subscription))
+    reading: (subscription) => Effect.sync(() => supervisor.reading(subscription)),
+    update: () => Effect.succeed({ updated: [], failed: [] })
   })
 }))

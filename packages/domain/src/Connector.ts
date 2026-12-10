@@ -79,3 +79,10 @@ export const Status = Schema.Struct({
   }))
 })
 export type Status = typeof Status.Type
+
+export const UpdateReport = Schema.Struct({
+  updated: Schema.Array(Schema.Struct({ name: ConnectorName, from: Schema.String, to: Schema.String })),
+  failed: Schema.Array(Schema.Struct({ name: ConnectorName, reason: Schema.String })),
+  unreachable: Schema.optionalKey(Schema.String)
+})
+export type UpdateReport = typeof UpdateReport.Type
