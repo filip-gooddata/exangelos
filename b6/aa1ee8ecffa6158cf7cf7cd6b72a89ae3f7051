@@ -1,0 +1,23 @@
+packaging/src/official-keys.ts
+  s_fd09ed20289678::t_1279d4455d2881 19-20
+packaging/test/official-signing.test.ts
+  s_fd09ed20289678::t_bf96bae92a421a 52-60
+packaging/test/release.test.ts
+  s_fd09ed20289678::t_40f9952efbbaba 104,116-120
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "b6aa1ee8ecffa6158cf7cf7cd6b72a89ae3f7051",
+  "prompts": {},
+  "sessions": {
+    "s_fd09ed20289678": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "41e71da2-0732-4665-ba71-35cfd9207492",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    }
+  }
+}
