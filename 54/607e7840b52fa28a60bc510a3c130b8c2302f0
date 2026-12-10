@@ -1,0 +1,43 @@
+.github/scripts/sign-official-connectors.mjs
+  s_467873302e78f0::t_1641a4d0cdc18e 4-5,27,35-36
+apps/cli/e2e/binary.test.ts
+  s_aa14a1fe8b01a1::t_de36e5a3e44680 2,19-33,154-191,308,310-316,325-328,753,792-832
+apps/cli/e2e/digest.ts
+  s_aa14a1fe8b01a1::t_be81fc93177212 1-15
+docs/spec.md
+  s_1b88dc91b342f3::t_5cc0079576138e 500
+packaging/test/official-signing.test.ts
+  s_aa14a1fe8b01a1::t_94d702a493ccd2 26,31,34,36,39,44-47,50,55
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "54607e7840b52fa28a60bc510a3c130b8c2302f0",
+  "prompts": {},
+  "sessions": {
+    "s_1b88dc91b342f3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2607a-a8f8-7211-a6c2-5f4f9d773320",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    },
+    "s_467873302e78f0": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a26073-19e3-7443-8599-0ddf3144a83f",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    },
+    "s_aa14a1fe8b01a1": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "28c16852-0903-499f-96a8-3fba7d7fd711",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    }
+  }
+}

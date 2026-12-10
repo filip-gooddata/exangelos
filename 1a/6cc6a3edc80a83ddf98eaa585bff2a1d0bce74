@@ -1,0 +1,63 @@
+.github/workflows/build-release.yml
+  s_fd09ed20289678::t_79a0f6463a83e0 12-16,19-20,37,46-47,72,121-139
+.github/workflows/release.yml
+  s_fd09ed20289678::t_a34464fd8b4d82 1-3,61
+apps/cli/build.ts
+  s_fd09ed20289678::t_dada22ca761778 14-16,40-44
+apps/cli/e2e/binary.test.ts
+  s_fd09ed20289678::t_29c828cab06463 254-256,265
+docs/spec.md
+  s_fd09ed20289678::t_ed9224e5e81c0b 496,499
+packaging/package.json
+  s_fd09ed20289678::t_5a19b7fb7b1c9b 18,20-22
+packaging/src/binaries.ts
+  s_fd09ed20289678::t_fa655abdad0a72 7,15-16,54-56
+packaging/src/cli/build-connectors.ts
+  s_fd09ed20289678::t_cc550e917732fa 2,7,13-15,21-25,27
+packaging/src/cli/build-release.ts
+  s_fd09ed20289678::t_91cf5b38b0e203 10,23-24,40-41
+packaging/src/connector-archives.ts
+  s_fd09ed20289678::t_4e3aef1e6cef72 5,22-38,150,158-167,170,175-177,179
+packaging/src/official-keys.ts
+  s_fd09ed20289678::t_f8e44a74f41483 1-26
+packaging/src/release.ts
+  s_fd09ed20289678::t_392f1c5d592ddf 6,13,26-27,43-47,52-53
+packaging/test/connector-archives.test.ts
+  s_fb969a1449b914::t_81e30a29354d43 7-16,20-21,27,42,46-55
+packaging/test/fixtures/stand-in-build.ts
+  s_fd09ed20289678::t_00b5dc4d34354c 13-15,31-32
+packaging/test/fixtures/stand-in-entry.ts
+  s_fd09ed20289678::t_58ae19208fd5b6 3-4,9,14-15
+packaging/test/official-signing.test.ts
+  s_fd09ed20289678::t_8ae71d10299b1a 1-102
+packaging/test/release.test.ts
+  s_fd09ed20289678::t_4fb08910821107 2,6-10,17,23-24,30,51-71,96-118,149-150,152,160,164-165
+packaging/test/workflow.test.ts
+  s_fd09ed20289678::t_c19173dde1b9cd 64,88-89,107-136
+pnpm-lock.yaml
+  s_fd09ed20289678::t_5fb95ed5accef8 1001-1003,1007-1010
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "1a6cc6a3edc80a83ddf98eaa585bff2a1d0bce74",
+  "prompts": {},
+  "sessions": {
+    "s_fb969a1449b914": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "838df372-9153-4785-9c36-8d586c4b75a9",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    },
+    "s_fd09ed20289678": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "41e71da2-0732-4665-ba71-35cfd9207492",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    }
+  }
+}
