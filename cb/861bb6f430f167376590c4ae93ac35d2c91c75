@@ -1,0 +1,63 @@
+GLOSSARY.md
+  s_f43dc1c127afa4::t_655ad1abf4bd4b 72,80,125-128
+apps/cli/src/commands/Agent.ts
+  s_f43dc1c127afa4::t_717cd8ed14f1aa 39-47,95,127-128,147-148,160,166-167,171,178
+apps/cli/src/render/Text.ts
+  s_f43dc1c127afa4::t_a3b974decd6356 103
+apps/cli/test/agent.test.ts
+  s_f43dc1c127afa4::t_beb9b798c7cd0d 26-34
+apps/mcp/src/AgentTools.ts
+  s_f43dc1c127afa4::t_e611ba3a016967 35-40,79,87-88
+apps/tray/src/view/Subscription.ts
+  s_f43dc1c127afa4::t_163767b2ad81bd 159
+docs/spec.md
+  s_f43dc1c127afa4::t_8cee2cefb04659 209,216,220,383-384
+packages/application/src/subscriptions/Wakes.ts
+  s_f43dc1c127afa4::t_60d82acfdcb2b5 2,11-12,19
+packages/application/src/subscriptions/useCases/subscribe.ts
+  s_f43dc1c127afa4::t_16b01063d4ecbe 22,67-68
+packages/application/src/subscriptions/useCases/update.ts
+  s_f43dc1c127afa4::t_9a9f6666d574db 16,54
+packages/application/src/subscriptions/useCases/wait.ts
+  s_f43dc1c127afa4::t_baaf9114dede57 2-3,50-52
+packages/application/test/subscriptions/daemon/Delivery.test.ts
+  s_f43dc1c127afa4::t_9b92a4c7d12e1d 190,211
+packages/application/test/subscriptions/daemon/Intake.test.ts
+  s_f43dc1c127afa4::t_5b0aebcf209ee1 147,152-154,165,176
+packages/application/test/subscriptions/endToEnd.test.ts
+  s_f43dc1c127afa4::t_58ffdfd237e58a 55,105-137,148,202,271
+packages/application/test/subscriptions/useCases/useCases.test.ts
+  s_f43dc1c127afa4::t_653ce36ccbc800 181,194,215
+packages/contracts/src/DaemonContract.ts
+  s_f43dc1c127afa4::t_fe460ced11c7e3 116,140-141
+packages/domain/src/Delivery.ts
+  s_f43dc1c127afa4::t_5f4094ba68c48a 8-9,96
+packages/domain/src/Lifecycle.ts
+  s_f43dc1c127afa4::t_c4bc557a3612af 30,54-55
+packages/domain/src/Subscribe.ts
+  s_f43dc1c127afa4::t_8c3fea00df53a6 80,100-101,111-112
+packages/domain/src/Subscription.ts
+  s_f43dc1c127afa4::t_efcfebad0cf25b 55-57,61-62
+packages/domain/src/Wake.ts
+  s_f43dc1c127afa4::t_90db71b264147c 10-13
+packages/domain/test/Delivery.test.ts
+  s_f43dc1c127afa4::t_c80faea4349d57 98,101-107
+skills/exangelos/SKILL.md
+  s_f43dc1c127afa4::t_139944fdc33b47 61,73,90
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "cb861bb6f430f167376590c4ae93ac35d2c91c75",
+  "prompts": {},
+  "sessions": {
+    "s_f43dc1c127afa4": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "937e4d8f-fc0f-4e8b-9ea6-eba43e8c989f",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    }
+  }
+}
