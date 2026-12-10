@@ -89,7 +89,7 @@ export const layerConnectorFiles = (known: ReadonlyArray<Official>): Layer.Layer
           })
       }),
       Layer.succeed(OfficialConnectorSource, {
-        known,
+        offered: () => Effect.succeed({ connectors: known }),
         fetch: (official) =>
           Effect.flatMap(Ref.get(files), (f) => {
             const connector = f.releases.get(official.name)

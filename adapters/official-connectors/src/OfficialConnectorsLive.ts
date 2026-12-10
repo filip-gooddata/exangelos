@@ -1,10 +1,14 @@
 import * as Fs from "node:fs/promises"
+import * as Os from "node:os"
 import * as Path from "node:path"
 import * as Url from "node:url"
-import { Cause, Effect, Layer, Option, Schema } from "effect"
+import { Cause, Effect, Layer, Option, Ref, Schema, Semaphore } from "effect"
+import { HttpClient } from "effect/http"
 import { OfficialConnectorSource, ConnectorImportSource, SettingsStore } from "@exangelos/application"
-import { NamedImport } from "@exangelos/connector-import"
+import { download, NamedImport } from "@exangelos/connector-import"
 import { Redact } from "@exangelos/logging"
+import * as Catalog from "./Catalog.ts"
+import { merge } from "./Offers.ts"
 
 /** The release file of an official connector: a gzip tar with `connector.json` at its root. */
 const safeUrl = (link: string) => {
@@ -12,17 +16,25 @@ const safeUrl = (link: string) => {
   return url !== undefined && (url.protocol === "https:" || url.protocol === "http:") ? url.origin + url.pathname : "[url]"
 }
 
-export const archiveName = (official: OfficialConnectorSource.Official) => `${official.name}-${official.version}.tar.gz`
+export const archiveName = (official: OfficialConnectorSource.Official) =>
+  official.archive?.file ?? `${official.name}-${official.version}.tar.gz`
+
+export const listFileName = "official-connectors.json"
 
 /**
  * Official connectors from the local folder the `officialConnectorFolder` setting names, or else from the
- * release files under `releaseUrl`. Either way the archive goes through the import port, so it gets
- * the same checks as any other archive. A `file://` release address reads the release files from
- * that folder. A binary built without a release address fetches only from the setting's folder.
+ * release files under the address their entry names, or `releaseUrl` for those built with this binary.
+ * Either way the archive goes through the import port, so it gets the same checks as any other archive. A
+ * `file://` release address reads the release files from that folder. A binary built without a release
+ * address fetches only from the setting's folder. The signed list at `listUrl` is read with `keys`;
+ * without either, only the connectors built with this binary are offered.
  */
 export const layer = (options: {
   readonly known: ReadonlyArray<OfficialConnectorSource.Official>
   readonly releaseUrl: string | undefined
+  readonly listUrl?: string | undefined
+  readonly keys?: ReadonlyArray<Catalog.TrustedKey>
+  readonly protocols: ReadonlyArray<number>
 }) =>
   Layer.effect(
     OfficialConnectorSource.OfficialConnectorSource,
@@ -38,9 +50,71 @@ export const layer = (options: {
         }).pipe(Effect.as<ConnectorImportSource.Source>({ _tag: "ArchiveFile", path }))
       }
 
+      const http = yield* HttpClient.HttpClient
+      const keys = options.keys ?? []
+      const lastGood = yield* Ref.make<Option.Option<Catalog.Payload>>(Option.none())
+      const reading = yield* Semaphore.make(1)
+
+      const readSigned = (url: string) =>
+        Effect.gen(function*() {
+          const directory = yield* Effect.acquireRelease(
+            Effect.promise(() => Fs.mkdtemp(Path.join(Os.tmpdir(), "exangelos-list-"))),
+            (made) => Effect.promise(() => Fs.rm(made, { recursive: true, force: true }))
+          )
+          const file = Path.join(directory, listFileName)
+          yield* Effect.mapError(
+            Effect.provideService(download(url, file, Catalog.maxBytes), HttpClient.HttpClient, http),
+            (refused) => refused.reason
+          )
+          const text = yield* Effect.tryPromise({ try: () => Fs.readFile(file, "utf8"), catch: () => "the signed list could not be read back" })
+          return yield* Catalog.open(text, keys)
+        }).pipe(Effect.scoped)
+
+      const readFromFolder = (folder: string) =>
+        Effect.tryPromise({ try: () => Fs.readFile(Path.join(folder, listFileName), "utf8"), catch: () => undefined }).pipe(
+          Effect.option,
+          Effect.flatMap(Option.match({
+            onNone: () => Effect.succeed<Option.Option<Catalog.Payload>>(Option.none()),
+            onSome: (text) => Effect.map(Catalog.openUnsigned(text), Option.some)
+          }))
+        )
+
+      const offered = (fresh: boolean): Effect.Effect<OfficialConnectorSource.Offer> =>
+        reading.withPermit(Effect.gen(function*() {
+          const folder = yield* Effect.map(settings.read, (current) => current.officialConnectorFolder).pipe(
+            Effect.orElseSucceed(() => undefined)
+          )
+          const offer = (list: Option.Option<Catalog.Payload>, unreachable?: string): OfficialConnectorSource.Offer => ({
+            connectors: merge(options.known, list, options.protocols),
+            ...(unreachable === undefined ? {} : { unreachable })
+          })
+          if (folder !== undefined) {
+            return yield* readFromFolder(folder).pipe(
+              Effect.match({ onFailure: (reason) => offer(Option.none(), `${listFileName} in ${folder}: ${reason}`), onSuccess: (list) => offer(list) })
+            )
+          }
+          if (options.listUrl === undefined || keys.length === 0) return offer(Option.none())
+          const cached = yield* Ref.get(lastGood)
+          if (!fresh) return offer(cached)
+          return yield* readSigned(options.listUrl).pipe(
+            Effect.matchEffect({
+              onFailure: (reason) =>
+                Effect.logWarning("official connector list not read", Cause.fail(Redact.sanitise(reason))).pipe(
+                  Effect.as(offer(cached, Redact.sanitise(reason)))
+                ),
+              onSuccess: (payload) =>
+                Effect.logDebug("official connector list read").pipe(
+                  Effect.annotateLogs({ release: payload.release, connectors: payload.connectors.length }),
+                  Effect.andThen(Ref.set(lastGood, Option.some(payload))),
+                  Effect.as(offer(Option.some(payload)))
+                )
+            })
+          )
+        }))
+
       const source = (official: OfficialConnectorSource.Official, folder: string | undefined) => {
         const file = archiveName(official)
-        const releaseUrl = options.releaseUrl
+        const releaseUrl = official.archive?.base ?? options.releaseUrl
         if (folder !== undefined) return inFolder(folder, file)
         if (releaseUrl === undefined) {
           return Effect.fail(`this binary names no release address; point the officialConnectorFolder setting at a folder holding ${file}`)
@@ -110,6 +184,6 @@ export const layer = (options: {
           }))
         )
 
-      return { known: options.known, fetch, replace, restore, discard, kept }
+      return { offered, fetch, replace, restore, discard, kept }
     })
   )

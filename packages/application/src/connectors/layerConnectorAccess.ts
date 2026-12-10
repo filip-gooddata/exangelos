@@ -1,5 +1,5 @@
 import { Cause, Clock, DateTime, Duration, Effect, Layer, Option, Ref } from "effect"
-import { type Ids, type Connector, ConnectorRules, Refusal, type Session, Subscribe } from "@exangelos/domain"
+import { type Ids, type Connector, ConnectorRules, Refusal, type Session, Subscribe, Version } from "@exangelos/domain"
 import { AlertSink } from "../ports/AlertSink.ts"
 import { type Earlier, OfficialConnectorSource, type Official } from "../ports/OfficialConnectorSource.ts"
 import { ConnectorDirectory } from "../ports/ConnectorDirectory.ts"
@@ -9,12 +9,13 @@ import { ConnectorSupervisor } from "./ConnectorSupervisor.ts"
 
 /**
  * Fetches an official connector on first use, records it, and enables it when its digest matches the
- * checksum the binary carries. A mismatch keeps it inert, raises the alert and fails.
+ * one the signed list or this binary names for it. A mismatch keeps it inert, raises the alert and fails.
  */
 export const fetchOfficial = (actor: Session.Actor, name: Ids.ConnectorName) =>
   Effect.gen(function*() {
     const source = yield* OfficialConnectorSource
-    const official = source.known.find((known) => known.name === name)
+    const offer = yield* source.offered(true)
+    const official = offer.connectors.find((offered) => offered.name === name)
     if (official === undefined) return yield* new ConnectorNotFound({ connector: name })
     const placed = yield* source.fetch(official)
     const installed = yield* Effect.mapError(
@@ -38,7 +39,7 @@ export const fetchOfficial = (actor: Session.Actor, name: Ids.ConnectorName) =>
     if (Option.isSome(alert)) {
       const unavailable = new Refusal.ConnectorUnavailable({
         connector: name,
-        problem: "its checksum does not match the one this binary carries"
+        problem: "its checksum does not match the one its release names"
       })
       yield* Effect.logError("official connector digest mismatch", Cause.fail(unavailable)).pipe(
         Effect.annotateLogs({ expected: official.digest, actual: installed.digest, trust: connector.trust })
@@ -52,14 +53,15 @@ export const fetchOfficial = (actor: Session.Actor, name: Ids.ConnectorName) =>
     yield* supervisor.restart(name)
   }).pipe(Effect.annotateLogs({ connector: name }))
 
-/** An official record the binary now carries in another version, or with another digest. */
+/** An official record that is not newer than the offered connector but has another version or digest. */
 const outdated = (connector: Connector.Connector, official: Official) =>
   connector.origin._tag === "Official" &&
+  !Version.isNewer(connector.version, official.version) &&
   (connector.origin.version !== official.version || connector.digest !== official.digest)
 
 /**
- * Replaces an installed official connector whose version or digest differs from the one this binary
- * carries. The new copy goes in only once its digest matches; the record keeps its trust, configuration
+ * Replaces an installed official connector whose version or digest differs from the one offered, unless
+ * the installed one is newer. The new copy goes in only once its digest matches; the record keeps its trust, configuration
  * and subscriptions, so a disabled connector is refreshed and stays disabled. When the fetch, the check or
  * the start fails, or the refresh is interrupted, the earlier copy and record come back and the failure is
  * returned for a later retry. The earlier version and digest are kept with the earlier copy until the
@@ -171,8 +173,15 @@ export const refreshOfficial = (official: Official) =>
     Effect.annotateLogs({ connector: official.name })
   )
 
-/** How long after a failed refresh the same version is tried again on use. Daemon start always tries. */
+/** How long after a first failed refresh the same version is tried again; each further failure doubles it, up to `refreshRetryCeiling`. */
 export const refreshRetryAfter = Duration.minutes(10)
+export const refreshRetryCeiling = Duration.hours(6)
+
+/** How often the signed list of official connectors is read again. */
+export const checkEvery = Duration.hours(1)
+
+const retryWindow = (failures: number) =>
+  Math.min(Duration.toMillis(refreshRetryAfter) * 2 ** (failures - 1), Duration.toMillis(refreshRetryCeiling))
 
 /** The real ConnectorAccess over the supervisor. */
 export const layerConnectorAccess: Layer.Layer<
@@ -184,26 +193,74 @@ export const layerConnectorAccess: Layer.Layer<
   const repository = yield* ConnectorRepository
   const context = yield* Effect.context<OfficialConnectorSource | ConnectorDirectory | AlertSink | ConnectorSupervisor | ConnectorRepository>()
   const officialSource = yield* OfficialConnectorSource
-  const known = officialSource.known
-  const failedAt = yield* Ref.make(new Map<string, number>())
+  const failures = yield* Ref.make(new Map<string, { readonly count: number; readonly at: number }>())
 
-  /** Refreshes one official connector, at most once per retry window after a failure unless `always`. */
-  const refresh = (official: Official, always: boolean) =>
+  /**
+   * Refreshes one official connector. Unless `always`, a version that failed is left alone for a window that
+   * doubles with each failure. Gives the reason when it could not be refreshed.
+   */
+  const refresh = (official: Official, always: boolean): Effect.Effect<Option.Option<string>> =>
     Effect.gen(function*() {
       const key = `${official.name}@${official.version}@${official.digest}`
       const now = yield* Clock.currentTimeMillis
-      const last = (yield* Ref.get(failedAt)).get(key)
-      if (!always && last !== undefined && now - last < Duration.toMillis(refreshRetryAfter)) return
-      yield* refreshOfficial(official).pipe(
-        Effect.tap(() => Ref.update(failedAt, (m) => { const next = new Map(m); next.delete(key); return next })),
-        Effect.catch(() => Ref.update(failedAt, (m) => new Map(m).set(key, now))),
+      const earlier = (yield* Ref.get(failures)).get(key)
+      if (!always && earlier !== undefined && now - earlier.at < retryWindow(earlier.count)) return Option.none<string>()
+      return yield* refreshOfficial(official).pipe(
+        Effect.as(Option.none<string>()),
+        Effect.tap(() => Ref.update(failures, (m) => { const next = new Map(m); next.delete(key); return next })),
+        Effect.catch((failed) =>
+          Effect.as(
+            Ref.update(failures, (m) => new Map(m).set(key, { count: (earlier?.count ?? 0) + 1, at: now })),
+            Option.some(failed.problem)
+          )),
         Effect.provide(context)
       )
     })
 
+  const checkOffered = (always: boolean) =>
+    Effect.flatMap(officialSource.offered(true), (offer) =>
+      Effect.forEach(offer.connectors, (official) => refresh(official, always), { discard: true }))
+
   yield* Effect.forkScoped(
-    Effect.andThen(supervisor.started, Effect.forEach(known, (official) => refresh(official, true), { discard: true }))
+    Effect.andThen(
+      supervisor.started,
+      Effect.andThen(checkOffered(true), Effect.forever(Effect.andThen(Effect.sleep(checkEvery), checkOffered(false))))
+    )
   )
+
+  const isOfficial = (connector: Connector.Connector) => connector.origin._tag === "Official"
+
+  const update = (name: Option.Option<Ids.ConnectorName>) =>
+    Effect.gen(function*() {
+      const installed = yield* repository.list
+      const targets = Option.match(name, {
+        onNone: () => installed.filter(isOfficial),
+        onSome: (wanted) => installed.filter((connector) => connector.name === wanted)
+      })
+      if (Option.isSome(name) && targets.length === 0) return yield* new ConnectorNotFound({ connector: name.value })
+      const offer = yield* officialSource.offered(true)
+      const outcomes = yield* Effect.forEach(targets, (before) =>
+        Effect.gen(function*() {
+          if (!isOfficial(before)) {
+            return { _tag: "Failed", name: before.name, reason: "it is not an official connector; import it again to update it" } as const
+          }
+          const official = offer.connectors.find((candidate) => candidate.name === before.name)
+          if (official === undefined) return undefined
+          const failure = yield* refresh(official, true)
+          if (Option.isSome(failure)) return { _tag: "Failed", name: before.name, reason: failure.value } as const
+          const after = yield* repository.find(before.name)
+          return Option.exists(after, (now) => now.version !== before.version || now.digest !== before.digest)
+            ? { _tag: "Updated", name: before.name, from: before.version, to: Option.getOrThrow(after).version } as const
+            : undefined
+        }))
+      const report: Connector.UpdateReport = {
+        updated: outcomes.flatMap((outcome) =>
+          outcome?._tag === "Updated" ? [{ name: outcome.name, from: outcome.from, to: outcome.to }] : []),
+        failed: outcomes.flatMap((outcome) => outcome?._tag === "Failed" ? [{ name: outcome.name, reason: outcome.reason }] : []),
+        ...(offer.unreachable === undefined ? {} : { unreachable: offer.unreachable })
+      }
+      return report
+    })
 
   return ConnectorAccess.of({
     describe: (actor, name, request) =>
@@ -212,7 +269,8 @@ export const layerConnectorAccess: Layer.Layer<
           yield* supervisor.exclusiveFor(name, Effect.gen(function*() {
             if (Option.isNone(yield* repository.find(name))) {
               // Rollback state left by an official copy removed since belongs to no record now.
-              const official = known.find((candidate) => candidate.name === name)
+              const offer = yield* officialSource.offered(false)
+              const official = offer.connectors.find((candidate) => candidate.name === name)
               if (official !== undefined) {
                 yield* Effect.mapError(officialSource.discard(official), (failed) =>
                   new Refusal.ConnectorUnavailable({ connector: name, problem: failed.reason }))
@@ -221,7 +279,8 @@ export const layerConnectorAccess: Layer.Layer<
             }
           }))
         } else {
-          const official = known.find((candidate) => candidate.name === name)
+          const offer = yield* officialSource.offered(false)
+          const official = offer.connectors.find((candidate) => candidate.name === name)
           if (official !== undefined) yield* refresh(official, false)
         }
         const process = yield* supervisor.ready(name)
@@ -245,6 +304,6 @@ export const layerConnectorAccess: Layer.Layer<
     rewatch: supervisor.rewatch,
     observation: (subscription) => Effect.sync(() => supervisor.observation(subscription)),
     reading: (subscription) => Effect.sync(() => supervisor.reading(subscription)),
-    update: () => Effect.succeed({ updated: [], failed: [] })
+    update
   })
 }))

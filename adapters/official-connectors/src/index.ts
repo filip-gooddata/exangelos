@@ -1,1 +1,2 @@
-export { archiveName, layer } from "./OfficialConnectorsLive.ts"
+export { archiveName, layer, listFileName } from "./OfficialConnectorsLive.ts"
+export { TrustedKey } from "./Catalog.ts"

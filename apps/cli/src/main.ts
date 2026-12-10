@@ -24,7 +24,9 @@ const client = Entry.daemonClient(SessionHeaders.detect(process.env), Entry.serv
 const daemon = {
   ...Daemon.platformChoices(machine),
   officialConnectors: Build.officialConnectors,
-  releaseUrl: Build.releaseUrl
+  releaseUrl: Build.releaseUrl,
+  officialListUrl: Build.officialListUrl,
+  officialKeys: Build.officialKeys
 }
 
 Stdio.Stdio.use(({ args }) => Effect.flatMap(args, Entry.run({ version: Build.version, client, daemon }))).pipe(

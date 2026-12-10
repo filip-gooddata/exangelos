@@ -50,6 +50,8 @@ export interface Choices {
 export interface Options extends Choices {
   readonly officialConnectors: ReadonlyArray<unknown>
   readonly releaseUrl: string | undefined
+  readonly officialListUrl?: string | undefined
+  readonly officialKeys?: ReadonlyArray<unknown> | undefined
   readonly runtime?: StdioConnectorRuntime.Options | undefined
   readonly version?: string | undefined
 }
@@ -106,10 +108,21 @@ const database = Layer.unwrap(
 
 const officialConnectors = (options: Options) =>
   Layer.unwrap(
-    Effect.map(
-      Effect.orDie(Schema.decodeUnknownEffect(Schema.Array(OfficialConnectorSource.Official))(options.officialConnectors)),
-      (known) => OfficialConnectors.layer({ known, releaseUrl: options.releaseUrl })
-    )
+    Effect.gen(function*() {
+      const known = yield* Effect.orDie(
+        Schema.decodeUnknownEffect(Schema.Array(OfficialConnectorSource.Official))(options.officialConnectors)
+      )
+      const keys = yield* Effect.orDie(
+        Schema.decodeUnknownEffect(Schema.Array(OfficialConnectors.TrustedKey))(options.officialKeys ?? [])
+      )
+      return OfficialConnectors.layer({
+        known,
+        releaseUrl: options.releaseUrl,
+        listUrl: options.officialListUrl,
+        keys,
+        protocols: StdioConnectorRuntime.supportedVersions
+      })
+    })
   ).pipe(Layer.provideMerge(ConnectorImport.layer), Layer.provide(ConnectorImport.layerFetchHttpClient))
 
 /** Applies a written logLevel to the live level, so a SetSettings takes effect at once. */
