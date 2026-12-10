@@ -1,0 +1,51 @@
+apps/cli/src/commands/Management.ts
+  s_7ad4f18b9f6ec3::t_2f203b6fea7235 1,8,214-233
+apps/cli/src/commands/Root.ts
+  s_7ad4f18b9f6ec3::t_0aa695ba35b52e 28
+apps/cli/src/render/Text.ts
+  s_7ad4f18b9f6ec3::t_9d3244ad9409a2 188-199
+apps/cli/test/harness.ts
+  s_7ad4f18b9f6ec3::t_95ecfc0d5b344c 89
+apps/cli/test/update.test.ts
+  s_7ad4f18b9f6ec3::t_10bbd798300b16 1-54
+apps/daemon/src/Handlers.ts
+  s_7ad4f18b9f6ec3::t_2be8615a9b227d 16-17,185-186
+apps/daemon/test/Daemon.test.ts
+  s_7ad4f18b9f6ec3::t_b4dceb32e1372c 243-248
+apps/daemon/test/Handlers.test.ts
+  s_7ad4f18b9f6ec3::t_f26f58c8e728fe 67
+apps/tray/src/daemon/DaemonClient.ts
+  s_7ad4f18b9f6ec3::t_d3f0a97d51ba93 99-103,113-117
+apps/tray/src/state/Panel.ts
+  s_7ad4f18b9f6ec3::t_9e5de4dd0e611f 5,44,71-73,76,87,184,190,216
+apps/tray/src/view/Connectors.ts
+  s_7ad4f18b9f6ec3::t_3aa3353bef38eb 227-246,253,256
+apps/tray/src/view/Model.ts
+  s_7ad4f18b9f6ec3::t_975e54e341d6b8 1,7,16,33-38,69,97-98,131,215-230,262,265,268,273-277,279,294-303,363-375
+apps/tray/src/view/PanelView.ts
+  s_7ad4f18b9f6ec3::t_98e2d876ce547e 5,20
+apps/tray/src/view/Parts.ts
+  s_7ad4f18b9f6ec3::t_6c152cc355cad4 74,78-79
+apps/tray/test/Connectors.test.ts
+  s_7ad4f18b9f6ec3::t_b1dd5270563607 5-6,112-159
+apps/tray/test/DaemonClient.test.ts
+  s_7ad4f18b9f6ec3::t_57648bbdb824ec 49
+docs/spec.md
+  s_7ad4f18b9f6ec3::t_c22e5904c0a49f 401
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "0eb949171bb0a8c055441328782f9ab2f824a75b",
+  "prompts": {},
+  "sessions": {
+    "s_7ad4f18b9f6ec3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d60210fc-4cbe-41c5-9166-66f9a4176e55",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    }
+  }
+}
