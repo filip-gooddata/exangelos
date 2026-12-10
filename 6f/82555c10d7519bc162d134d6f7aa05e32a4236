@@ -1,0 +1,39 @@
+README.md
+  s_ccd9df403d4a1a::t_0c524a51b71344 20-23
+adapters/alerts/src/index.ts
+  s_9b66b6fb801288::t_a72cf8d32751a1 19
+packages/application/src/ports/OfficialConnectorSource.ts
+  s_33bc7d5d1b3728::t_63ae1c73ccdb3f 52
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "6f82555c10d7519bc162d134d6f7aa05e32a4236",
+  "prompts": {},
+  "sessions": {
+    "s_33bc7d5d1b3728": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "651d80f5-d95b-426f-9f9d-741dbcbc068e",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    },
+    "s_9b66b6fb801288": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b9a0ea5a-2fff-4b78-a2e4-d8e458fafd89",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    },
+    "s_ccd9df403d4a1a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "1d57af01-c453-4e86-9006-f9e013acd60d",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    }
+  }
+}
