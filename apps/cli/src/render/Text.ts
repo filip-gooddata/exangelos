@@ -100,6 +100,7 @@ export const subscription = (subscription: Subscription.Listed | Subscription.Sh
     ],
     ["Wakes", subscription.wakeTarget === undefined ? "none (pull-only)" : sessionText(subscription.wakeTarget)],
     ["Event alerts", subscription.eventAlerts ? "on" : "off"],
+    ["Outage wakes", subscription.outageWakes === true ? "on" : undefined],
     ["Events", `${subscription.lastNumber} received, acknowledged through ${subscription.ackedThrough}`],
     ["Max events", subscription.maxEvents?.toString()],
     ["Created", time(subscription.createdAt)],

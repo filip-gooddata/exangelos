@@ -7,6 +7,9 @@ import { EndReason, PauseReason } from "./Subscription.ts"
 export const WakeReason = Schema.Literals(["events", "paused", "expired", "suspended", "failing", "recovered", "ended", "cancelled"])
 export type WakeReason = typeof WakeReason.Type
 
+export const isOutageReason = (reason: WakeReason): boolean =>
+  reason === "suspended" || reason === "failing" || reason === "recovered"
+
 export const WakeState = Schema.Literals(["waiting", "sending", "delivered", "replaced", "dropped"])
 export type WakeState = typeof WakeState.Type
 

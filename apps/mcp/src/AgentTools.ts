@@ -32,6 +32,12 @@ const limits = {
   )
 }
 
+const outage = {
+  outageWakes: Schema.optionalKey(Schema.Boolean.annotate({
+    description: "Also wake when the connector is unavailable, the subject cannot be read, or reading recovers. Off unless true."
+  }))
+}
+
 const Hinted = Schema.Struct({ ...Subscription.Subscription.fields, hint: Schema.optionalKey(Schema.String) })
 
 const withHint = (subscription: Subscription.Subscription) =>
@@ -70,6 +76,7 @@ export const toolkit = Toolkit.make(
       parameters: Catalogue.Parameters,
       intent: Schema.NonEmptyString,
       ...limits,
+      ...outage,
       ...target,
       similarOk: Schema.optionalKey(Schema.Array(Ids.SubscriptionId))
     },
@@ -77,8 +84,8 @@ export const toolkit = Toolkit.make(
   ),
   tool(
     "update",
-    "Change a subscription's event types, limits, intent or parameters; a change of subject is refused.",
-    { ...id, intent: Schema.optionalKey(Schema.NonEmptyString), ...limits, parameters: Schema.optionalKey(Catalogue.Parameters) },
+    "Change a subscription's event types, limits, intent, parameters or outage wakes; a change of subject is refused.",
+    { ...id, intent: Schema.optionalKey(Schema.NonEmptyString), ...limits, ...outage, parameters: Schema.optionalKey(Catalogue.Parameters) },
     Subscription.Subscription
   ),
   tool(

@@ -95,8 +95,15 @@ describe("Delivery", () => {
       Delivery.hasSomethingToSay(wake({ reason: "paused" }), subscription({ state: { _tag: "Expired" } }), connector())
     ).toBe(true)
     expect(Delivery.hasSomethingToSay(wake({ reason: "suspended" }), subscription(), connector())).toBe(false)
-    expect(Delivery.hasSomethingToSayWhen(wake({ reason: "suspended" }), subscription(), false)).toBe(true)
+    expect(Delivery.hasSomethingToSayWhen(wake({ reason: "suspended" }), subscription({ outageWakes: true }), false)).toBe(true)
     }).pipe(Effect.runSync))
+
+  it("says nothing about outages to a subscription without outage wakes", () => {
+    for (const reason of ["suspended", "failing", "recovered"] as const) {
+      expect(Delivery.hasSomethingToSayWhen(wake({ reason }), subscription(), reason === "suspended" ? false : true)).toBe(false)
+    }
+    expect(Delivery.hasSomethingToSayWhen(wake({ reason: "failing" }), subscription({ outageWakes: true }), true)).toBe(true)
+  })
 
   it("lists every pending event in the wake content and never the intent", () => {
     const content = Delivery.content(subscription({ lastNumber: 5, ackedThrough: 3 }), { _tag: "Events" }, [

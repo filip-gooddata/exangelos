@@ -113,6 +113,7 @@ export class Subscribe extends Rpc.make("Subscribe", {
     eventTypes: Schema.optionalKey(Schema.NonEmptyArray(Ids.EventType)),
     maxEvents: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))),
     until: Schema.optionalKey(Schema.DateTimeUtc),
+    outageWakes: Schema.optionalKey(Schema.Boolean),
     target: TargetChoice,
     similarOk: Schema.Array(Ids.SubscriptionId)
   },
@@ -136,7 +137,8 @@ export class Update extends Rpc.make("Update", {
     eventTypes: Schema.optionalKey(Schema.NonEmptyArray(Ids.EventType)),
     maxEvents: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(1))),
     until: Schema.optionalKey(Schema.DateTimeUtc),
-    parameters: Schema.optionalKey(Catalogue.Parameters)
+    parameters: Schema.optionalKey(Catalogue.Parameters),
+    outageWakes: Schema.optionalKey(Schema.Boolean)
   },
   success: Subscription.Subscription,
   error: Schema.Union([

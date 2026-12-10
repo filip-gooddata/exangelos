@@ -1,6 +1,6 @@
 import { Array as Arr, Cause, Clock, DateTime, Duration, Effect, Option, Result } from "effect"
-import { Delivery, Lifecycle, ConnectorRules } from "@exangelos/domain"
-import type { Event, Ids, Limits, Connector, Session, Subscription, Wake } from "@exangelos/domain"
+import { Delivery, Lifecycle, ConnectorRules, Subscription, Wake } from "@exangelos/domain"
+import type { Event, Ids, Limits, Connector, Session } from "@exangelos/domain"
 import { eventsForDisplay } from "../eventPreviews.ts"
 import { EventRepository } from "../../ports/EventRepository.ts"
 import { ConnectorRepository } from "../../ports/ConnectorRepository.ts"
@@ -11,7 +11,7 @@ import { DeliveryFailed, type TargetGone, WakeTarget } from "../../ports/WakeTar
 import { currentLimits } from "../Limits.ts"
 import type { SubscriptionLocks } from "../Locks.ts"
 import { type CommitServices, commit, logAnnotations } from "../Transitions.ts"
-import { followRecovery, withSubscription } from "./Intake.ts"
+import { followRecovery, toldThrough, withSubscription } from "./Intake.ts"
 import { RemovedConnectors } from "../RemovedConnectors.ts"
 import { ConnectorAccess } from "../../seam/ConnectorAccess.ts"
 
@@ -63,7 +63,8 @@ const suspensionOf = (
 /**
  * What to do with the wake now. A suspended wake of a removed connector waits while the connector half
  * has not yet said why it is gone after a restart, and an events wake with only fresh outage reports
- * waits for the source to heal.
+ * waits for the source to heal. An outage wake of a subscription with outage wakes off goes out as an
+ * events wake for events no sent wake covered, or is dropped.
  */
 export const decide = (
   wake: Wake.Wake,
@@ -78,6 +79,13 @@ export const decide = (
     const available = Option.exists(connector, ConnectorRules.isAvailable)
     const send = (content: Option.Option<Wake.WakeContent>): Decision =>
       Option.match(content, { onNone: () => drop, onSome: (c) => ({ _tag: "Send", content: c }) })
+    const eventsOnly = Wake.isOutageReason(wake.reason) && !Subscription.wantsOutageWakes(subscription)
+    if (eventsOnly) {
+      const told = Math.max(subscription.ackedThrough, toldThrough(yield* (yield* WakeRepository).list(subscription.id)))
+      if (subscription.lastNumber <= told) return drop
+      if (Delivery.holdsOutage(subscription, pending, now)) return wait
+      return send(Option.some(Delivery.content(subscription, { _tag: "Events" }, pending)))
+    }
     const observing = wake.reason === "failing" || wake.reason === "recovered"
     if (observing && subscription.state._tag === "Active" && !available) return wait
     if (!Delivery.hasSomethingToSayWhen(wake, subscription, available)) return drop

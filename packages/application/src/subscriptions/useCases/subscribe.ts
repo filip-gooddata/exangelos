@@ -19,6 +19,7 @@ export interface SubscribeRequest {
   readonly eventTypes?: ReadonlyArray<Ids.EventType>
   readonly maxEvents?: number
   readonly until?: DateTime.Utc
+  readonly outageWakes?: boolean
   readonly target: Target
   /** Ids of similar subscriptions the caller has seen and wants a second one beside. */
   readonly similarOk: ReadonlyArray<Ids.SubscriptionId>
@@ -63,7 +64,8 @@ export const subscribe = (
           wakeTarget,
           ...(request.eventTypes === undefined ? {} : { eventTypes: request.eventTypes }),
           ...(request.until === undefined ? {} : { endAt: request.until }),
-          ...(request.maxEvents === undefined ? {} : { maxEvents: request.maxEvents })
+          ...(request.maxEvents === undefined ? {} : { maxEvents: request.maxEvents }),
+          ...(request.outageWakes === undefined ? {} : { outageWakes: request.outageWakes })
         },
         yield* DateTime.now,
         yield* currentLimits

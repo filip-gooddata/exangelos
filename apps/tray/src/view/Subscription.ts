@@ -156,6 +156,7 @@ const facts = (h: H, subscription: Subscription.Listed, titles: Facts.Titles): H
     fact(h, "Connector", subscription.connector),
     fact(h, "Event types", subscription.eventTypes === undefined ? "All" : subscription.eventTypes.join(", ")),
     fact(h, "Event alerts", subscription.eventAlerts ? "On" : "Off"),
+    ...(subscription.outageWakes === true ? [fact(h, "Outage wakes", "On")] : []),
     fact(h, "Subject", Facts.subjectText(subscription), { mono: true }),
     fact(h, "Subscription", subscription.id, { mono: true })
   ])

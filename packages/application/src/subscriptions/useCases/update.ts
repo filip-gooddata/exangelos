@@ -13,6 +13,7 @@ export interface UpdateRequest {
   readonly maxEvents?: number
   readonly until?: DateTime.Utc
   readonly parameters?: Catalogue.Parameters
+  readonly outageWakes?: boolean
 }
 
 const selectionChanged = (before: Subscription.Subscription, after: Subscription.Subscription) =>
@@ -50,6 +51,7 @@ const change = (actor: Session.Actor, request: UpdateRequest) =>
         ...(request.eventTypes === undefined ? {} : { eventTypes: request.eventTypes }),
         ...(request.maxEvents === undefined ? {} : { maxEvents: request.maxEvents }),
         ...(request.until === undefined ? {} : { until: request.until }),
+        ...(request.outageWakes === undefined ? {} : { outageWakes: request.outageWakes }),
         ...(request.parameters === undefined ? {} : { parameters: described.parameters, label: described.label })
       },
       { reportedSubject: described.subject, lastStart, now: yield* DateTime.now, limits: yield* currentLimits }

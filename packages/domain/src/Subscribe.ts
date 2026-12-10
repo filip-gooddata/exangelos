@@ -77,6 +77,7 @@ export interface Patch {
   readonly intent?: string
   readonly parameters?: Parameters
   readonly label?: string
+  readonly outageWakes?: boolean
 }
 
 export interface UpdateContext {
@@ -96,7 +97,8 @@ export const update = (
   }
   const intent = patch.intent === undefined ? Result.succeed(subscription.intent) : checkIntent(patch.intent)
   return Result.map(intent, (intent) => {
-    const { eventTypes: current, ...rest } = subscription
+    const { eventTypes: current, outageWakes, ...rest } = subscription
+    const wantsOutageWakes = patch.outageWakes ?? outageWakes === true
     const eventTypes = patch.eventTypes ?? current ?? []
     const lifetimeEnd = DateTime.addDuration(context.lastStart, context.limits.lifetime)
     const updated: Subscription = {
@@ -106,7 +108,8 @@ export const update = (
       ...(patch.maxEvents === undefined ? {} : { maxEvents: patch.maxEvents }),
       ...(patch.until === undefined ? {} : { expiresAt: DateTime.min(patch.until, lifetimeEnd) }),
       ...(patch.parameters === undefined ? {} : { parameters: patch.parameters }),
-      ...(patch.label === undefined ? {} : { label: patch.label })
+      ...(patch.label === undefined ? {} : { label: patch.label }),
+      ...(wantsOutageWakes ? { outageWakes: true } : {})
     }
     const reached = updated.maxEvents !== undefined && updated.lastNumber >= updated.maxEvents
     return reached
