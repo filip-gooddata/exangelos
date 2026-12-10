@@ -1,0 +1,19 @@
+packages/application/test/subscriptions/useCases/useCases.test.ts
+  s_f43dc1c127afa4::t_6de830a613bd01 192-204
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "21e7ea0baeee2bfe712fb1a7d8272afe78545ad4",
+  "prompts": {},
+  "sessions": {
+    "s_f43dc1c127afa4": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "937e4d8f-fc0f-4e8b-9ea6-eba43e8c989f",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    }
+  }
+}
