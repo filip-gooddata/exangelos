@@ -148,10 +148,11 @@ describe("release workflow", () => {
     for (const file of ["build-release.yml", "ci.yml", "release.yml", "release-check.yml"]) {
       for (const [name, job] of Object.entries(loadWorkflow<{ jobs: Record<string, Partial<Job>> }>(file).jobs)) {
         const steps = job.steps ?? []
-        const setup = steps.findIndex((step) => step.uses?.startsWith("actions/setup-node@"))
-        if (setup < 0) continue
-        const installsPnpm = steps.slice(0, setup).some((step) => step.uses?.startsWith("pnpm/action-setup@"))
-        if (!installsPnpm) expect(steps[setup]?.with?.["package-manager-cache"], `${file} ${name}`).toBe(false)
+        steps.forEach((step, index) => {
+          if (!step.uses?.startsWith("actions/setup-node@")) return
+          const installsPnpm = steps.slice(0, index).some((earlier) => earlier.uses?.startsWith("pnpm/action-setup@"))
+          if (!installsPnpm) expect(step.with?.["package-manager-cache"], `${file} ${name} step ${index}`).toBe(false)
+        })
       }
     }
   })
@@ -192,9 +193,9 @@ describe("release workflow", () => {
       return directory
     }
 
-    // GitHub runs a step's script with bash -e -o pipefail.
+    // A step without `shell:` runs as bash -e, with no pipefail: the last command of a pipeline decides.
     const step = (directory: string, script: string, pem?: string) =>
-      spawnSync("bash", ["--noprofile", "--norc", "-e", "-o", "pipefail", "-c", script], {
+      spawnSync("bash", ["--noprofile", "--norc", "-e", "-c", script], {
         cwd: directory,
         encoding: "utf8",
         env: { ...process.env, RUNNER_TEMP: join(directory, "tmp"), ...(pem === undefined ? {} : { OFFICIAL_CONNECTORS_SIGNING_KEY: pem }) }
