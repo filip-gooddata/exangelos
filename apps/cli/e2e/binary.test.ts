@@ -29,7 +29,19 @@ interface ListPayload {
   readonly base: string
   readonly connectors: ReadonlyArray<ListedConnector>
 }
-let signing: { readonly pem: string; readonly keys: ReadonlyArray<{ id: string; publicKey: string }>; payload: ListPayload }
+interface TrustedKey {
+  readonly id: string
+  readonly publicKey: string
+}
+let signing: { readonly pem: string; readonly keys: ReadonlyArray<TrustedKey>; readonly initial: ListPayload; payload: ListPayload }
+
+const newSigningKey = (id: string) => {
+  const pair = generateKeyPairSync("ed25519")
+  return {
+    pem: pair.privateKey.export({ type: "pkcs8", format: "pem" }).toString(),
+    keys: [{ id, publicKey: pair.publicKey.export({ type: "spki", format: "der" }).subarray(-32).toString("base64") }] as ReadonlyArray<TrustedKey>
+  }
+}
 
 const hostVariable = /^(T3CODE_|CLAUDE_CODE_|CLAUDECODE|CODEX_|XDG_)/
 
@@ -151,15 +163,18 @@ const stopServiceDaemon = async () => {
   return false
 }
 
-const signList = async () => {
+// Signs `payload` (the current list by default) with the real script and writes the result where the release server
+// serves it. `key` signs under another key than the one the binary trusts.
+const signList = async (options: { readonly payload?: ListPayload; readonly key?: { readonly pem: string; readonly keys: ReadonlyArray<TrustedKey> } } = {}) => {
   const directory = join(root, "signing")
   await mkdir(directory, { recursive: true })
   const list = join(directory, "list.json")
   const keys = join(directory, "keys.json")
-  await writeFile(list, `${JSON.stringify(signing.payload, null, 2)}\n`)
-  await writeFile(keys, JSON.stringify(signing.keys))
+  const key = options.key ?? signing
+  await writeFile(list, `${JSON.stringify(options.payload ?? signing.payload, null, 2)}\n`)
+  await writeFile(keys, JSON.stringify(key.keys))
   const signed = Bun.spawnSync(["node", join(repo, ".github/scripts/sign-official-connectors.mjs"), list, keys, join(root, "release", "official-connectors.json")], {
-    env: { ...process.env, OFFICIAL_CONNECTORS_SIGNING_KEY: signing.pem },
+    env: { ...process.env, OFFICIAL_CONNECTORS_SIGNING_KEY: key.pem },
     stdout: "pipe",
     stderr: "pipe"
   })
@@ -307,12 +322,9 @@ beforeAll(async () => {
   build("packaging/src/cli/build-connectors.ts", "--out", releaseDirectory)
   const official = JSON.parse(await readFile(join(releaseDirectory, "official-connectors.json"), "utf8")) as ListPayload
   releasePort = await serveRelease(releaseDirectory)
-  const pair = generateKeyPairSync("ed25519")
-  signing = {
-    pem: pair.privateKey.export({ type: "pkcs8", format: "pem" }).toString(),
-    keys: [{ id: "e2e", publicKey: pair.publicKey.export({ type: "spki", format: "der" }).subarray(-32).toString("base64") }],
-    payload: { ...official, base: `https://127.0.0.1:${releasePort}` }
-  }
+  const trusted = newSigningKey("e2e")
+  const initial = { ...official, base: `https://127.0.0.1:${releasePort}` }
+  signing = { ...trusted, initial, payload: initial }
   await signList()
   build(
     "apps/cli/build.ts",
@@ -827,6 +839,57 @@ describe("official connectors from a release address", () => {
     expect(refused.status).toBe(1)
     expect(refused.stdout).toMatch(/^file-watch was not updated: /)
     expect(connectorNamed("file-watch")).toMatchObject({ version: next, trust: "enabled" })
+    expect(run(exangelos, "cancel", id).status).toBe(0)
+  }, 90_000)
+
+  it("keeps the installed connector and its subscription when the list was altered after signing, is signed by a key the build does not trust, or offers an older version", async () => {
+    const drops = join(root, "refusal-drops")
+    await mkdir(drops, { recursive: true })
+    const subscribed = run(exangelos, "--json", "subscribe", "file-watch", join(drops, "*.txt"), "--intent", "Watch refusals", "--pull-only")
+    expect(subscribed.status, subscribed.stdout + subscribed.stderr).toBe(0)
+    const { id } = JSON.parse(subscribed.stdout) as { id: string }
+    const events = () => json("events", id) as Array<{ payload: { path: string } }>
+    await writeFile(join(drops, "before.txt"), "before")
+    await eventually(() => expect(events().some((event) => event.payload.path.endsWith("before.txt"))).toBe(true))
+
+    const earlier = connectorNamed("file-watch").version as string
+    const installed = await publishNext("file-watch")
+    const updated = run(exangelos, "connector", "update", "file-watch")
+    expect(updated.status, updated.stdout + updated.stderr).toBe(0)
+    expect(updated.stdout.trim()).toBe(`file-watch ${earlier} -> ${installed}`)
+
+    const refused = (message: string) => {
+      const result = run(exangelos, "connector", "update")
+      expect(result.status).toBe(1)
+      expect(result.stdout.trim()).toBe(`The list of official connectors could not be read: ${message}`)
+      expect(connectorNamed("file-watch")).toMatchObject({ version: installed, trust: "enabled", origin: { _tag: "Official", version: installed } })
+    }
+
+    // A genuine list for a newer version, changed after it was signed: the daemon must stop at the signature, not at the digest.
+    const offered = await publishNext("file-watch")
+    const listFile = join(root, "release", "official-connectors.json")
+    const envelope = JSON.parse(await readFile(listFile, "utf8")) as { keyId: string; payload: string; signature: string }
+    const entry = signing.payload.connectors.find((connector) => connector.name === "file-watch")!
+    expect(entry.version).toBe(offered)
+    await writeFile(listFile, JSON.stringify({ ...envelope, payload: envelope.payload.replace(entry.digest, "sha256-substituted") }))
+    refused("the signature of the signed list does not verify")
+
+    // The same newer list, signed with a key that is not among the keys the binary carries.
+    const stranger = newSigningKey("stranger")
+    await signList({ key: stranger })
+    refused("the signed list names key stranger, which this build does not trust")
+
+    // A genuine list that offers the first version again: never a downgrade.
+    await signList({ payload: signing.initial })
+    const same = run(exangelos, "connector", "update")
+    expect(same.status, same.stdout + same.stderr).toBe(0)
+    expect(same.stdout.trim()).toBe("Official connectors are up to date.")
+    expect(connectorNamed("file-watch")).toMatchObject({ version: installed, trust: "enabled" })
+
+    await signList()
+    expect(json("list").map((subscription: { id: string }) => subscription.id)).toContain(id)
+    await writeFile(join(drops, "after.txt"), "after")
+    await eventually(() => expect(events().some((event) => event.payload.path.endsWith("after.txt"))).toBe(true))
     expect(run(exangelos, "cancel", id).status).toBe(0)
   }, 90_000)
 
