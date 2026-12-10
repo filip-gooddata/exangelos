@@ -7,7 +7,7 @@ import { ConnectorAccessFake, WakeTargetFake } from "@exangelos/application/test
 import { ConnectorRepository } from "../../src/ports/ConnectorRepository.ts"
 import { SubscriptionIntake } from "../../src/seam/SubscriptionIntake.ts"
 import { deliverDue } from "../../src/subscriptions/daemon/Delivery.ts"
-import { list, show, subscribe } from "../../src/subscriptions/useCases/index.ts"
+import { list, show, subscribe, update } from "../../src/subscriptions/useCases/index.ts"
 import { catalogue, connector } from "../fixtures.ts"
 import { layer, reported, wakesOf } from "./daemon/support.ts"
 
@@ -235,6 +235,7 @@ describe("a subscription end to end", () => {
           Effect.succeed({ catalogue, parameters, subject: "pr 7", label: "PR" })
       })
       const subscription = yield* subscribe({ _tag: "Session", session: own }, {
+        outageWakes: true,
         connector: prs,
         parameters: { pr: 7 },
         intent: "Merge once CI is green",
@@ -247,11 +248,45 @@ describe("a subscription end to end", () => {
       yield* access.observe(subscription.id, failure)
       yield* TestClock.adjust("6 minutes")
       yield* intake.observationFailing(subscription.id, failure)
+      expect((yield* wakesOf(subscription)).map((wake) => [wake.reason, wake.state])).toEqual([["failing", "waiting"]])
 
       expect(yield* intake.ingest(subscription.id, { _tag: "Event", event: reported("ci") })).toBe("continue")
       yield* access.observe(subscription.id, undefined)
       yield* intake.observationRecovered(subscription.id)
       yield* access.observe(subscription.id, { ...failure, since: yield* DateTime.now })
+      yield* TestClock.adjust("5 seconds")
+      yield* deliverDue
+      yield* deliverDue
+      expect(yield* target.delivered).toMatchObject([{ why: { _tag: "Events" }, pending: [{ number: 1 }] }])
+    }).pipe(Effect.provide(layer)))
+
+  it.effect("turning outage wakes off sends the events a queued failing wake took in as an events wake", () =>
+    Effect.gen(function*() {
+      yield* (yield* ConnectorRepository).store(connector("github-pr"))
+      const access = yield* ConnectorAccessFake
+      yield* access.define(prs, {
+        catalogue,
+        describe: (parameters: Catalogue.Parameters) =>
+          Effect.succeed({ catalogue, parameters, subject: "pr 7", label: "PR" })
+      })
+      const subscription = yield* subscribe({ _tag: "Session", session: own }, {
+        outageWakes: true,
+        connector: prs,
+        parameters: { pr: 7 },
+        intent: "Merge once CI is green",
+        target: { _tag: "Caller" },
+        similarOk: []
+      }, [own])
+      const intake = yield* SubscriptionIntake
+      const target = yield* WakeTargetFake
+      const failure: Connector.ObservationFailure = { category: "unavailable", reason: "socket closed", since: yield* DateTime.now }
+      yield* access.observe(subscription.id, failure)
+      yield* TestClock.adjust("6 minutes")
+      yield* intake.observationFailing(subscription.id, failure)
+      expect((yield* wakesOf(subscription)).map((wake) => [wake.reason, wake.state])).toEqual([["failing", "waiting"]])
+
+      expect(yield* intake.ingest(subscription.id, { _tag: "Event", event: reported("ci") })).toBe("continue")
+      yield* update({ _tag: "Session", session: own }, { id: subscription.id, outageWakes: false })
       yield* TestClock.adjust("5 seconds")
       yield* deliverDue
       yield* deliverDue

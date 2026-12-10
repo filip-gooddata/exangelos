@@ -58,7 +58,7 @@ exangelos subscribe jira KEY githubRepo=owner/repo sha=SHA \
 - github-repo patterns are globs: `*` matches any run of characters, `/` included. Its first poll is a silent baseline, so tags and branches that already exist do not wake you. `releases='*'` reports every published release. A workflow that pushes its tag and publishes right after leaves no time to act on `tag.created`; `workflow.started` on that workflow is the early signal. It shares the github-pr token setup: configure `github-repo` the same way.
 - On a PR into a busy trunk, leave `base.changed` out, or every push to the trunk wakes you.
 - `wakeOnCheckPass='["RE"]'` with `check.passed` wakes when a matching check succeeds. `ignoreChecks`, `ignoreAuthors`, `ignoreComments` (regexes) and `ignoreIds` (thread, comment or review URLs) quiet notifications.
-- Connector outages wake nobody by default. Add `--outage-wakes` to also be woken when the connector is unavailable, the subject cannot be read, or reading recovers; `exangelos update <sub> --outage-wakes on|off` switches it later.
+- A connector that is unavailable, fails to read the subject or recovers wakes nobody by default; only selected events such as `jira.unavailable` still wake. Add `--outage-wakes` to also be woken when the connector is unavailable, the subject cannot be read, or reading recovers; `exangelos update <sub> --outage-wakes on|off` switches it later.
 - `--once` or `--max-events N` ends the subscription after that many events. `--until <ISO time>` ends it earlier than the default expiry.
 - `subscribe` refuses a near-duplicate of an open subscription and names it. Reuse that one, or pass `--similar-ok <ids>` when a second one is intended.
 - Configure a connector once, before its first subscription, for example:

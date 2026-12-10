@@ -93,7 +93,7 @@ export const hasSomethingToSay = (wake: Wake, subscription: Subscription, connec
   hasSomethingToSayWhen(wake, subscription, ConnectorRules.isAvailable(connector))
 
 export const hasSomethingToSayWhen = (wake: Wake, subscription: Subscription, available: boolean): boolean => {
-  if (isOutageReason(wake.reason) && !wantsOutageWakes(subscription)) return false
+  if (isOutageReason(wake.reason) && !wantsOutageWakes(subscription)) return Lifecycle.pendingCount(subscription) > 0
   switch (wake.reason) {
     case "events":
       return subscription.ackedThrough < wake.through

@@ -1,6 +1,6 @@
 import { Array as Arr, Cause, Clock, DateTime, Duration, Effect, Option, Result } from "effect"
-import { Delivery, Lifecycle, ConnectorRules } from "@exangelos/domain"
-import type { Event, Ids, Limits, Connector, Session, Subscription, Wake } from "@exangelos/domain"
+import { Delivery, Lifecycle, ConnectorRules, Subscription, Wake } from "@exangelos/domain"
+import type { Event, Ids, Limits, Connector, Session } from "@exangelos/domain"
 import { eventsForDisplay } from "../eventPreviews.ts"
 import { EventRepository } from "../../ports/EventRepository.ts"
 import { ConnectorRepository } from "../../ports/ConnectorRepository.ts"
@@ -63,7 +63,8 @@ const suspensionOf = (
 /**
  * What to do with the wake now. A suspended wake of a removed connector waits while the connector half
  * has not yet said why it is gone after a restart, and an events wake with only fresh outage reports
- * waits for the source to heal.
+ * waits for the source to heal. An outage wake of a subscription with outage wakes off goes out as an
+ * events wake for the events it took in, or is dropped.
  */
 export const decide = (
   wake: Wake.Wake,
@@ -78,6 +79,13 @@ export const decide = (
     const available = Option.exists(connector, ConnectorRules.isAvailable)
     const send = (content: Option.Option<Wake.WakeContent>): Decision =>
       Option.match(content, { onNone: () => drop, onSome: (c) => ({ _tag: "Send", content: c }) })
+    const eventsOnly = Wake.isOutageReason(wake.reason) && !Subscription.wantsOutageWakes(subscription)
+    if (eventsOnly && Lifecycle.pendingCount(subscription) > 0 && Delivery.holdsOutage(subscription, pending, now)) return wait
+    if (eventsOnly) {
+      return Lifecycle.pendingCount(subscription) > 0
+        ? send(Option.some(Delivery.content(subscription, { _tag: "Events" }, pending)))
+        : drop
+    }
     const observing = wake.reason === "failing" || wake.reason === "recovered"
     if (observing && subscription.state._tag === "Active" && !available) return wait
     if (!Delivery.hasSomethingToSayWhen(wake, subscription, available)) return drop
