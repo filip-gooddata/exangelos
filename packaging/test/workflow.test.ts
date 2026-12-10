@@ -61,7 +61,7 @@ describe("release workflow", () => {
     expect(build.with.version).toBe("${{ needs.version.outputs.version }}")
     expect(loadWorkflow<BuildWorkflow>("build-release.yml").env.VERSION).toBe("${{ inputs.version }}")
     expect(buildRunSteps()).toContain(
-      'pnpm --filter @exangelos/packaging run build:release --version "$VERSION" --release-url "https://github.com/$GITHUB_REPOSITORY/releases/download/v$VERSION"'
+      'pnpm --filter @exangelos/packaging run build:release --version "$VERSION" --release-url "https://github.com/$GITHUB_REPOSITORY/releases/download/v$VERSION" --list-url "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/official-connectors.json"'
     )
   })
 
@@ -85,7 +85,8 @@ describe("release workflow", () => {
     expect(build.secrets).toEqual({
       APPLE_CERTIFICATE: "${{ secrets.APPLE_CERTIFICATE }}",
       APPLE_CERTIFICATE_PASSWORD: "${{ secrets.APPLE_CERTIFICATE_PASSWORD }}",
-      APPLE_SIGNING_IDENTITY: "${{ secrets.APPLE_SIGNING_IDENTITY }}"
+      APPLE_SIGNING_IDENTITY: "${{ secrets.APPLE_SIGNING_IDENTITY }}",
+      OFFICIAL_CONNECTORS_SIGNING_KEY: "${{ secrets.OFFICIAL_CONNECTORS_SIGNING_KEY }}"
     })
     expect(loadWorkflow<{ jobs: { build: { with: Record<string, unknown> } } }>("release-check.yml").jobs.build.with.sign).toBeUndefined()
     const jobs = loadWorkflow<BuildWorkflow>("build-release.yml").jobs
@@ -101,6 +102,36 @@ describe("release workflow", () => {
       expect(job.environment, name).toBeUndefined()
       expect(JSON.stringify(job), name).not.toContain("secrets.APPLE")
     }
+  })
+
+  it("signs the list of official connectors only in the sign-binaries job, only with `sign`, and rewrites its checksum", () => {
+    const release = loadWorkflow<ReleaseWorkflow & { jobs: { build: { secrets: Record<string, string> } } }>("release.yml").jobs.build
+    expect(release.secrets.OFFICIAL_CONNECTORS_SIGNING_KEY).toBe("${{ secrets.OFFICIAL_CONNECTORS_SIGNING_KEY }}")
+    expect(loadWorkflow<{ jobs: { build: { secrets?: unknown } } }>("release-check.yml").jobs.build.secrets).toBeUndefined()
+    const workflow = loadWorkflow<BuildWorkflow & { true: { workflow_call: { secrets: Record<string, { required: boolean }> } } }>("build-release.yml")
+    expect(workflow.true.workflow_call.secrets.OFFICIAL_CONNECTORS_SIGNING_KEY).toEqual({ required: false })
+    const jobs = workflow.jobs
+    const holders = Object.entries(jobs).filter(([, job]) => JSON.stringify(job).includes("OFFICIAL_CONNECTORS_SIGNING_KEY"))
+    expect(holders.map(([name]) => name)).toEqual(["sign-binaries"])
+    const job = jobs["sign-binaries"]!
+    const keySteps = job.steps.filter((step) => JSON.stringify(step).includes("OFFICIAL_CONNECTORS_SIGNING_KEY"))
+    expect(keySteps).toHaveLength(1)
+    const [signing] = keySteps
+    expect(signing?.if).toBe("inputs.sign")
+    expect(signing?.env).toEqual({ OFFICIAL_CONNECTORS_SIGNING_KEY: "${{ secrets.OFFICIAL_CONNECTORS_SIGNING_KEY }}" })
+    expect(signing?.run).toBe(
+      'node .github/scripts/sign-official-connectors.mjs release/official-connectors.json packaging/official-connector-keys.json "$RUNNER_TEMP/official-connectors.signed.json"'
+    )
+    expect(job.env).toBeUndefined()
+    const index = job.steps.indexOf(signing!)
+    expect(job.steps[index - 1]).toMatchObject({ uses: "actions/setup-node@v5", if: "inputs.sign", with: { "node-version": 24 } })
+    const replacing = job.steps[index + 1]
+    expect(replacing?.if).toBe("inputs.sign")
+    expect(replacing?.run).toContain('mv "$RUNNER_TEMP/official-connectors.signed.json" release/official-connectors.json')
+    expect(replacing?.run).toContain("release/SHA256SUMS")
+    expect(replacing?.env).toBeUndefined()
+    expect(job.steps.findIndex((step) => step.name?.startsWith("Sign, verify and run"))).toBeLessThan(index)
+    expect(index + 1).toBeLessThan(job.steps.findIndex((step) => step.uses?.startsWith("actions/upload-artifact")))
   })
 
   it("checks that no binary or connector archive carries a signing identity, and that the app holds no core", () => {

@@ -251,7 +251,9 @@ beforeAll(async () => {
   template = join(root, "sources", "template")
   const releaseDirectory = join(root, "release")
   build("packaging/src/cli/build-connectors.ts", "--out", releaseDirectory)
-  const official = await readFile(join(releaseDirectory, "official-connectors.json"), "utf8")
+  const official = JSON.parse(await readFile(join(releaseDirectory, "official-connectors.json"), "utf8")) as {
+    readonly connectors: ReadonlyArray<{ readonly name: string; readonly version: string; readonly digest: string }>
+  }
   releasePort = await serveRelease(releaseDirectory)
   build(
     "apps/cli/build.ts",
@@ -260,7 +262,7 @@ beforeAll(async () => {
     "--release-url",
     `https://127.0.0.1:${releasePort}`,
     "--official-connectors",
-    JSON.stringify(JSON.parse(official)),
+    JSON.stringify(official.connectors.map(({ name, version, digest }) => ({ name, version, digest }))),
     "--outfile",
     exangelos
   )

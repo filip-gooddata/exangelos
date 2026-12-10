@@ -9,9 +9,15 @@
 # image with Exangelos.app, which holds only the tray: the app finds the core installed by the Homebrew formula. The last
 # job adds the tray packages to SHA256SUMS.
 #
+# The release also carries official-connectors.json, the list of the official connectors that daemons built from any
+# release poll through releases/latest/download. `binaries` writes it unsigned, with the digest and archive name of each
+# connector, and builds the list's address and the public keys that may sign it into the binaries. With `sign`,
+# `sign-binaries` signs it with Ed25519 and rewrites its SHA256SUMS line; without `sign` it stays unsigned.
+#
 # With `sign`, only `sign-binaries` and the macOS tray jobs run in the `release` environment, whose secrets hold the
 # Developer ID certificate. They import it into a keychain of their own, sign with it, check the signature and delete
-# the keychain. The job that builds the binaries and connectors never sees the certificate. Without `sign`, as on pull
+# the keychain. `sign-binaries` alone reads OFFICIAL_CONNECTORS_SIGNING_KEY, in the one step that signs the list. The
+# job that builds the binaries and connectors never sees the certificate or the key. Without `sign`, as on pull
 # requests, nothing gets a Developer ID signature: `sign-binaries` signs ad hoc with the same identifier, hardened
 # runtime and entitlements, so pull requests check that the binaries still run that way.
 name: Build release files
@@ -28,7 +34,7 @@ on:
         required: false
         default: false
         type: boolean
-    # With `sign` the tray jobs read these from the `release` environment, whose secrets take precedence over values
+    # With `sign` the signing jobs read these from the `release` environment, whose secrets take precedence over values
     # passed by the caller. Callers without `sign`, such as release-check.yml, pass none.
     secrets:
       APPLE_CERTIFICATE:
@@ -36,6 +42,8 @@ on:
       APPLE_CERTIFICATE_PASSWORD:
         required: false
       APPLE_SIGNING_IDENTITY:
+        required: false
+      OFFICIAL_CONNECTORS_SIGNING_KEY:
         required: false
 
 permissions:
@@ -61,7 +69,7 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
       - name: Build official connector archives and the four binaries
-        run: pnpm --filter @exangelos/packaging run build:release --version "$VERSION" --release-url "https://github.com/$GITHUB_REPOSITORY/releases/download/v$VERSION"
+        run: pnpm --filter @exangelos/packaging run build:release --version "$VERSION" --release-url "https://github.com/$GITHUB_REPOSITORY/releases/download/v$VERSION" --list-url "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/official-connectors.json"
       - name: Check the release files
         working-directory: packaging/dist/release
         run: |
@@ -110,6 +118,25 @@ jobs:
       - name: Delete the signing keychain
         if: always() && inputs.sign
         run: security delete-keychain "$RUNNER_TEMP/signing.keychain-db" || true
+      - uses: actions/setup-node@v5
+        if: inputs.sign
+        with:
+          node-version: 24
+      - name: Sign the list of official connectors
+        if: inputs.sign
+        env:
+          OFFICIAL_CONNECTORS_SIGNING_KEY: ${{ secrets.OFFICIAL_CONNECTORS_SIGNING_KEY }}
+        run: node .github/scripts/sign-official-connectors.mjs release/official-connectors.json packaging/official-connector-keys.json "$RUNNER_TEMP/official-connectors.signed.json"
+      - name: Replace the list with the signed one and rewrite its checksum
+        if: inputs.sign
+        run: |
+          mv "$RUNNER_TEMP/official-connectors.signed.json" release/official-connectors.json
+          sum=$(shasum -a 256 release/official-connectors.json | cut -d ' ' -f 1)
+          awk -v file=official-connectors.json -v sum="$sum" '$2 == file { print sum "  " $2; next } { print }' \
+            release/SHA256SUMS > "$RUNNER_TEMP/SHA256SUMS"
+          mv "$RUNNER_TEMP/SHA256SUMS" release/SHA256SUMS
+          grep -c '  official-connectors.json$' release/SHA256SUMS | grep -qx 1
+          (cd release && shasum -a 256 -c SHA256SUMS)
       - uses: actions/upload-artifact@v4
         with:
           name: release-binaries

@@ -1,27 +1,33 @@
 import { execFileSync } from "node:child_process"
-import { mkdirSync, readdirSync, readFileSync } from "node:fs"
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { beforeAll, describe, expect, it } from "@effect/vitest"
 import { digestDirectory } from "@exangelos/connector-directory"
-import { officialConnectorsFileName, readOfficialConnectors } from "../src/connector-archives.ts"
-import { buildRelease, defaultBuildScript, officialConnectorDirectories, type Release } from "../src/release.ts"
+import { ConnectorProtocol } from "@exangelos/contracts"
+import { Catalog } from "@exangelos/official-connectors"
+import { officialConnectorsFileName, readOfficialConnectors, readOfficialConnectorsList } from "../src/connector-archives.ts"
+import { readOfficialKeys } from "../src/official-keys.ts"
+import { buildRelease, defaultBuildScript, defaultOfficialKeysFile, officialConnectorDirectories, type Release } from "../src/release.ts"
 import { hostTarget, readChecksums } from "../src/release-files.ts"
 import { extractTarGz, listTarGz } from "../src/tar.ts"
 import { Effect } from "effect"
 import { helloConnectorCopy, runWithRealPrograms, standInBuildScript, temporaryDirectory, withRealPrograms } from "./helpers.ts"
 
 const releaseUrl = "https://example.invalid/releases/download/v9.9.9"
+const listUrl = "https://example.invalid/releases/latest/download/official-connectors.json"
 
 const buildInto = (
   work: string,
   version: string,
   connectorDirectories: ReadonlyArray<string>,
-  buildScript = standInBuildScript
+  buildScript = standInBuildScript,
+  withList = true
 ): Promise<Release> =>
   runWithRealPrograms(buildRelease({
     buildScript,
     version,
     releaseUrl,
+    ...(withList ? { listUrl } : {}),
     connectorDirectories,
     officialConnectorsDirectory: join(work, "official-connectors"),
     releaseDirectory: join(work, "release"),
@@ -40,6 +46,27 @@ describe("release build for this machine (contract test with the real bun, codes
     expect(execFileSync(built!.binary, ["--version"], { encoding: "utf8" })).toBe("exangelos 9.9.9\n")
     expect(execFileSync(built!.binary, ["--release-url"], { encoding: "utf8" })).toBe(`${releaseUrl}\n`)
     expect(JSON.parse(execFileSync(built!.binary, ["--official-connectors"], { encoding: "utf8" }))).toEqual(release.officialConnectors)
+  })
+
+  it("compiles the address of the signed list and the public keys that may sign it into the binary", () => {
+    const [built] = release.binaries
+    expect(execFileSync(built!.binary, ["--official-list-url"], { encoding: "utf8" })).toBe(`${listUrl}\n`)
+    expect(JSON.parse(execFileSync(built!.binary, ["--official-keys"], { encoding: "utf8" }))).toEqual(readOfficialKeys(defaultOfficialKeysFile))
+  })
+
+  it("lists each connector in an unsigned payload that the catalog accepts", () => {
+    const text = readFileSync(join(work, "release", officialConnectorsFileName), "utf8")
+    const payload = Effect.runSync(Catalog.openUnsigned(text))
+    expect(payload).toEqual({
+      format: 1,
+      release: "9.9.9",
+      base: releaseUrl,
+      connectors: release.officialConnectors.map((connector) => ({
+        ...connector,
+        protocol: ConnectorProtocol.version,
+        file: `${connector.name}-${connector.version}.tar.gz`
+      }))
+    })
   })
 
   it.effect("acts as Bun for a bundled connector when BUN_BE_BUN is set", () =>
@@ -64,6 +91,29 @@ describe("release build for this machine (contract test with the real bun, codes
       )
       expect(readOfficialConnectors(join(work, "release", officialConnectorsFileName))).toEqual(release.officialConnectors)
     }).pipe(withRealPrograms))
+})
+
+describe("release build without a list address or keys file", () => {
+  it("leaves the binary with no list address, and refuses a keys file without a valid key", async () => {
+    const work = temporaryDirectory("release-no-list")
+    const release = await buildInto(work, "9.9.8", [], standInBuildScript, false)
+    const [built] = release.binaries
+    expect(execFileSync(built!.binary, ["--official-list-url"], { encoding: "utf8" })).toBe("\n")
+    const keysFile = join(work, "keys.json")
+    writeFileSync(keysFile, JSON.stringify([{ id: "short", publicKey: "AAAA" }]))
+    await expect(
+      runWithRealPrograms(buildRelease({
+        buildScript: standInBuildScript,
+        version: "9.9.8",
+        releaseUrl,
+        keysFile,
+        connectorDirectories: [],
+        officialConnectorsDirectory: join(work, "official-connectors"),
+        releaseDirectory: join(work, "release"),
+        targets: [hostTarget()]
+      }))
+    ).rejects.toThrow("public key")
+  })
 })
 
 describe("rebuilding a release directory (contract test with the real bun and tar)", () => {
@@ -96,9 +146,10 @@ describe("official release for this machine (contract test with the real CLI bui
 
   it.effect("records in official-connectors.json the digest of each unpacked archive", () =>
     Effect.gen(function*() {
-      const listed = readOfficialConnectors(join(work, "release", officialConnectorsFileName))
-      expect(listed).toEqual(release.officialConnectors)
+      const listed = readOfficialConnectorsList(join(work, "release", officialConnectorsFileName)).connectors
+      expect(listed.map(({ name, version, digest }) => ({ name, version, digest }))).toEqual(release.officialConnectors)
       for (const connector of listed) {
+        expect(connector.file).toBe(`${connector.name}-${connector.version}.tar.gz`)
         const unpacked = join(work, `unpacked-${connector.name}`)
         mkdirSync(unpacked)
         yield* extractTarGz(join(work, "release", `${connector.name}-${connector.version}.tar.gz`), unpacked)
@@ -106,10 +157,12 @@ describe("official release for this machine (contract test with the real CLI bui
       }
     }).pipe(withRealPrograms))
 
-  it("compiles the release address and every official connector's digest into the binary", () => {
+  it("compiles the release address, the list address, the public keys and every official connector's digest into the binary", () => {
     const [built] = release.binaries
     const bytes = readFileSync(built!.binary)
     expect(bytes.includes(releaseUrl), releaseUrl).toBe(true)
+    expect(bytes.includes(listUrl), listUrl).toBe(true)
+    for (const key of readOfficialKeys(defaultOfficialKeysFile)) expect(bytes.includes(key.publicKey), key.id).toBe(true)
     for (const connector of release.officialConnectors) {
       expect(bytes.includes(connector.digest), connector.name).toBe(true)
     }
