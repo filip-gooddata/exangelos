@@ -1,0 +1,19 @@
+packages/application/src/connectors/layerConnectorAccess.ts
+  s_442e3869b3e284::t_5938cdca2dbf0e 64-67
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d39542214c6c70e3ad1477bd9d82576817edb794",
+  "prompts": {},
+  "sessions": {
+    "s_442e3869b3e284": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "9cbbf228-701f-4143-a6f3-11d0aad3421e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    }
+  }
+}
