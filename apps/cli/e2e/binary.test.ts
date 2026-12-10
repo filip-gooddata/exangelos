@@ -1,4 +1,5 @@
 import { Database } from "bun:sqlite"
+import { generateKeyPairSync } from "node:crypto"
 import { chmod, copyFile, lstat, mkdir, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
@@ -14,6 +15,21 @@ let template: string
 let daemon: Bun.Subprocess | undefined
 let release: Bun.Subprocess<"ignore", "pipe", "pipe"> | undefined
 let releasePort: number
+
+interface ListedConnector {
+  readonly name: string
+  readonly version: string
+  readonly digest: string
+  readonly protocol: number
+  readonly file: string
+}
+interface ListPayload {
+  readonly format: 1
+  readonly release: string
+  readonly base: string
+  readonly connectors: ReadonlyArray<ListedConnector>
+}
+let signing: { readonly pem: string; readonly keys: ReadonlyArray<{ id: string; publicKey: string }>; payload: ListPayload }
 
 const hostVariable = /^(T3CODE_|CLAUDE_CODE_|CLAUDECODE|CODEX_|XDG_)/
 
@@ -135,6 +151,44 @@ const stopServiceDaemon = async () => {
   return false
 }
 
+const signList = async () => {
+  const directory = join(root, "signing")
+  await mkdir(directory, { recursive: true })
+  const list = join(directory, "list.json")
+  const keys = join(directory, "keys.json")
+  await writeFile(list, `${JSON.stringify(signing.payload, null, 2)}\n`)
+  await writeFile(keys, JSON.stringify(signing.keys))
+  const signed = Bun.spawnSync(["node", join(repo, ".github/scripts/sign-official-connectors.mjs"), list, keys, join(root, "release", "official-connectors.json")], {
+    env: { ...process.env, OFFICIAL_CONNECTORS_SIGNING_KEY: signing.pem },
+    stdout: "pipe",
+    stderr: "pipe"
+  })
+  if (signed.exitCode !== 0) throw new Error(signed.stderr.toString())
+}
+
+const publishNext = async (name: string, options: { readonly digest?: string } = {}) => {
+  const entry = signing.payload.connectors.find((connector) => connector.name === name)!
+  const [major, minor, patch] = entry.version.split(".").map(Number)
+  const next = `${major}.${minor}.${patch! + 1}`
+  const unpacked = join(root, "next", `${name}-${next}`)
+  await mkdir(unpacked, { recursive: true })
+  expect(Bun.spawnSync(["tar", "-xzf", join(root, "release", entry.file), "-C", unpacked]).exitCode).toBe(0)
+  const manifest = JSON.parse(await readFile(join(unpacked, "connector.json"), "utf8")) as Record<string, unknown>
+  await writeFile(join(unpacked, "connector.json"), JSON.stringify({ ...manifest, version: next }, null, 2))
+  const file = `${name}-${next}.tar.gz`
+  const archive = join(root, "release", file)
+  expect(Bun.spawnSync(["tar", "-czf", archive, "-C", unpacked, "."]).exitCode).toBe(0)
+  const measured = Bun.spawnSync(["bun", "apps/cli/e2e/digest.ts", archive], { cwd: repo, stdout: "pipe", stderr: "pipe" })
+  if (measured.exitCode !== 0) throw new Error(measured.stderr.toString())
+  const digest = options.digest ?? measured.stdout.toString().trim()
+  signing.payload = {
+    ...signing.payload,
+    connectors: signing.payload.connectors.map((connector) => connector.name === name ? { ...connector, version: next, digest, file } : connector)
+  }
+  await signList()
+  return next
+}
+
 const build = (...args: Array<string>) => {
   const result = Bun.spawnSync(["bun", ...args], { cwd: repo, stdout: "pipe", stderr: "pipe" })
   if (result.exitCode !== 0) throw new Error(result.stderr.toString())
@@ -251,10 +305,15 @@ beforeAll(async () => {
   template = join(root, "sources", "template")
   const releaseDirectory = join(root, "release")
   build("packaging/src/cli/build-connectors.ts", "--out", releaseDirectory)
-  const official = JSON.parse(await readFile(join(releaseDirectory, "official-connectors.json"), "utf8")) as {
-    readonly connectors: ReadonlyArray<{ readonly name: string; readonly version: string; readonly digest: string }>
-  }
+  const official = JSON.parse(await readFile(join(releaseDirectory, "official-connectors.json"), "utf8")) as ListPayload
   releasePort = await serveRelease(releaseDirectory)
+  const pair = generateKeyPairSync("ed25519")
+  signing = {
+    pem: pair.privateKey.export({ type: "pkcs8", format: "pem" }).toString(),
+    keys: [{ id: "e2e", publicKey: pair.publicKey.export({ type: "spki", format: "der" }).subarray(-32).toString("base64") }],
+    payload: { ...official, base: `https://127.0.0.1:${releasePort}` }
+  }
+  await signList()
   build(
     "apps/cli/build.ts",
     "--version",
@@ -263,6 +322,10 @@ beforeAll(async () => {
     `https://127.0.0.1:${releasePort}`,
     "--official-connectors",
     JSON.stringify(official.connectors.map(({ name, version, digest }) => ({ name, version, digest }))),
+    "--official-list-url",
+    `https://127.0.0.1:${releasePort}/official-connectors.json`,
+    "--official-keys",
+    JSON.stringify(signing.keys),
     "--outfile",
     exangelos
   )
@@ -687,7 +750,7 @@ describe("official connectors from a release address", () => {
     await tamper("file-watch")
     const refused = run(exangelos, "subscribe", "file-watch", join(root, "drops", "*.txt"), "--intent", "Watch drops", "--pull-only")
     expect(refused.status).toBe(1)
-    expect(refused.stderr.trim()).toMatch(/^file-watch is unavailable: its checksum does not match the one this binary carries\./)
+    expect(refused.stderr.trim()).toMatch(/^file-watch is unavailable: its checksum does not match the one its release names\./)
     expect(connectorNamed("file-watch")).toMatchObject({ trust: "inert" })
     expect(run(exangelos, "connector", "remove", "file-watch").status).toBe(0)
     await copyFile(join(root, "tampered", await archive("file-watch")), join(root, "release", await archive("file-watch")))
@@ -725,6 +788,47 @@ describe("official connectors from a release address", () => {
     // Jira's Describe checks the JQL with a one-result search; Watch searches without that limit.
     expect(requests.some((line) => /^GET \/rest\/api\/3\/search\/jql\?.*maxResults=1(&|$)/.test(line))).toBe(true)
   }, 60_000)
+
+  it("updates an official connector from the signed list, keeps its subscription and refuses a list entry its archive does not match", async () => {
+    const drops = join(root, "update-drops")
+    await mkdir(drops, { recursive: true })
+    const subscribed = run(exangelos, "--json", "subscribe", "file-watch", join(drops, "*.txt"), "--intent", "Watch updates", "--pull-only")
+    expect(subscribed.status, subscribed.stdout + subscribed.stderr).toBe(0)
+    const { id } = JSON.parse(subscribed.stdout) as { id: string }
+    const installed = connectorNamed("file-watch").version as string
+    const events = (count: number) =>
+      eventually(() => {
+        const read = json("events", id)
+        expect(read.length).toBeGreaterThanOrEqual(count)
+        return read as Array<{ number: number; payload: { path: string } }>
+      }, 5_000)
+    await writeFile(join(drops, "one.txt"), "one")
+    if (!(await events(1).then(() => true, () => false))) await writeFile(join(drops, "one.txt"), "one again")
+    const first = await events(1)
+
+    const next = await publishNext("file-watch")
+    const updated = run(exangelos, "connector", "update")
+    expect(updated.status, updated.stdout + updated.stderr).toBe(0)
+    expect(updated.stdout.trim()).toBe(`file-watch ${installed} -> ${next}`)
+    expect(connectorNamed("file-watch")).toMatchObject({ version: next, trust: "enabled", origin: { _tag: "Official", version: next } })
+    expect(json("list").map((subscription: { id: string }) => subscription.id)).toContain(id)
+
+    await writeFile(join(drops, "two.txt"), "two")
+    const after = await eventually(() => {
+      const read = json("events", id) as Array<{ number: number; payload: { path: string } }>
+      expect(read.some((event) => event.payload.path.endsWith("two.txt"))).toBe(true)
+      return read
+    })
+    expect(after.slice(0, first.length).map((event) => event.number)).toEqual(first.map((event) => event.number))
+    expect(after.filter((event) => event.payload.path.endsWith("one.txt"))).toHaveLength(first.length)
+
+    await publishNext("file-watch", { digest: "sha256-not-the-archive" })
+    const refused = run(exangelos, "connector", "update", "file-watch")
+    expect(refused.status).toBe(1)
+    expect(refused.stdout).toMatch(/^file-watch was not updated: /)
+    expect(connectorNamed("file-watch")).toMatchObject({ version: next, trust: "enabled" })
+    expect(run(exangelos, "cancel", id).status).toBe(0)
+  }, 90_000)
 
   it("subscribes to known Slack IDs and waits for an unseen DM after consent", async () => {
     const cache = join(root, "positional-slack")

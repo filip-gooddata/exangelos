@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Signs the list of official connectors with the Ed25519 key in OFFICIAL_CONNECTORS_SIGNING_KEY (a PKCS#8 PEM) and
 // writes the envelope the daemon reads: { keyId, payload, signature }, where payload is the list file's exact text.
-// The key id is the last entry of the committed public key list, and the script refuses to sign unless the secret
-// is the private half of that entry, then checks its own output against that entry. It uses only Node's own modules,
+// The key id is the entry of the committed public key list that the secret is the private half of, and the script
+// refuses to sign when no entry is, then checks its own output against that entry. It uses only Node's own modules,
 // so the job that holds the key installs nothing.
 //
 // Usage: sign-official-connectors.mjs <list-file> <keys-file> <out-file>
@@ -24,8 +24,7 @@ const pem = process.env.OFFICIAL_CONNECTORS_SIGNING_KEY
 if (pem === undefined || pem.trim() === "") fail("OFFICIAL_CONNECTORS_SIGNING_KEY is not set")
 
 const keys = JSON.parse(readFileSync(keysFile, "utf8"))
-const trusted = keys.at(-1)
-if (trusted === undefined) fail(`${keysFile} lists no public key`)
+if (!Array.isArray(keys) || keys.length === 0) fail(`${keysFile} lists no public key`)
 
 const payload = readFileSync(listFile, "utf8")
 const parsed = JSON.parse(payload)
@@ -33,7 +32,8 @@ if (parsed.format !== 1 || !Array.isArray(parsed.connectors) || parsed.connector
 
 const privateKey = createPrivateKey(pem)
 const publicRaw = createPublicKey(privateKey).export({ type: "spki", format: "der" }).subarray(-32)
-if (publicRaw.toString("base64") !== trusted.publicKey) fail(`the signing key is not the private half of public key ${trusted.id}`)
+const trusted = keys.find((key) => key.publicKey === publicRaw.toString("base64"))
+if (trusted === undefined) fail(`the signing key is not the private half of any public key in ${keysFile}`)
 
 const signature = sign(null, Buffer.from(context + payload, "utf8"), privateKey).toString("base64")
 const publicKey = createPublicKey({ key: Buffer.concat([spkiPrefix, Buffer.from(trusted.publicKey, "base64")]), format: "der", type: "spki" })

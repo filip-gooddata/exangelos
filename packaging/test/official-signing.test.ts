@@ -23,38 +23,36 @@ const run = (directory: string, pem: string | undefined, keys: ReadonlyArray<Cat
 }
 
 describe("signing the list of official connectors (contract test with the real script and node)", () => {
-  it.effect("signs with the private half of the last key so that the catalog opens the result", () =>
+  it.effect("signs under the key the secret belongs to, wherever it stands in the list, so that the catalog opens the result", () =>
     Effect.gen(function*() {
       const directory = temporaryDirectory("signing")
       const earlier = generateSigningKey("2026-06")
       const current = generateSigningKey("2026-12")
-      const { result, out } = run(directory, current.pem, [earlier.trusted, current.trusted])
+      const { result, out } = run(directory, earlier.pem, [earlier.trusted, current.trusted])
       expect(result.status, result.stderr).toBe(0)
       const text = readFileSync(out, "utf8")
-      expect(JSON.parse(text).keyId).toBe("2026-12")
+      expect(JSON.parse(text).keyId).toBe("2026-06")
       expect(yield* Catalog.open(text, [earlier.trusted, current.trusted])).toEqual(list)
-      expect(yield* Effect.flip(Catalog.open(text, [earlier.trusted]))).toContain("does not trust")
+      expect(yield* Effect.flip(Catalog.open(text, [current.trusted]))).toContain("does not trust")
     }))
 
-  it("refuses a secret that is not the private half of the last key and writes nothing", () => {
+  it("refuses a secret that is the private half of no listed key and writes nothing", () => {
     const directory = temporaryDirectory("signing-refused")
     const earlier = generateSigningKey("2026-06")
     const current = generateSigningKey("2026-12")
     const other = generateSigningKey("other")
-    for (const pem of [earlier.pem, other.pem]) {
-      const { result, out } = run(directory, pem, [earlier.trusted, current.trusted])
-      expect(result.status).toBe(1)
-      expect(result.stderr).toContain("not the private half of public key 2026-12")
-      expect(existsSync(out)).toBe(false)
-    }
+    const { result, out } = run(directory, other.pem, [earlier.trusted, current.trusted])
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain("not the private half of any public key")
+    expect(existsSync(out)).toBe(false)
   })
 
-  it("refuses a last key whose text is not the canonical base64 of the secret's public key", () => {
+  it("refuses a key whose text is not the canonical base64 of the secret's public key", () => {
     const directory = temporaryDirectory("signing-stray")
     const current = generateSigningKey("2026-12")
     const { result, out } = run(directory, current.pem, [{ id: current.trusted.id, publicKey: `!${current.trusted.publicKey}` }])
     expect(result.status).toBe(1)
-    expect(result.stderr).toContain("not the private half of public key 2026-12")
+    expect(result.stderr).toContain("not the private half of any public key")
     expect(existsSync(out)).toBe(false)
   })
 
