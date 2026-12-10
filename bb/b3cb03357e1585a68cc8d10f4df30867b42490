@@ -1,0 +1,43 @@
+adapters/official-connectors/src/index.ts
+  s_fd09ed20289678::t_890b02faaec787 2
+apps/daemon/src/Daemon.ts
+  s_0f89388ea8ff54::t_b50e3bc1cfd809 116
+docs/spec.md
+  s_0f89388ea8ff54::t_cf51180d37f6df 73,137,169,223,293-294,333-334,573
+packages/application/src/testing/ConnectorFilesFake.ts
+  s_d2804b81b3784f::t_237e6e69f4f38a 3,24-25,48,95,151-152
+packages/application/test/connectors/officialUpdate.test.ts
+  s_d2804b81b3784f::t_21b41d375a05a1 1-160
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "bbb3cb03357e1585a68cc8d10f4df30867b42490",
+  "prompts": {},
+  "sessions": {
+    "s_0f89388ea8ff54": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25f5c-78ce-74a2-bd76-3823d4a4f481",
+        "model": "gpt-6-luna"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    },
+    "s_d2804b81b3784f": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25f6a-6a65-7201-b00b-af95bd4fd63c",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    },
+    "s_fd09ed20289678": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "41e71da2-0732-4665-ba71-35cfd9207492",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    }
+  }
+}
