@@ -39,8 +39,8 @@ export interface Release {
 
 export const buildRelease = (build: ReleaseBuild) =>
   Effect.gen(function*() {
+    const keys = yield* readOfficialKeys(build.keysFile ?? defaultOfficialKeysFile)
     yield* Effect.sync(() => clearReleaseFiles(build.releaseDirectory))
-    const keys = yield* Effect.sync(() => readOfficialKeys(build.keysFile ?? defaultOfficialKeysFile))
     const officialConnectors = yield* buildConnectorArchives(build.connectorDirectories, build.officialConnectorsDirectory, {
       release: build.version,
       base: build.releaseUrl

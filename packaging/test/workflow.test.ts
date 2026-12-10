@@ -130,7 +130,9 @@ describe("release workflow", () => {
     expect(replacing?.run).toContain('mv "$RUNNER_TEMP/official-connectors.signed.json" release/official-connectors.json')
     expect(replacing?.run).toContain("release/SHA256SUMS")
     expect(replacing?.env).toBeUndefined()
-    expect(job.steps.findIndex((step) => step.name?.startsWith("Sign, verify and run"))).toBeLessThan(index)
+    const after = (prefix: string) => job.steps.findIndex((step) => step.name?.startsWith(prefix))
+    expect(index + 1).toBeLessThan(after("Import the Developer ID certificate"))
+    expect(index + 1).toBeLessThan(after("Sign, verify and run"))
     expect(index + 1).toBeLessThan(job.steps.findIndex((step) => step.uses?.startsWith("actions/upload-artifact")))
   })
 

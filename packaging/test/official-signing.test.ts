@@ -1,23 +1,13 @@
-import { execFileSync, spawnSync } from "node:child_process"
-import { createPublicKey, generateKeyPairSync } from "node:crypto"
-import { existsSync, readFileSync, writeFileSync } from "node:fs"
+import { execFileSync } from "node:child_process"
+import { createPublicKey } from "node:crypto"
+import { copyFileSync, existsSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { describe, expect, it } from "@effect/vitest"
 import { Catalog } from "@exangelos/official-connectors"
 import { Effect } from "effect"
 import { readOfficialKeys } from "../src/official-keys.ts"
-import { defaultOfficialKeysFile, repositoryDirectory } from "../src/release.ts"
-import { temporaryDirectory } from "./helpers.ts"
-
-const signer = join(repositoryDirectory, ".github", "scripts", "sign-official-connectors.mjs")
-
-const generateKey = (id: string) => {
-  const { privateKey, publicKey } = generateKeyPairSync("ed25519")
-  return {
-    pem: privateKey.export({ type: "pkcs8", format: "pem" }).toString(),
-    trusted: { id, publicKey: publicKey.export({ type: "spki", format: "der" }).subarray(-32).toString("base64") }
-  }
-}
+import { defaultOfficialKeysFile } from "../src/release.ts"
+import { generateSigningKey, runSigner, signerScript, temporaryDirectory } from "./helpers.ts"
 
 const list = {
   format: 1,
@@ -27,20 +17,17 @@ const list = {
 }
 
 const run = (directory: string, pem: string | undefined, keys: ReadonlyArray<Catalog.TrustedKey>) => {
-  writeFileSync(join(directory, "list.json"), `${JSON.stringify(list, null, 2)}\n`)
-  writeFileSync(join(directory, "keys.json"), JSON.stringify(keys))
-  const out = join(directory, "signed.json")
-  const env = { ...process.env, OFFICIAL_CONNECTORS_SIGNING_KEY: pem ?? "" }
-  const result = spawnSync("node", [signer, join(directory, "list.json"), join(directory, "keys.json"), out], { encoding: "utf8", env })
-  return { result, out }
+  const listFile = join(directory, "list.json")
+  writeFileSync(listFile, `${JSON.stringify(list, null, 2)}\n`)
+  return runSigner(directory, listFile, pem, keys)
 }
 
 describe("signing the list of official connectors (contract test with the real script and node)", () => {
   it.effect("signs with the private half of the last key so that the catalog opens the result", () =>
     Effect.gen(function*() {
       const directory = temporaryDirectory("signing")
-      const earlier = generateKey("2026-06")
-      const current = generateKey("2026-12")
+      const earlier = generateSigningKey("2026-06")
+      const current = generateSigningKey("2026-12")
       const { result, out } = run(directory, current.pem, [earlier.trusted, current.trusted])
       expect(result.status, result.stderr).toBe(0)
       const text = readFileSync(out, "utf8")
@@ -51,9 +38,9 @@ describe("signing the list of official connectors (contract test with the real s
 
   it("refuses a secret that is not the private half of the last key and writes nothing", () => {
     const directory = temporaryDirectory("signing-refused")
-    const earlier = generateKey("2026-06")
-    const current = generateKey("2026-12")
-    const other = generateKey("other")
+    const earlier = generateSigningKey("2026-06")
+    const current = generateSigningKey("2026-12")
+    const other = generateSigningKey("other")
     for (const pem of [earlier.pem, other.pem]) {
       const { result, out } = run(directory, pem, [earlier.trusted, current.trusted])
       expect(result.status).toBe(1)
@@ -64,28 +51,30 @@ describe("signing the list of official connectors (contract test with the real s
 
   it("refuses to run without the secret", () => {
     const directory = temporaryDirectory("signing-no-secret")
-    const { result, out } = run(directory, undefined, [generateKey("2026-12").trusted])
+    const { result, out } = run(directory, undefined, [generateSigningKey("2026-12").trusted])
     expect(result.status).toBe(1)
     expect(result.stderr).toContain("OFFICIAL_CONNECTORS_SIGNING_KEY is not set")
     expect(existsSync(out)).toBe(false)
   })
 
-  it("runs on a bare node with no installed packages", () => {
+  it("runs from a folder with no installed packages", () => {
     const directory = temporaryDirectory("signing-bare")
-    const current = generateKey("2026-12")
+    const current = generateSigningKey("2026-12")
+    const bare = join(directory, "sign-official-connectors.mjs")
+    copyFileSync(signerScript, bare)
     writeFileSync(join(directory, "list.json"), JSON.stringify(list))
     writeFileSync(join(directory, "keys.json"), JSON.stringify([current.trusted]))
-    const output = execFileSync("node", [signer, join(directory, "list.json"), join(directory, "keys.json"), join(directory, "signed.json")], {
+    const output = execFileSync("node", [bare, join(directory, "list.json"), join(directory, "keys.json"), join(directory, "signed.json")], {
       cwd: directory,
       encoding: "utf8",
       env: { PATH: process.env.PATH ?? "", OFFICIAL_CONNECTORS_SIGNING_KEY: current.pem }
     })
-    expect(output).toBe("Signed " + join(directory, "list.json") + " as key 2026-12\n")
+    expect(output).toBe(`Signed ${join(directory, "list.json")} as key 2026-12\n`)
   })
 })
 
 describe("committed public keys of the official connector list", () => {
-  const keys = readOfficialKeys(defaultOfficialKeysFile)
+  const keys = Effect.runSync(readOfficialKeys(defaultOfficialKeysFile))
 
   it("holds at least one key with an id and a 32 byte base64 Ed25519 public key", () => {
     expect(keys.length).toBeGreaterThan(0)

@@ -11,7 +11,7 @@ import { buildRelease, defaultBuildScript, defaultOfficialKeysFile, officialConn
 import { hostTarget, readChecksums } from "../src/release-files.ts"
 import { extractTarGz, listTarGz } from "../src/tar.ts"
 import { Effect } from "effect"
-import { helloConnectorCopy, runWithRealPrograms, standInBuildScript, temporaryDirectory, withRealPrograms } from "./helpers.ts"
+import { generateSigningKey, helloConnectorCopy, runSigner, runWithRealPrograms, standInBuildScript, temporaryDirectory, withRealPrograms } from "./helpers.ts"
 
 const releaseUrl = "https://example.invalid/releases/download/v9.9.9"
 const listUrl = "https://example.invalid/releases/latest/download/official-connectors.json"
@@ -51,7 +51,7 @@ describe("release build for this machine (contract test with the real bun, codes
   it("compiles the address of the signed list and the public keys that may sign it into the binary", () => {
     const [built] = release.binaries
     expect(execFileSync(built!.binary, ["--official-list-url"], { encoding: "utf8" })).toBe(`${listUrl}\n`)
-    expect(JSON.parse(execFileSync(built!.binary, ["--official-keys"], { encoding: "utf8" }))).toEqual(readOfficialKeys(defaultOfficialKeysFile))
+    expect(JSON.parse(execFileSync(built!.binary, ["--official-keys"], { encoding: "utf8" }))).toEqual(Effect.runSync(readOfficialKeys(defaultOfficialKeysFile)))
   })
 
   it("lists each connector in an unsigned payload that the catalog accepts", () => {
@@ -93,26 +93,44 @@ describe("release build for this machine (contract test with the real bun, codes
     }).pipe(withRealPrograms))
 })
 
-describe("release build without a list address or keys file", () => {
-  it("leaves the binary with no list address, and refuses a keys file without a valid key", async () => {
+describe("release build without a list address or with unusable keys", () => {
+  it("leaves the binary with no list address when none is given", async () => {
     const work = temporaryDirectory("release-no-list")
     const release = await buildInto(work, "9.9.8", [], standInBuildScript, false)
     const [built] = release.binaries
     expect(execFileSync(built!.binary, ["--official-list-url"], { encoding: "utf8" })).toBe("\n")
-    const keysFile = join(work, "keys.json")
-    writeFileSync(keysFile, JSON.stringify([{ id: "short", publicKey: "AAAA" }]))
-    await expect(
-      runWithRealPrograms(buildRelease({
+  })
+
+  it("keeps the previous release when the keys file is missing or holds an invalid key", async () => {
+    const work = temporaryDirectory("release-bad-keys")
+    const release = await buildInto(work, "9.9.8", [], standInBuildScript)
+    const releaseDirectory = join(work, "release")
+    const before = {
+      files: readdirSync(releaseDirectory).toSorted(),
+      checksums: readFileSync(join(releaseDirectory, "SHA256SUMS"), "utf8"),
+      list: readFileSync(join(releaseDirectory, officialConnectorsFileName), "utf8"),
+      binary: readFileSync(release.binaries[0]!.binary)
+    }
+    const invalid = join(work, "invalid-keys.json")
+    writeFileSync(invalid, JSON.stringify([{ id: "short", publicKey: "AAAA" }]))
+    for (const [keysFile, message] of [[invalid, "public key"], [join(work, "missing-keys.json"), "cannot be read"]] as const) {
+      const error = await runWithRealPrograms(Effect.flip(buildRelease({
         buildScript: standInBuildScript,
-        version: "9.9.8",
+        version: "9.9.9",
         releaseUrl,
         keysFile,
         connectorDirectories: [],
         officialConnectorsDirectory: join(work, "official-connectors"),
-        releaseDirectory: join(work, "release"),
+        releaseDirectory,
         targets: [hostTarget()]
-      }))
-    ).rejects.toThrow("public key")
+      })))
+      expect(error._tag).toBe("OfficialKeysInvalid")
+      expect(error.message).toContain(message)
+    }
+    expect(readdirSync(releaseDirectory).toSorted()).toEqual(before.files)
+    expect(readFileSync(join(releaseDirectory, "SHA256SUMS"), "utf8")).toBe(before.checksums)
+    expect(readFileSync(join(releaseDirectory, officialConnectorsFileName), "utf8")).toBe(before.list)
+    expect(readFileSync(release.binaries[0]!.binary).equals(before.binary)).toBe(true)
   })
 })
 
@@ -157,12 +175,22 @@ describe("official release for this machine (contract test with the real CLI bui
       }
     }).pipe(withRealPrograms))
 
+  it.effect("lists connectors that the catalog accepts once the list is signed", () =>
+    Effect.gen(function*() {
+      const directory = temporaryDirectory("official-signed")
+      const key = generateSigningKey("2026-12")
+      const { result, out } = runSigner(directory, join(work, "release", officialConnectorsFileName), key.pem, [key.trusted])
+      expect(result.status, result.stderr).toBe(0)
+      const payload = yield* Catalog.open(readFileSync(out, "utf8"), [key.trusted])
+      expect(payload.connectors.map((entry) => entry.name)).toEqual(release.officialConnectors.map((connector) => connector.name))
+    }))
+
   it("compiles the release address, the list address, the public keys and every official connector's digest into the binary", () => {
     const [built] = release.binaries
     const bytes = readFileSync(built!.binary)
     expect(bytes.includes(releaseUrl), releaseUrl).toBe(true)
     expect(bytes.includes(listUrl), listUrl).toBe(true)
-    for (const key of readOfficialKeys(defaultOfficialKeysFile)) expect(bytes.includes(key.publicKey), key.id).toBe(true)
+    for (const key of Effect.runSync(readOfficialKeys(defaultOfficialKeysFile))) expect(bytes.includes(key.publicKey), key.id).toBe(true)
     for (const connector of release.officialConnectors) {
       expect(bytes.includes(connector.digest), connector.name).toBe(true)
     }

@@ -12,7 +12,8 @@
 # The release also carries official-connectors.json, the list of the official connectors that daemons built from any
 # release poll through releases/latest/download. `binaries` writes it unsigned, with the digest and archive name of each
 # connector, and builds the list's address and the public keys that may sign it into the binaries. With `sign`,
-# `sign-binaries` signs it with Ed25519 and rewrites its SHA256SUMS line; without `sign` it stays unsigned.
+# `sign-binaries` signs it with Ed25519 and rewrites its SHA256SUMS line before it imports the certificate or runs a
+# binary from the artifact; without `sign` it stays unsigned.
 #
 # With `sign`, only `sign-binaries` and the macOS tray jobs run in the `release` environment, whose secrets hold the
 # Developer ID certificate. They import it into a keychain of their own, sign with it, check the signature and delete
@@ -101,23 +102,6 @@ jobs:
         with:
           name: binaries-unsigned
           path: release
-      - name: Import the Developer ID certificate
-        if: inputs.sign
-        env:
-          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
-          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
-        run: .github/scripts/import-signing-certificate.sh "$RUNNER_TEMP/signing.keychain-db"
-      - name: Sign, verify and run the macOS binaries
-        env:
-          APPLE_SIGNING_IDENTITY: ${{ inputs.sign && secrets.APPLE_SIGNING_IDENTITY || '-' }}
-        run: |
-          linux_before=$(grep -v -- '-darwin-' release/SHA256SUMS)
-          .github/scripts/sign-macos-binaries.sh "$APPLE_SIGNING_IDENTITY" release
-          test "$(grep -v -- '-darwin-' release/SHA256SUMS)" = "$linux_before"
-      - name: Delete the signing keychain
-        if: always() && inputs.sign
-        run: security delete-keychain "$RUNNER_TEMP/signing.keychain-db" || true
       - uses: actions/setup-node@v5
         if: inputs.sign
         with:
@@ -137,6 +121,23 @@ jobs:
           mv "$RUNNER_TEMP/SHA256SUMS" release/SHA256SUMS
           grep -c '  official-connectors.json$' release/SHA256SUMS | grep -qx 1
           (cd release && shasum -a 256 -c SHA256SUMS)
+      - name: Import the Developer ID certificate
+        if: inputs.sign
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+        run: .github/scripts/import-signing-certificate.sh "$RUNNER_TEMP/signing.keychain-db"
+      - name: Sign, verify and run the macOS binaries
+        env:
+          APPLE_SIGNING_IDENTITY: ${{ inputs.sign && secrets.APPLE_SIGNING_IDENTITY || '-' }}
+        run: |
+          linux_before=$(grep -v -- '-darwin-' release/SHA256SUMS)
+          .github/scripts/sign-macos-binaries.sh "$APPLE_SIGNING_IDENTITY" release
+          test "$(grep -v -- '-darwin-' release/SHA256SUMS)" = "$linux_before"
+      - name: Delete the signing keychain
+        if: always() && inputs.sign
+        run: security delete-keychain "$RUNNER_TEMP/signing.keychain-db" || true
       - uses: actions/upload-artifact@v4
         with:
           name: release-binaries
