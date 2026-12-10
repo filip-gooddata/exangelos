@@ -71,7 +71,10 @@ const stopDaemon = async () => {
   if (child === undefined) return
   child.kill("SIGTERM")
   const exited = await Promise.race([child.exited.then(() => true), Bun.sleep(10_000).then(() => false)])
-  if (!exited) child.kill("SIGKILL")
+  if (!exited) {
+    child.kill("SIGKILL")
+    await child.exited
+  }
   daemon = undefined
   expect(exited, "the daemon stops on SIGTERM").toBe(true)
 }
@@ -188,11 +191,13 @@ describe.skipIf(previous === undefined)("this tree's daemon on the state of a re
       daemon.kill("SIGKILL")
       await daemon.exited
     }
-    Bun.spawnSync(["pkill", "-f", join(home, "connectors")])
     if (release !== undefined) {
       release.kill("SIGTERM")
       await release.exited
     }
+    // Nothing else exists when the temporary directory could not be made.
+    if (root === undefined) return
+    Bun.spawnSync(["pkill", "-f", join(home, "connectors")])
     await rm(root, { recursive: true, force: true })
   })
 
@@ -214,6 +219,15 @@ describe.skipIf(previous === undefined)("this tree's daemon on the state of a re
         expect(read.length).toBeGreaterThanOrEqual(count)
         return read
       }, limit)
+    // Waits until the event for this file is stored, so a replayed event cannot stand in for it.
+    const arrived = (binary: string, local: boolean, name: string) =>
+      eventually(() => {
+        const read = json(binary, local, "events", id) as Array<Stored>
+        expect(read.some((event) => event.payload.path.endsWith(`/${name}`))).toBe(true)
+        return read
+      })
+    const numbered = (read: Array<Stored>) => read.map((event) => event.number)
+    const range = (length: number) => Array.from({ length }, (_, index) => index + 1)
     // A file written before the connector's first scan is not an arrival, so write again if nothing came.
     await writeFile(join(drops, "one.txt"), "one")
     if (!(await events(previous!, false, 1, 5_000).then(() => true, () => false))) await writeFile(join(drops, "one.txt"), "one again")
@@ -236,8 +250,10 @@ describe.skipIf(previous === undefined)("this tree's daemon on the state of a re
     expect(recordAfter).toMatchObject({ version: recordBefore.version, trust: "enabled", origin: { _tag: "Official" } })
 
     await writeFile(join(drops, "three.txt"), "three")
-    const continued = await events(exangelos, true, count + 1)
-    expect(continued.map((event) => event.number)).toEqual(Array.from({ length: count + 1 }, (_, index) => index + 1))
+    const continued = await arrived(exangelos, true, "three.txt")
+    expect(continued.slice(0, count).map(({ number, id }) => [number, id])).toEqual(stored.map(({ number, id }) => [number, id]))
+    expect(numbered(continued)).toEqual(range(count + 1))
+    expect(continued.at(-1)!.payload.path.endsWith("/three.txt")).toBe(true)
 
     const next = await publishNext("file-watch")
     const updated = run(exangelos, true, "connector", "update")
@@ -245,8 +261,10 @@ describe.skipIf(previous === undefined)("this tree's daemon on the state of a re
     expect(updated.stdout.trim()).toBe(`file-watch ${recordAfter.version} -> ${next}`)
     expect((json(exangelos, true, "connectors") as Array<{ name: string; version: string }>).find((connector) => connector.name === "file-watch")!.version).toBe(next)
     await writeFile(join(drops, "four.txt"), "four")
-    const final = await events(exangelos, true, count + 2)
-    expect(final.map((event) => event.number)).toEqual(Array.from({ length: count + 2 }, (_, index) => index + 1))
+    const final = await arrived(exangelos, true, "four.txt")
+    expect(final.slice(0, count + 1).map(({ number, id }) => [number, id])).toEqual(continued.map(({ number, id }) => [number, id]))
+    expect(numbered(final)).toEqual(range(count + 2))
+    expect(final.at(-1)!.payload.path.endsWith("/four.txt")).toBe(true)
     expect((json(exangelos, true, "list") as Array<Listed>).find((subscription) => subscription.id === id)).toMatchObject({ state: { _tag: "Active" }, ackedThrough: 1 })
     await stopDaemon()
   }, 180_000)
