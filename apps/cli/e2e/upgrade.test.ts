@@ -1,20 +1,10 @@
-// The daemon built from this tree, started on the on-disk state a released daemon left behind.
-//
-// Opt-in: skipped unless EXANGELOS_E2E_PREVIOUS_BINARY names a released exangelos binary (a darwin or linux build
-// extracted from a release archive). Run it with
-//
-//   EXANGELOS_E2E_PREVIOUS_BINARY=/path/to/exangelos pnpm --filter @exangelos/cli e2e -- upgrade
-//
-// The previous daemon fetches its connectors from its own release on github.com, so that half needs the network.
-// This tree's daemon talks only to a local HTTPS release server, as binary.test.ts does. Everything runs under a
-// throwaway EXANGELOS_HOME and a fake service manager; no real home, service or connector is touched.
 import { generateKeyPairSync } from "node:crypto"
 import { chmod, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises"
 import { join, resolve } from "node:path"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 
 const repo = join(import.meta.dirname, "../../..")
-const previous = process.env.EXANGELOS_E2E_PREVIOUS_BINARY === undefined ? undefined : resolve(process.env.EXANGELOS_E2E_PREVIOUS_BINARY)
+const previous = process.env.EXANGELOS_E2E_PREVIOUS_BINARY ? resolve(process.env.EXANGELOS_E2E_PREVIOUS_BINARY) : undefined
 
 let root: string
 let home: string
@@ -27,7 +17,6 @@ let keys: string
 
 const hostVariable = /^(T3CODE_|CLAUDE_CODE_|CLAUDECODE|CODEX_|XDG_)/
 
-// The previous daemon must reach github.com; this tree's daemon reaches only the local release server.
 const env = (local: boolean) => ({
   ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !hostVariable.test(name))),
   EXANGELOS_HOME: home,
@@ -90,7 +79,6 @@ const signList = async () => {
   if (signed.exitCode !== 0) throw new Error(signed.stderr.toString())
 }
 
-// Publishes the next patch version of a listed connector, as binary.test.ts does.
 const publishNext = async (name: string) => {
   const entry = payload.connectors.find((connector) => connector.name === name)!
   const [major, minor, patch] = entry.version.split(".").map(Number)
@@ -114,7 +102,6 @@ const build = (...args: Array<string>) => {
   if (result.exitCode !== 0) throw new Error(result.stderr.toString())
 }
 
-// Anything that would manage a service, a keychain or the user's notifications only logs its call and fails.
 const installFakes = async () => {
   await mkdir(join(root, "fake-bin"))
   for (const name of ["launchctl", "systemctl", "security", "secret-tool", "osascript", "notify-send", "t3"]) {
@@ -150,7 +137,7 @@ const serveRelease = async (directory: string) => {
   return Number(new TextDecoder().decode(value).trim())
 }
 
-describe.skipIf(previous === undefined)("this tree's daemon on the state of a released daemon", () => {
+describe.skipIf(previous === undefined)("with EXANGELOS_E2E_PREVIOUS_BINARY naming a released exangelos, this tree's daemon on the state that released daemon left", () => {
   beforeAll(async () => {
     root = await realpath(await mkdtemp("/tmp/xng-"))
     home = join(root, "h")
@@ -195,7 +182,6 @@ describe.skipIf(previous === undefined)("this tree's daemon on the state of a re
       release.kill("SIGTERM")
       await release.exited
     }
-    // Nothing else exists when the temporary directory could not be made.
     if (root === undefined) return
     Bun.spawnSync(["pkill", "-f", join(home, "connectors")])
     await rm(root, { recursive: true, force: true })
@@ -204,7 +190,6 @@ describe.skipIf(previous === undefined)("this tree's daemon on the state of a re
   it("keeps the subscription, its cursor, its events and the connector record, continues the numbering and then updates", async () => {
     const drops = join(root, "drops")
     type Listed = { id: string; connector: string; parameters: unknown; intent: string; createdAt: string; expiresAt: string; state: { _tag: string }; lastNumber: number; ackedThrough: number }
-    // The connector's own cursor advances with every scan, so compare what the daemon keeps for the subscription.
     const kept = ({ id, connector, parameters, intent, createdAt, expiresAt, state, lastNumber, ackedThrough }: Listed) =>
       ({ id, connector, parameters, intent, createdAt, expiresAt, state, lastNumber, ackedThrough })
     type Stored = { number: number; id: string; payload: { path: string } }
@@ -219,7 +204,6 @@ describe.skipIf(previous === undefined)("this tree's daemon on the state of a re
         expect(read.length).toBeGreaterThanOrEqual(count)
         return read
       }, limit)
-    // Waits until the event for this file is stored, so a replayed event cannot stand in for it.
     const arrived = (binary: string, local: boolean, name: string) =>
       eventually(() => {
         const read = json(binary, local, "events", id) as Array<Stored>
@@ -228,7 +212,6 @@ describe.skipIf(previous === undefined)("this tree's daemon on the state of a re
       })
     const numbered = (read: Array<Stored>) => read.map((event) => event.number)
     const range = (length: number) => Array.from({ length }, (_, index) => index + 1)
-    // A file written before the connector's first scan is not an arrival, so write again if nothing came.
     await writeFile(join(drops, "one.txt"), "one")
     if (!(await events(previous!, false, 1, 5_000).then(() => true, () => false))) await writeFile(join(drops, "one.txt"), "one again")
     await events(previous!, false, 1)
