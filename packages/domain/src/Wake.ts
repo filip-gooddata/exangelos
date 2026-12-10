@@ -7,7 +7,6 @@ import { EndReason, PauseReason } from "./Subscription.ts"
 export const WakeReason = Schema.Literals(["events", "paused", "expired", "suspended", "failing", "recovered", "ended", "cancelled"])
 export type WakeReason = typeof WakeReason.Type
 
-/** Wakes about the subscription's source rather than its events, sent only to a subscription with outage wakes on. */
 export const isOutageReason = (reason: WakeReason): boolean =>
   reason === "suspended" || reason === "failing" || reason === "recovered"
 
