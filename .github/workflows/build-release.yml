@@ -106,6 +106,7 @@ jobs:
         if: inputs.sign
         with:
           node-version: 24
+          package-manager-cache: false
       - name: Sign the list of official connectors
         if: inputs.sign
         env:

@@ -1,8 +1,11 @@
-import { execFileSync } from "node:child_process"
-import { readFileSync } from "node:fs"
+import { execFileSync, spawnSync } from "node:child_process"
+import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { describe, expect, it } from "@effect/vitest"
+import { Catalog } from "@exangelos/official-connectors"
+import { Effect } from "effect"
 import { packagingDirectory, repositoryDirectory } from "../src/release.ts"
+import { generateSigningKey, signerScript, temporaryDirectory } from "./helpers.ts"
 
 const workflowsDirectory = join(repositoryDirectory, ".github", "workflows")
 
@@ -124,7 +127,12 @@ describe("release workflow", () => {
     )
     expect(job.env).toBeUndefined()
     const index = job.steps.indexOf(signing!)
-    expect(job.steps[index - 1]).toMatchObject({ uses: "actions/setup-node@v5", if: "inputs.sign", with: { "node-version": 24 } })
+    // The job installs no pnpm, so setup-node must not try to cache for the packageManager field of package.json.
+    expect(job.steps[index - 1]).toMatchObject({
+      uses: "actions/setup-node@v5",
+      if: "inputs.sign",
+      with: { "node-version": 24, "package-manager-cache": false }
+    })
     const replacing = job.steps[index + 1]
     expect(replacing?.if).toBe("inputs.sign")
     expect(replacing?.run).toContain('mv "$RUNNER_TEMP/official-connectors.signed.json" release/official-connectors.json')
@@ -134,6 +142,94 @@ describe("release workflow", () => {
     expect(index + 1).toBeLessThan(after("Import the Developer ID certificate"))
     expect(index + 1).toBeLessThan(after("Sign, verify and run"))
     expect(index + 1).toBeLessThan(job.steps.findIndex((step) => step.uses?.startsWith("actions/upload-artifact")))
+  })
+
+  it("never lets setup-node probe for pnpm in a job that installs none", () => {
+    for (const file of ["build-release.yml", "ci.yml", "release.yml", "release-check.yml"]) {
+      for (const [name, job] of Object.entries(loadWorkflow<{ jobs: Record<string, Partial<Job>> }>(file).jobs)) {
+        const steps = job.steps ?? []
+        const setup = steps.findIndex((step) => step.uses?.startsWith("actions/setup-node@"))
+        if (setup < 0) continue
+        const installsPnpm = steps.slice(0, setup).some((step) => step.uses?.startsWith("pnpm/action-setup@"))
+        if (!installsPnpm) expect(steps[setup]?.with?.["package-manager-cache"], `${file} ${name}`).toBe(false)
+      }
+    }
+  })
+
+  describe("the steps of sign-binaries that sign the list, run for real", () => {
+    const list = {
+      format: 1,
+      release: "1.2.3",
+      base: "https://example.invalid/releases/download/v1.2.3",
+      connectors: [{ name: "hello", version: "1.2.3", digest: "sha256:abc", protocol: 1, file: "hello-1.2.3.tar.gz" }]
+    }
+    const files = ["exangelos-1.2.3-darwin-arm64.tar.gz", "exangelos-1.2.3-linux-x64.tar.gz", "hello-1.2.3.tar.gz", "official-connectors.json"]
+
+    const stepsOf = () => {
+      const job = loadWorkflow<BuildWorkflow>("build-release.yml").jobs["sign-binaries"]!
+      const signing = job.steps.find((step) => step.run?.includes("sign-official-connectors.mjs"))
+      const replacing = job.steps.find((step) => step.name?.startsWith("Replace the list with the signed one"))
+      return { signing: signing!.run!, replacing: replacing!.run! }
+    }
+
+    // A checkout holding only what the steps read: the signer, a keys file and the unsigned release the binaries job uploads.
+    const workspace = (label: string, trusted: Catalog.TrustedKey, withoutListLine = false) => {
+      const directory = temporaryDirectory(label)
+      mkdirSync(join(directory, ".github", "scripts"), { recursive: true })
+      copyFileSync(signerScript, join(directory, ".github", "scripts", "sign-official-connectors.mjs"))
+      mkdirSync(join(directory, "packaging"))
+      writeFileSync(join(directory, "packaging", "official-connector-keys.json"), JSON.stringify([trusted]))
+      mkdirSync(join(directory, "release"))
+      mkdirSync(join(directory, "tmp"))
+      for (const file of files) {
+        writeFileSync(join(directory, "release", file), file === "official-connectors.json" ? `${JSON.stringify(list, null, 2)}\n` : `bytes of ${file}`)
+      }
+      const sums = execFileSync("shasum", ["-a", "256", ...files], { cwd: join(directory, "release"), encoding: "utf8" })
+      writeFileSync(
+        join(directory, "release", "SHA256SUMS"),
+        sums.split("\n").filter((line) => !(withoutListLine && line.endsWith("  official-connectors.json"))).join("\n")
+      )
+      return directory
+    }
+
+    // GitHub runs a step's script with bash -e -o pipefail.
+    const step = (directory: string, script: string, pem?: string) =>
+      spawnSync("bash", ["--noprofile", "--norc", "-e", "-o", "pipefail", "-c", script], {
+        cwd: directory,
+        encoding: "utf8",
+        env: { ...process.env, RUNNER_TEMP: join(directory, "tmp"), ...(pem === undefined ? {} : { OFFICIAL_CONNECTORS_SIGNING_KEY: pem }) }
+      })
+
+    it.effect("leaves a list the catalog opens under the key of the secret, and a SHA256SUMS that verifies with every other line unchanged", () =>
+      Effect.gen(function*() {
+        const key = generateSigningKey("2026-12")
+        const directory = workspace("sign-steps", key.trusted)
+        const before = readFileSync(join(directory, "release", "SHA256SUMS"), "utf8").split("\n").filter((line) => !line.endsWith("  official-connectors.json"))
+        const { signing, replacing } = stepsOf()
+        const signed = step(directory, signing, key.pem)
+        expect(signed.status, signed.stderr).toBe(0)
+        const replaced = step(directory, replacing)
+        expect(replaced.status, replaced.stderr).toBe(0)
+        const text = readFileSync(join(directory, "release", "official-connectors.json"), "utf8")
+        expect(yield* Catalog.open(text, [key.trusted])).toEqual(list)
+        const after = readFileSync(join(directory, "release", "SHA256SUMS"), "utf8").split("\n")
+        expect(after.filter((line) => !line.endsWith("  official-connectors.json"))).toEqual(before)
+        expect(after.filter((line) => line.endsWith("  official-connectors.json"))).toHaveLength(1)
+        const checked = spawnSync("shasum", ["-a", "256", "-c", "SHA256SUMS"], { cwd: join(directory, "release"), encoding: "utf8" })
+        expect(checked.status, checked.stdout + checked.stderr).toBe(0)
+      }))
+
+    it("fails the job when the secret is not the private half of a committed key, and when SHA256SUMS does not hold the list exactly once", () => {
+      const key = generateSigningKey("2026-12")
+      const { signing, replacing } = stepsOf()
+      const foreign = workspace("sign-steps-foreign", key.trusted)
+      const refused = step(foreign, signing, generateSigningKey("other").pem)
+      expect(refused.status).toBe(1)
+      expect(refused.stderr).toContain("not the private half of any public key")
+      const unlisted = workspace("sign-steps-unlisted", key.trusted, true)
+      expect(step(unlisted, signing, key.pem).status).toBe(0)
+      expect(step(unlisted, replacing).status).not.toBe(0)
+    })
   })
 
   it("checks that no binary or connector archive carries a signing identity, and that the app holds no core", () => {
