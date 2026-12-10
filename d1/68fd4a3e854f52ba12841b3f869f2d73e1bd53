@@ -1,0 +1,31 @@
+adapters/daemon-client/test/DaemonTransport.test.ts
+  s_43938afe136d51::t_de3b6747500908 42
+apps/tray/src/view/Model.ts
+  s_7ad4f18b9f6ec3::t_fee21cfa269c8e 300
+apps/tray/test/Connectors.test.ts
+  s_7ad4f18b9f6ec3::t_1bb9f3df682060 1,143-152
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d168fd4a3e854f52ba12841b3f869f2d73e1bd53",
+  "prompts": {},
+  "sessions": {
+    "s_43938afe136d51": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "0493f4e6-9b47-48ab-8d3c-47653d9f642f",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    },
+    "s_7ad4f18b9f6ec3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d60210fc-4cbe-41c5-9166-66f9a4176e55",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    }
+  }
+}
