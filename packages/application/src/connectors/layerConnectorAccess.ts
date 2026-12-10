@@ -173,11 +173,9 @@ export const refreshOfficial = (official: Official) =>
     Effect.annotateLogs({ connector: official.name })
   )
 
-/** How long after a first failed refresh the same version is tried again; each further failure doubles it, up to `refreshRetryCeiling`. */
 export const refreshRetryAfter = Duration.minutes(10)
 export const refreshRetryCeiling = Duration.hours(6)
 
-/** How often the signed list of official connectors is read again. */
 export const checkEvery = Duration.hours(1)
 
 const retryWindow = (failures: number) =>
@@ -195,10 +193,6 @@ export const layerConnectorAccess: Layer.Layer<
   const officialSource = yield* OfficialConnectorSource
   const failures = yield* Ref.make(new Map<string, { readonly count: number; readonly at: number }>())
 
-  /**
-   * Refreshes one official connector. Unless `always`, a version that failed is left alone for a window that
-   * doubles with each failure. Gives the reason when it could not be refreshed.
-   */
   const refresh = (official: Official, always: boolean): Effect.Effect<Option.Option<string>> =>
     Effect.gen(function*() {
       const key = `${official.name}@${official.version}@${official.digest}`
