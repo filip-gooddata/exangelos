@@ -274,6 +274,17 @@ export class RemoveConnector extends Rpc.make("RemoveConnector", {
   error: ConnectorNotFound
 }) {}
 
+/**
+ * Reads the signed list of official connectors again now and refreshes the named installed official
+ * connector, or every installed one. The report names each connector refreshed, each one that could not
+ * be, and why the list could not be read.
+ */
+export class UpdateConnectors extends Rpc.make("UpdateConnectors", {
+  payload: { name: Schema.optionalKey(Ids.ConnectorName) },
+  success: Connector.UpdateReport,
+  error: ConnectorNotFound
+}) {}
+
 export class ConfigureConnector extends Rpc.make("ConfigureConnector", {
   payload: { ...name, values: Catalogue.ConfigurationValues },
   success: Connector.Connector,
@@ -346,6 +357,7 @@ export class ManagementGroup extends RpcGroup.make(
   EnableConnector,
   DisableConnector,
   RemoveConnector,
+  UpdateConnectors,
   ConfigureConnector,
   DevLink,
   DevUnlink,
