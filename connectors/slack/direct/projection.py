@@ -185,6 +185,8 @@ class Reader(skip_v8.Reader):
                     out[key]=v
             if self.uint()!=count or self.uint()!=length:raise ValueError('count')
             if role in LAYOUT_LISTS and len(out)!=length:return None
+            if role=='layoutMessage' and out.get('files') is UNDEFINED_FILES:
+                out['files']=None
             if role=='accountUser' and out.get('profile') is ABSENT_PROFILE:
                 del out['profile']
             return out

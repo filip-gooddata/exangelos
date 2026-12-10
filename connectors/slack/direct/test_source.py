@@ -107,6 +107,11 @@ class SourceTests(unittest.TestCase):
                     rows[ts] = dict(placeholder, **changes)
                     database(root, state)
                     self.assertEqual(self.invoke(query).returncode, 1)
+            array_properties = dict(placeholder, type='unknown')
+            encoded_properties = b''.join(encode(key) + encode(value) for key, value in array_properties.items())
+            rows[ts] = b'A\x00' + encoded_properties + b'$' + uint(len(array_properties)) + b'\x00'
+            database(root, state)
+            self.assertEqual(self.invoke(query).returncode, 1)
 
     def test_invalid_file_text_keeps_peer_and_reactions(self):
         with tempfile.TemporaryDirectory() as temp:
