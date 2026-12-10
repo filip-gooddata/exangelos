@@ -1,6 +1,6 @@
 import { Context, Deferred, Effect, Layer, Option, PubSub, Ref, Stream } from "effect"
 import type { Ids } from "@exangelos/domain"
-import { type Earlier, OfficialFetchFailed, OfficialConnectorSource, type Official } from "../ports/OfficialConnectorSource.ts"
+import { type Earlier, OfficialFetchFailed, OfficialConnectorSource, type Official, type Offer } from "../ports/OfficialConnectorSource.ts"
 import { ManifestInvalid, ConnectorDirectory, type Installed } from "../ports/ConnectorDirectory.ts"
 import { ImportFailed, ConnectorImportSource, type Source } from "../ports/ConnectorImportSource.ts"
 
@@ -21,6 +21,8 @@ export class ConnectorFilesFake extends Context.Service<ConnectorFilesFake, {
   readonly offer: (source: Source, connector: Installed) => Effect.Effect<void>
   /** The official source will serve the connector; a digest unlike the known one stands for a tampered archive. */
   readonly publish: (connector: Installed) => Effect.Effect<void>
+  /** What the official source offers from now on, and why its signed list could not be read, if it could not. */
+  readonly setOffer: (connectors: ReadonlyArray<Official>, unreachable?: string) => Effect.Effect<void>
   /** Changes the files in the directory: they get the digest, and `changes` emits for the directory. */
   readonly edit: (directory: string, digest: string) => Effect.Effect<void>
   /** How many times the official source was asked to replace an installed copy. */
@@ -43,6 +45,7 @@ export const layerConnectorFiles = (known: ReadonlyArray<Official>): Layer.Layer
   Layer.unwrap(Effect.gen(function*() {
     const files = yield* Ref.make<Files>({ directories: new Map(), sources: new Map(), releases: new Map() })
     const changed = yield* PubSub.unbounded<string>()
+    const offer = yield* Ref.make<Offer>({ connectors: known })
     const replacements = yield* Ref.make(0)
     const keptCopies = yield* Ref.make(new Map<string, Installed | undefined>())
     const notes = yield* Ref.make(new Map<string, Earlier>())
@@ -89,7 +92,7 @@ export const layerConnectorFiles = (known: ReadonlyArray<Official>): Layer.Layer
           })
       }),
       Layer.succeed(OfficialConnectorSource, {
-        offered: () => Effect.succeed({ connectors: known }),
+        offered: () => Ref.get(offer),
         fetch: (official) =>
           Effect.flatMap(Ref.get(files), (f) => {
             const connector = f.releases.get(official.name)
@@ -145,6 +148,8 @@ export const layerConnectorFiles = (known: ReadonlyArray<Official>): Layer.Layer
           })
       }),
       Layer.succeed(ConnectorFilesFake, {
+        setOffer: (connectors, unreachable) =>
+          Ref.set(offer, { connectors, ...(unreachable === undefined ? {} : { unreachable }) }),
         replacements: Ref.get(replacements),
         failRestores: (count) => Ref.set(restoreFailures, count),
         failDiscards: (count) => Ref.set(discardFailures, count),

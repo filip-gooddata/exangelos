@@ -70,7 +70,7 @@ Version 1 ships six official connectors (github-pr, github-repo, jira, file-watc
 43. As you, I want to import a connector from an archive file, an https link, a local directory or a git repository at a ref, in the panel or the CLI, so that I can add sources nobody ships officially.
 44. As you, I want an imported connector to stay inert until I enable it after reading its origin and checksum, so that no code runs that I have not approved.
 45. As you, I want a connector whose files change to return to inert, so that an update needs my approval again.
-46. As you, I want the official connectors to download, verify and enable themselves the first time an agent needs one, so that the common case needs no setup step from me.
+46. As you, I want the official connectors to download, verify and enable themselves the first time an agent needs one and to update themselves when a newer release is published, so that the common case needs no setup step and no app update from me.
 47. As you, I want to disable and remove connectors, so that I can stop a source I no longer trust or use.
 48. As you, I want to configure a connector through a form the connector declares, with secret fields stored in the system keychain, so that I never paste a token into a config file.
 49. As you, I want to see who configured a connector, so that I know whether an agent or I set its credentials.
@@ -134,7 +134,7 @@ Driven adapters, one package each:
 - Connector runtime: starts and supervises connector processes and speaks the connector protocol over the stdio transport gap package.
 - Connector directory: discovers installed connectors by name, computes their digests and watches their files.
 - Connector import sources: archive file, https link, local directory, git repository at a ref.
-- Official connector source: fetches official connector archives from release files, or from a local folder when a setting points there.
+- Official connector source: reads the signed list of official connectors and fetches their archives from release files, or reads both from a local folder when a setting points there.
 - Wake targets: T3 Code, Codex, a Claude Code adapter that fails every attempt because a standalone Claude Code session has no push route in version 1, and a command adapter that runs the harnesses you define in settings.
 - Alerts over the notifications gap package.
 - Service manager over the service gap package.
@@ -166,7 +166,7 @@ Connectors live in the monorepo as their own packages: `github-pr`, `jira`, `fil
 | ConnectorRuntime | start and stop a connector process; Handshake, Configure, Describe, Watch | child process with stdio RPC; in-memory fake for tests |
 | ConnectorDirectory | list installed connectors, read manifests, compute digests, report file changes | file system |
 | ConnectorImportSource | place a connector in the connector directory from a source, inert | archive file, https link, local directory, git repository at a ref |
-| OfficialConnectorSource | fetch an official connector archive by name and version | release files, local folder |
+| OfficialConnectorSource | offer the official connectors (built in, plus the signed list), fetch an official connector archive by name and version | release files, local folder |
 | WakeTarget | deliver wake text to one session of one harness | T3 Code, Codex, command for the harnesses you define; Claude Code fails each attempt with a fixed reason |
 | AlertSink | show a desktop alert | desktop notifications; recording fake for tests |
 | ServiceManager | install, start and report the daemon service | Homebrew service, own LaunchAgent, own systemd user unit |
@@ -220,7 +220,7 @@ The daemon enforces rules 1 to 21 of the confirmed domain model:
 16. While a connector is unavailable its active subscriptions are suspended, and they continue from their cursors when it returns. A connector is unavailable when it is inert after a file change, disabled or removed by you, crash-looping, or its configuration is missing or rejected. After 1 hour each affected session whose subscription has outage wakes on gets one wake.
 17. The connector ends a subscription when its subject is finished or can no longer be watched. The daemon ends it at the requested number of events.
 18. Every session can see every subscription, and the default list shows its own. Any session may update, acknowledge, pause, resume, renew, retarget or cancel any subscription. The daemon records who did. This is a convention, not a security boundary.
-19. Only you import, enable, disable and remove connectors, in the tray or the CLI. A third-party connector starts inert and returns to inert when its files change. An official connector is enabled once its checksum matches the one the binary carries.
+19. Only you import, enable, disable and remove connectors, in the tray or the CLI. A third-party connector starts inert and returns to inert when its files change. An official connector is enabled once its checksum matches the one the signed list of official connectors names for its version, or the binary for the version it was built with.
 20. Connectors are configured in the tray or through the CLI. The CLI reads each secret from a command, a file, or a hidden prompt for you. An agent names the command or the file, such as `gh auth token` or the file T3's secret input writes, so it sets a secret without seeing it. The MCP server has no tools for connector management or configuration.
 21. You get a desktop alert when a connector waits to be enabled, keeps failing or has its credentials rejected, and when an official connector's checksum does not match. A wake target that stays unreachable raises no alert. The tray shows the waiting wake, and the backlog rule catches a session that is gone for good. Event alerts are off unless a setting turns them on, globally or for one subscription. You may switch them for any subscription; a session may switch them only for a subscription it created. Only you change settings, including the global event alerts setting and the default limits, in the tray or the CLI. The daemon refuses a change from an agent session, as with connectors (rule 19). Sessions can still read settings.
 
@@ -290,7 +290,8 @@ The third group runs inside the daemon:
 - Limits: pause on backlog, expire on time, end at max events.
 - Connector supervision: start enabled and dev connectors, Handshake and refuse incompatible protocol versions, Configure, run one Watch stream per active subscription, restart a crashed process with backoff and resume every stream from its cursor, mark a crash-looping connector as failing and alert you, mark rejected credentials and alert you, suspend and resume subscriptions, send the one wake after 1 hour of unavailability.
 - Connector file watch: return a changed third-party connector to inert and alert you that it waits to be enabled; restart a dev connector on change.
-- Official connector fetch on first use: download the archive, compare its checksum with the one the binary carries, enable it on a match, keep it inert and alert you on a mismatch, and fail with a clear message when offline.
+- Official connector fetch on first use: read the signed list of official connectors, download the archive it names (or the one this binary was built with, when that is not older), compare its checksum with the one the list names, enable it on a match, keep it inert and alert you on a mismatch, and fail with a clear message when offline.
+- Official connector update: the daemon reads the signed list after it starts, then every hour, and when asked (`exangelos connector update`). When the list names a newer version of an installed official connector that this daemon can run, the daemon downloads it, checks its checksum, stops the connector, swaps the files and starts it again. The connector keeps its trust, configuration and subscriptions, and every subscription reopens from its stored cursor. When the download, the checksum or the start fails, the earlier copy comes back, and the same version is tried again after 10 minutes, then after twice as long following each failure, up to 6 hours. A version older than the installed one, or one that speaks a connector protocol this daemon does not support, is never installed.
 - Retention: delete closed subscriptions and their events after 30 days, and cancel an expired subscription that nobody resumed for 30 days.
 
 Each change to a subscription or connector records its actor: the session the CLI or MCP server detected, or you. A CLI call with no session in its environment, and every tray call, records you.
@@ -329,8 +330,8 @@ Each change to a subscription or connector records its actor: the session the CL
 
 - Trust is inert, enabled or dev. A third-party connector lands inert. You enable it in the panel or the CLI after seeing its origin and sha256 checksum. Any change to its files returns it to inert.
 - Import sources in version 1 sit behind one import port: archive file (zip or tar.gz, with archive entries that would escape the target directory refused), https link to an archive, local directory, git repository at a ref. Every import ends inert in the connector directory. The panel exposes import.
-- Official connectors are fetched from release files on first use and enabled by default. The binary carries the checksums of the official connectors built with it. A setting points official connector downloads at a local folder, which is how version 1 runs before anything is published.
-- An official connector whose files change no longer matches the checksum the binary carries. It becomes inert and raises the checksum-mismatch alert.
+- Official connectors are fetched from release files on first use and enabled by default. Every release publishes a list of the official connectors it holds (name, version, checksum, connector protocol and archive), signed with an Ed25519 key. The binary carries the address of that list and the public keys that may sign it; it accepts a list only when a carried key verifies its signature, and installs an archive only when its checksum is the one the list names. The binary also carries the connector versions it was built with, as the fallback when the list cannot be read and as the lowest version it offers. A setting points official connector downloads at a local folder, which is how a build runs before anything is published; the list in that folder is trusted without a signature because you chose the folder.
+- An official connector whose files change no longer matches the checksum it was installed with. It becomes inert and raises the checksum-mismatch alert.
 - A connector that declares no configuration fields counts as configured.
 - Dev link is CLI-only. It trusts a working directory while linked, restarts the connector when its files change, and labels it dev.
 - Exactly one configuration exists per connector. There are no named connections in version 1.
@@ -569,7 +570,7 @@ These are standing defaults that the owner has not ruled on. Each stands unless 
 5. Changing a configuration field that says where secrets are sent, such as a host or a site URL, clears the stored secrets.
 6. The daemon records who configured a connector, and the tray shows it.
 7. Settings live in one file in the config directory. The CLI and the tray edit it.
-8. A setting can point official connector downloads at a local folder.
+8. A setting can point official connector downloads, and their list, at a local folder.
 9. The macOS panel uses tauri-nspanel.
 10. The Linux panel is always a normal window. The owner asked for a positioned popup where possible, and the Linux tray reports no click position, so there is nothing to position the panel against.
 11. Linux tray bundles are built only by the release build workflow, which the release workflow runs and which runs on pull requests that change how the release files are built. Each release carries a `.deb` for x64 and one for arm64, with the release binary inside, installing `exangelos` and `xng` into `/usr/bin`.

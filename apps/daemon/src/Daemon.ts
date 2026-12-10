@@ -113,7 +113,7 @@ const officialConnectors = (options: Options) =>
         Schema.decodeUnknownEffect(Schema.Array(OfficialConnectorSource.Official))(options.officialConnectors)
       )
       const keys = yield* Effect.orDie(
-        Schema.decodeUnknownEffect(Schema.Array(OfficialConnectors.TrustedKey))(options.officialKeys ?? [])
+        Schema.decodeUnknownEffect(Schema.Array(OfficialConnectors.Catalog.TrustedKey))(options.officialKeys ?? [])
       )
       return OfficialConnectors.layer({
         known,
