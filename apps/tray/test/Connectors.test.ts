@@ -2,7 +2,8 @@ import { describe, it } from "@effect/vitest"
 import { type Connector, Ids } from "@exangelos/domain"
 import { Effect, Result } from "effect"
 import { Scene } from "foldkit/test"
-import { initial, makeUpdate, type Screen } from "../src/view/Model.ts"
+import { Request } from "../src/state/Panel.ts"
+import { initial, makeUpdate, Message, type Screen } from "../src/view/Model.ts"
 import { view } from "../src/view/PanelView.ts"
 import * as Fixtures from "./fixtures.ts"
 
@@ -105,6 +106,54 @@ describe("connector screens", () => {
       Scene.click(Scene.selector("#connector-confirm-keep")),
       Scene.expect(Scene.text("Disable configured?")).toBeAbsent(),
       Scene.expect(Scene.role("button", { name: "Save" })).toBeDisabled()
+    )
+  })
+})
+
+describe("connector update", () => {
+  const request = Request.UpdateConnectors()
+  const button = Scene.selector("#connector-update")
+  const notice = Scene.selector(".connector-notice")
+  const answered = (report: Connector.UpdateReport) => ({
+    name: "Perform",
+    args: { request },
+    effect: Effect.succeed(Message.Updated({ report }))
+  })
+
+  it("shows busy while it checks, then only what changed and what failed", () => {
+    const report: Connector.UpdateReport = {
+      updated: [{ name: Ids.ConnectorName.make("slack"), from: "1.0.0", to: "1.1.0" }],
+      failed: [{ name: Ids.ConnectorName.make("teams"), reason: "its files do not match the list" }]
+    }
+    Scene.scene(
+      config,
+      Scene.given(model([makeConnector("slack")])),
+      Scene.expect(button).toHaveText("Check for updates"),
+      Scene.expect(notice).toBeAbsent(),
+      Scene.click(button),
+      Scene.expect(button).toHaveText("Checking…"),
+      Scene.expect(button).toBeDisabled(),
+      Scene.Command.resolve(answered(report), Message.Updated({ report })),
+      Scene.expect(button).toHaveText("Check for updates"),
+      Scene.expect(button).toBeEnabled(),
+      Scene.expect(notice).toHaveText(/slack 1\.0\.0 -> 1\.1\.0.*teams was not updated: its files do not match the list/s)
+    )
+  })
+
+  it("confirms an up-to-date list on the button for a moment and leaves no notice", () => {
+    const report: Connector.UpdateReport = { updated: [], failed: [] }
+    Scene.scene(
+      config,
+      Scene.given(model([makeConnector("slack")])),
+      Scene.click(button),
+      Scene.Command.resolve(answered(report), Message.Updated({ report })),
+      Scene.expect(button).toHaveText("Up to date"),
+      Scene.expect(notice).toBeAbsent(),
+      Scene.Command.resolve(
+        { name: "ClearUpdate", effect: Effect.succeed(Message.ClearedUpdate()) },
+        Message.ClearedUpdate()
+      ),
+      Scene.expect(button).toHaveText("Check for updates")
     )
   })
 })

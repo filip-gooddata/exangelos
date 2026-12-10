@@ -2,7 +2,7 @@ import { Effect, Schema, Stream } from "effect"
 import { Runtime, Subscription } from "foldkit"
 import type { Html } from "foldkit/html"
 import type { AppInfo } from "../host/Host.ts"
-import { PanelState, type Refusal, type Request } from "../state/Panel.ts"
+import { type Outcome, PanelState, type Refusal, type Request } from "../state/Panel.ts"
 import type { Selection } from "./GraphLayout.ts"
 import { connectGraphMotion } from "./GraphMotion.ts"
 import { main } from "./Main.ts"
@@ -17,7 +17,7 @@ import { subscription } from "./Subscription.ts"
 /** What the view needs from the Panel service. */
 export interface Source {
   readonly changes: Stream.Stream<PanelState>
-  readonly perform: (request: Request) => Effect.Effect<void, Refusal>
+  readonly perform: (request: Request) => Effect.Effect<Outcome, Refusal>
 }
 
 export interface Options {

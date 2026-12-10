@@ -25,7 +25,7 @@ export const make = <
   const loggedAll = <const Commands extends ReadonlyArray<Command.Command.Any>>(commands: Commands): Commands =>
     commands.map((command) => logged(command)) as unknown as Commands
   const connector = Command.make("connector").pipe(
-    Command.withDescription("Import, enable, disable, remove, configure and dev-link connectors"),
+    Command.withDescription("Import, enable, disable, remove, update, configure and dev-link connectors"),
     Command.withSubcommands([...Management.connectorCommands, ...(extra.connectorCommands ?? [])]),
     logged
   )

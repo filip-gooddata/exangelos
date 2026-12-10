@@ -2,6 +2,7 @@ import type { DaemonContract } from "@exangelos/contracts"
 import type { Alert, Catalogue, Ids, Connector, Session, Settings, Subscription } from "@exangelos/domain"
 import { Context, Data, type Duration, Effect, Layer, Option, Ref, Result, Schedule, type Scope, Semaphore, Stream, SubscriptionRef } from "effect"
 import {
+  call,
   type CallFailed,
   command,
   DaemonClient,
@@ -40,6 +41,7 @@ export type Request = Data.TaggedEnum<{
   EnableConnector: { readonly name: Ids.ConnectorName; readonly digest: string }
   DisableConnector: { readonly name: Ids.ConnectorName }
   RemoveConnector: { readonly name: Ids.ConnectorName }
+  UpdateConnectors: {}
   ConfigureConnector: { readonly name: Ids.ConnectorName; readonly values: Catalogue.ConfigurationValues }
   SetEventAlerts: { readonly id: Ids.SubscriptionId; readonly eventAlerts: boolean }
   SetSettings: { readonly settings: Settings.Settings }
@@ -66,9 +68,12 @@ export type Refusal =
   | CallFailed
   | HostCommandFailed
 
+/** What a request answers with: the report of an update, nothing for any other request. */
+export type Outcome = Connector.UpdateReport | void
+
 /** Sends a request to the daemon, or quits through the host. */
 export const act = (client: DaemonClient["Service"], quit: Effect.Effect<void, HostCommandFailed>) =>
-(request: Request): Effect.Effect<void, Refusal> =>
+(request: Request): Effect.Effect<Outcome, Refusal> =>
   Request.$match(request, {
     Ack: ({ id, through }) => command(client.Ack({ id, through })),
     Pause: ({ id }) => command(client.Pause({ id })),
@@ -79,6 +84,7 @@ export const act = (client: DaemonClient["Service"], quit: Effect.Effect<void, H
     EnableConnector: ({ digest, name }) => command(client.EnableConnector({ name, digest })),
     DisableConnector: ({ name }) => command(client.DisableConnector({ name })),
     RemoveConnector: ({ name }) => command(client.RemoveConnector({ name })),
+    UpdateConnectors: () => call(client.UpdateConnectors({})),
     ConfigureConnector: ({ name, values }) => command(client.ConfigureConnector({ name, values })),
     SetEventAlerts: ({ eventAlerts, id }) => command(client.SetEventAlerts({ id, eventAlerts })),
     SetSettings: ({ settings }) => command(client.SetSettings({ settings })),
@@ -175,13 +181,13 @@ export class Panel extends Context.Service<Panel, {
   readonly current: Effect.Effect<PanelState>
   readonly changes: Stream.Stream<PanelState>
   readonly refresh: Effect.Effect<void>
-  readonly perform: (request: Request) => Effect.Effect<void, Refusal>
+  readonly perform: (request: Request) => Effect.Effect<Outcome, Refusal>
 }>()("@exangelos/tray/Panel") {}
 
 export interface Options {
   readonly load: Effect.Effect<Snapshot, DaemonNotRunning>
   readonly setAttention: (needsYou: boolean) => Effect.Effect<void, HostCommandFailed>
-  readonly act: (request: Request) => Effect.Effect<void, Refusal>
+  readonly act: (request: Request) => Effect.Effect<Outcome, Refusal>
   readonly interval: Duration.Input
 }
 
@@ -207,7 +213,7 @@ export const make = ({ act, interval, load, setAttention }: Options): Effect.Eff
       current: SubscriptionRef.get(state),
       changes: SubscriptionRef.changes(state),
       refresh,
-      perform: (request) => Effect.andThen(act(request), refresh)
+      perform: (request) => Effect.tap(act(request), () => refresh)
     })
   })
 

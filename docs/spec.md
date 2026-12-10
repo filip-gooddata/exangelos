@@ -399,6 +399,7 @@ Commands for you only (not offered through MCP):
 | `exangelos connector import <source>` | import from an archive file, https link, directory, or git repository at a ref |
 | `exangelos connector enable <name>` | show origin and checksum, then enable |
 | `exangelos connector disable <name>`, `connector remove <name>` | disable or remove |
+| `exangelos connector update [name]` | read the signed list of official connectors now and update the installed official connectors, or the one named; exits 1 when one could not be updated or the list could not be read |
 | `exangelos connector configure <name>` | set configuration; each secret from a command, a file, or a hidden prompt |
 | `exangelos connector dev-link <dir>`, `connector dev-unlink <name>` | dev loop |
 | `exangelos connector scaffold <name>` | write a renamed copy of the template |

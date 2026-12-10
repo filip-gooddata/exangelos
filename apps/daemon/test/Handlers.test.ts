@@ -64,7 +64,7 @@ describe("request logging", () => {
         const [failed] = yield* run(logged(method, caller, Effect.fail({ _tag: "Unavailable" })), "Debug")
         expect(failed.level).toBe("Warn")
       }
-      for (const method of ["Subscribe", "SetSettings", "EnableConnector", "Ack"]) {
+      for (const method of ["Subscribe", "SetSettings", "EnableConnector", "UpdateConnectors", "Ack"]) {
         const [changed] = yield* run(logged(method, caller, Effect.succeed(1)), "Debug")
         expect(changed.level).toBe("Info")
       }
