@@ -305,7 +305,7 @@ export class DevUnlink extends Rpc.make("DevUnlink", {
 /**
  * One alert for each connector that waits for the owner because of its trust: `WaitsForEnable` for an
  * inert connector the owner can enable, `DigestMismatch` for an official connector whose files do not match
- * the checksum the binary carries. An official connector the owner disabled has no alert.
+ * the checksum its release names. An official connector the owner disabled has no alert.
  */
 export class ListConnectorAlerts extends Rpc.make("ListConnectorAlerts", {
   success: Schema.Array(Alert.Alert)
