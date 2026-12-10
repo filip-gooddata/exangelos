@@ -297,7 +297,7 @@ export const makeUpdate = (perform: (request: Request) => Effect.Effect<Outcome,
           ...drafts,
           screen,
           notice: null,
-          update: model.update?.phase === "checking" ? model.update : null,
+          update: model.screen._tag === "Connectors" && model.update?.phase !== "checking" ? null : model.update,
           acknowledgedOpen: false
         }
       }),

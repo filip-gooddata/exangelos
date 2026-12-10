@@ -39,6 +39,7 @@ const handlers = DaemonContract.DaemonContract.toLayer({
   ConfigureConnector: unused,
   DevLink: unused,
   DevUnlink: unused,
+  UpdateConnectors: unused,
   ListConnectorAlerts: unused,
   GetSettings: unused,
   SetSettings: unused,

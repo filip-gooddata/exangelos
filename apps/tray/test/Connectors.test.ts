@@ -1,4 +1,4 @@
-import { describe, it } from "@effect/vitest"
+import { describe, expect, it } from "@effect/vitest"
 import { type Connector, Ids } from "@exangelos/domain"
 import { Effect, Result } from "effect"
 import { Scene } from "foldkit/test"
@@ -138,6 +138,16 @@ describe("connector update", () => {
       Scene.expect(button).toBeEnabled(),
       Scene.expect(notice).toHaveText(/slack 1\.0\.0 -> 1\.1\.0.*teams was not updated: its files do not match the list/s)
     )
+  })
+
+  it("keeps a failure that arrives while you are away until you are back on the list", () => {
+    const checking = update(model([makeConnector("slack")]), Message.Requested({ request })).model
+    const away = update(checking, Message.Navigated({ screen: { _tag: "Main" } })).model
+    expect(away.update?.phase).toBe("checking")
+    const failed = update(away, Message.Refused({ text: "The daemon is not running" })).model
+    expect(failed.notice).toBeNull()
+    const back = update(failed, Message.Navigated({ screen: { _tag: "Connectors" } })).model
+    Scene.scene(config, Scene.given(back), Scene.expect(notice).toHaveText("The daemon is not running"))
   })
 
   it("confirms an up-to-date list on the button for a moment and leaves no notice", () => {
