@@ -49,7 +49,7 @@ export class OfficialConnectorSource extends Context.Service<OfficialConnectorSo
   readonly fetch: (official: Official) => Effect.Effect<string, OfficialFetchFailed>
   /**
    * Fetches the connector like `fetch`, but moves it over the installed copy only when its digest is the
-   * one the binary carries. It keeps the earlier copy, and `earlier`, until `discard`, and refuses while
+   * one its entry names. It keeps the earlier copy, and `earlier`, until `discard`, and refuses while
    * an earlier replace is not discarded. A failure leaves the installed copy as it was.
    */
   readonly replace: (official: Official, earlier: Earlier) => Effect.Effect<string, OfficialFetchFailed>
