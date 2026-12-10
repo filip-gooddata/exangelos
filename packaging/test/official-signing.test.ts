@@ -49,6 +49,15 @@ describe("signing the list of official connectors (contract test with the real s
     }
   })
 
+  it("refuses a last key whose text is not the canonical base64 of the secret's public key", () => {
+    const directory = temporaryDirectory("signing-stray")
+    const current = generateSigningKey("2026-12")
+    const { result, out } = run(directory, current.pem, [{ id: current.trusted.id, publicKey: `!${current.trusted.publicKey}` }])
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain("not the private half of public key 2026-12")
+    expect(existsSync(out)).toBe(false)
+  })
+
   it("refuses to run without the secret", () => {
     const directory = temporaryDirectory("signing-no-secret")
     const { result, out } = run(directory, undefined, [generateSigningKey("2026-12").trusted])

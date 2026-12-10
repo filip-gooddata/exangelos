@@ -16,7 +16,8 @@ const isOfficialKey = (value: unknown): value is OfficialKey =>
   value.id !== "" &&
   "publicKey" in value &&
   typeof value.publicKey === "string" &&
-  Buffer.from(value.publicKey, "base64").length === 32
+  Buffer.from(value.publicKey, "base64").length === 32 &&
+  Buffer.from(value.publicKey, "base64").toString("base64") === value.publicKey
 
 export const readOfficialKeys = (path: string): Effect.Effect<ReadonlyArray<OfficialKey>, OfficialKeysInvalid> =>
   Effect.gen(function*() {

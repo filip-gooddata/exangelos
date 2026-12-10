@@ -101,7 +101,7 @@ describe("release build without a list address or with unusable keys", () => {
     expect(execFileSync(built!.binary, ["--official-list-url"], { encoding: "utf8" })).toBe("\n")
   })
 
-  it("keeps the previous release when the keys file is missing or holds an invalid key", async () => {
+  it("keeps the previous release when the keys file is missing or holds a short or non-canonical key", async () => {
     const work = temporaryDirectory("release-bad-keys")
     const release = await buildInto(work, "9.9.8", [], standInBuildScript)
     const releaseDirectory = join(work, "release")
@@ -113,7 +113,11 @@ describe("release build without a list address or with unusable keys", () => {
     }
     const invalid = join(work, "invalid-keys.json")
     writeFileSync(invalid, JSON.stringify([{ id: "short", publicKey: "AAAA" }]))
-    for (const [keysFile, message] of [[invalid, "public key"], [join(work, "missing-keys.json"), "cannot be read"]] as const) {
+    const [committed] = Effect.runSync(readOfficialKeys(defaultOfficialKeysFile))
+    const stray = join(work, "stray-keys.json")
+    writeFileSync(stray, JSON.stringify([{ id: committed!.id, publicKey: `!${committed!.publicKey}` }]))
+    const cases = [[invalid, "public key"], [stray, "public key"], [join(work, "missing-keys.json"), "cannot be read"]] as const
+    for (const [keysFile, message] of cases) {
       const error = await runWithRealPrograms(Effect.flip(buildRelease({
         buildScript: standInBuildScript,
         version: "9.9.9",
