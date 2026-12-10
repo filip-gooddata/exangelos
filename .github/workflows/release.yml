@@ -1,6 +1,6 @@
-# On every push to main: run the checks, bump the version, build the release files (build-release.yml) with only the
-# macOS tray app signed by the Developer ID, publish them as a GitHub release and push the Homebrew formula and cask to
-# the tap filip-gooddata/homebrew-exangelos.
+# On every push to main: run the checks, bump the version, build the release files (build-release.yml) with the macOS
+# binaries and tray app signed by the Developer ID and the list of official connectors signed with the connector list
+# key, publish them as a GitHub release and push the Homebrew formula and cask to the tap filip-gooddata/homebrew-exangelos.
 #
 # The version is the latest vX.Y.Z tag plus a patch bump. Put #minor or #major in a commit message to bump that part
 # instead. The first release is v0.1.0. The version job claims the tag on the commit before anything is built
@@ -58,6 +58,7 @@ jobs:
       APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
       APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
       APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+      OFFICIAL_CONNECTORS_SIGNING_KEY: ${{ secrets.OFFICIAL_CONNECTORS_SIGNING_KEY }}
 
   release:
     needs: [version, build]

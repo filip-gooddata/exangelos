@@ -2,6 +2,7 @@ import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSyn
 import { tmpdir } from "node:os"
 import { dirname, isAbsolute, join, posix, relative, resolve, sep } from "node:path"
 import { digestDirectory } from "@exangelos/connector-directory"
+import { ConnectorProtocol } from "@exangelos/contracts"
 import { inspectTree, limits, unpack } from "@exangelos/connector-import"
 import { Data, Effect } from "effect"
 import { run } from "./command.ts"
@@ -16,6 +17,23 @@ export interface OfficialConnector {
   readonly name: string
   readonly version: string
   readonly digest: string
+}
+
+export interface OfficialConnectorEntry extends OfficialConnector {
+  readonly protocol: number
+  readonly file: string
+}
+
+export interface OfficialConnectorsList {
+  readonly format: 1
+  readonly release: string
+  readonly base: string
+  readonly connectors: ReadonlyArray<OfficialConnectorEntry>
+}
+
+export interface Publication {
+  readonly release: string
+  readonly base: string
 }
 
 interface Manifest {
@@ -129,7 +147,7 @@ export const buildConnectorArchive = (connectorDirectory: string, outDirectory: 
     return { name: manifest.name, version: manifest.version, digest, archive }
   }).pipe(Effect.scoped)
 
-export const buildConnectorArchives = (connectorDirectories: ReadonlyArray<string>, outDirectory: string) =>
+export const buildConnectorArchives = (connectorDirectories: ReadonlyArray<string>, outDirectory: string, publication: Publication) =>
   Effect.gen(function*() {
     yield* Effect.sync(() => {
       clearReleaseFiles(outDirectory)
@@ -137,12 +155,25 @@ export const buildConnectorArchives = (connectorDirectories: ReadonlyArray<strin
     })
     const built = yield* Effect.forEach(connectorDirectories, (directory) => buildConnectorArchive(directory, outDirectory))
     const official: ReadonlyArray<OfficialConnector> = built.map(({ name, version, digest }) => ({ name, version, digest }))
+    const list: OfficialConnectorsList = {
+      format: 1,
+      release: publication.release,
+      base: publication.base,
+      connectors: official.map((connector) => ({
+        ...connector,
+        protocol: ConnectorProtocol.version,
+        file: connectorArchiveName(connector.name, connector.version)
+      }))
+    }
     yield* Effect.sync(() => {
       writeChecksums(outDirectory, built.map((connector) => connector.archive))
-      writeFileSync(join(outDirectory, officialConnectorsFileName), `${JSON.stringify(official, null, 2)}\n`)
+      writeFileSync(join(outDirectory, officialConnectorsFileName), `${JSON.stringify(list, null, 2)}\n`)
     })
     return official
   })
 
+export const readOfficialConnectorsList = (path: string): OfficialConnectorsList =>
+  JSON.parse(readFileSync(path, "utf8")) as OfficialConnectorsList
+
 export const readOfficialConnectors = (path: string): ReadonlyArray<OfficialConnector> =>
-  JSON.parse(readFileSync(path, "utf8")) as ReadonlyArray<OfficialConnector>
+  readOfficialConnectorsList(path).connectors.map(({ name, version, digest }) => ({ name, version, digest }))

@@ -53,4 +53,12 @@ export class ConnectorAccess extends Context.Service<ConnectorAccess, {
   readonly observation: (subscription: Ids.SubscriptionId) => Effect.Effect<Option.Option<Connector.ObservationFailure>>
   /** Whether the subscription's open Watch stream delivered an item with no failure since: proof it reads again. */
   readonly reading: (subscription: Ids.SubscriptionId) => Effect.Effect<boolean>
+  /**
+   * Reads the signed list of official connectors again now and refreshes the named installed official
+   * connector, or every installed one, to the version it offers, whatever an earlier failure held back. A
+   * connector that is up to date is left out of the report; one that could not be refreshed keeps its
+   * installed copy and is reported with the reason. `unreachable` says why the list could not be read.
+   * Fails as not found when the named connector is not installed.
+   */
+  readonly update: (name: Option.Option<Ids.ConnectorName>) => Effect.Effect<Connector.UpdateReport, ConnectorNotFound>
 }>()("@exangelos/application/ConnectorAccess") {}

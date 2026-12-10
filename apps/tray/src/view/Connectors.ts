@@ -224,15 +224,36 @@ const importFooter = (h: H, model: Model, submit: Message | undefined): Html =>
       })
   ])
 
+const updateButton = (h: H, model: Model): Html => {
+  const phase = model.update?.phase
+  return actionButton(
+    h,
+    "connector-update",
+    phase === "checking" ? "Checking…" : phase === "current" ? "Up to date" : "Check for updates",
+    Message.Requested({ request: Request.UpdateConnectors() }),
+    "plain",
+    model.busy || phase === "current"
+  )
+}
+
+const updateNotice = (h: H, update: Model["update"]): Html =>
+  update === null || update.lines.length === 0
+    ? null
+    : h.div([
+      h.Class(`connector-notice connector-tone-${update.phase === "failed" ? "bad" : "ok"}`),
+      h.Role(update.phase === "failed" ? "alert" : "status")
+    ], update.lines.map((line) => h.p([], [line])))
+
 export const connectors = (h: H, model: Model): ReadonlyArray<Html> => {
   const loaded = loadedConnectors(model)
   const kind = model.importing
   const source = kind === null || model.busy ? undefined : Facts.importSource(kind, model.importLocation, model.importRef)
   const submit = source === undefined ? undefined : Message.Requested({ request: Request.ImportConnector({ source }) })
   return [
-    header(h, model, "Connectors", true),
+    header(h, model, "Connectors", true, updateButton(h, model)),
     h.main([h.Class("body connectors-body")], [
       importNotice(h, model),
+      updateNotice(h, model.update),
       Result.isFailure(loaded)
         ? h.p([h.Class(model.state._tag === "Ready" ? "load-error" : "quiet-line")], [loaded.failure])
         : connectorList(h, model, loaded.success),

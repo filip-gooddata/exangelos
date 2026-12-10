@@ -1,10 +1,10 @@
-import type { Limits, Settings } from "@exangelos/domain"
+import type { Connector, Limits, Settings } from "@exangelos/domain"
 import { Duration, Effect, Result, Schema } from "effect"
 import { Command } from "foldkit"
 import type { Update } from "foldkit"
 import { defineMessageUnion } from "foldkit/message"
 import type { AppInfo } from "../host/Host.ts"
-import { type PanelState, type Refusal, Request } from "../state/Panel.ts"
+import { type Outcome, type PanelState, type Refusal, Request } from "../state/Panel.ts"
 import { refusalText } from "./Facts.ts"
 
 /** A value the view keeps as it came; the schema only marks its place in the model. */
@@ -13,6 +13,7 @@ const opaque = <A>(name: string) => Schema.declare((_: unknown): _ is A => true,
 const PanelStateSchema = opaque<PanelState>("PanelState")
 const ReadyPanelStateSchema = opaque<Extract<PanelState, { _tag: "Ready" }>>("ReadyPanelState")
 const RequestSchema = opaque<Request>("Request")
+const UpdateReportSchema = opaque<Connector.UpdateReport>("UpdateReport")
 
 export const Screen = Schema.TaggedUnion({
   Main: {},
@@ -28,6 +29,12 @@ export type ImportKind = typeof ImportKind.Type
 
 export const Notice = Schema.Struct({ tone: Schema.Literals(["refused", "done"]), text: Schema.String })
 export type Notice = typeof Notice.Type
+
+export const UpdateStatus = Schema.Struct({
+  phase: Schema.Literals(["checking", "current", "updated", "failed"]),
+  lines: Schema.Array(Schema.String)
+})
+export type UpdateStatus = typeof UpdateStatus.Type
 
 const graphStation = {
   kind: Schema.Literals(["session", "connector"]),
@@ -59,6 +66,7 @@ export const Model = Schema.Struct({
   confirming: Schema.NullOr(RequestSchema),
   busy: Schema.Boolean,
   notice: Schema.NullOr(Notice),
+  update: Schema.NullOr(UpdateStatus),
   /** Icons the panel could not draw; their connectors show initials instead. */
   brokenIcons: Schema.Array(Schema.String)
 })
@@ -86,6 +94,8 @@ export const Message = defineMessageUnion({
   Confirmed: {},
   Dismissed: {},
   Performed: { request: RequestSchema },
+  Updated: { report: UpdateReportSchema },
+  ClearedUpdate: {},
   Refused: { text: Schema.String },
   IconFailed: { src: Schema.String }
 })
@@ -118,6 +128,7 @@ export const initial = (
   confirming: null,
   busy: false,
   notice: null,
+  update: null,
   brokenIcons: []
 })
 
@@ -201,6 +212,22 @@ const settled = (request: Request): Partial<Model> => {
   }
 }
 
+const checking: UpdateStatus = { phase: "checking", lines: [] }
+
+const updateStatus = ({ failed, unreachable, updated }: Connector.UpdateReport): UpdateStatus => {
+  const lines = [
+    ...updated.map(({ from, name, to }) => `${name} ${from} -> ${to}`),
+    ...failed.map(({ name, reason }) => `${name} was not updated: ${reason}`),
+    ...(unreachable === undefined ? [] : [`The list of official connectors could not be read: ${unreachable}`])
+  ]
+  return {
+    phase: failed.length > 0 || unreachable !== undefined ? "failed" : lines.length > 0 ? "updated" : "current",
+    lines
+  }
+}
+
+const reported = (outcome: Outcome): outcome is Connector.UpdateReport => outcome !== undefined
+
 const needsConfirming = (request: Request): boolean =>
   request._tag === "Cancel" || request._tag === "RemoveConnector" || request._tag === "DisableConnector"
 
@@ -232,19 +259,24 @@ const arrivals = (model: Model, state: PanelState): Model["arrivals"] => {
 }
 
 /** The update for a panel whose actions run through `perform`; the view itself never calls the daemon or the host. */
-export const makeUpdate = (perform: (request: Request) => Effect.Effect<void, Refusal>) => {
+export const makeUpdate = (perform: (request: Request) => Effect.Effect<Outcome, Refusal>) => {
   const Perform = Command.define("Perform", {
     args: { request: RequestSchema },
-    messages: [Message.Performed, Message.Refused],
+    messages: [Message.Performed, Message.Updated, Message.Refused],
     execute: ({ request }) =>
       perform(request).pipe(
-        Effect.as(Message.Performed({ request })),
+        Effect.map((outcome) => reported(outcome) ? Message.Updated({ report: outcome }) : Message.Performed({ request })),
         Effect.catch((refusal: Refusal) => Effect.succeed(Message.Refused({ text: refusalText(refusal) })))
       )
   })
 
+  const ClearUpdate = Command.define("ClearUpdate", {
+    messages: [Message.ClearedUpdate],
+    execute: Effect.sleep(Duration.seconds(2)).pipe(Effect.as(Message.ClearedUpdate()))
+  })
+
   const run = (model: Model, request: Request): Update.Return<Model, Message> => ({
-    model: { ...model, confirming: null, busy: true, notice: null },
+    model: { ...model, confirming: null, busy: true, notice: null, update: request._tag === "UpdateConnectors" ? checking : null },
     commands: [Perform({ request })]
   })
 
@@ -259,7 +291,16 @@ export const makeUpdate = (perform: (request: Request) => Effect.Effect<void, Re
         }
       }),
       Ticked: ({ now }) => ({ model: { ...model, now } }),
-      Navigated: ({ screen }) => ({ model: { ...model, ...drafts, screen, notice: null, acknowledgedOpen: false } }),
+      Navigated: ({ screen }) => ({
+        model: {
+          ...model,
+          ...drafts,
+          screen,
+          notice: null,
+          update: model.screen._tag === "Connectors" && model.update?.phase !== "checking" ? null : model.update,
+          acknowledgedOpen: false
+        }
+      }),
       ToggledGraphHarness: ({ harness }) => ({
         model: {
           ...model,
@@ -319,6 +360,18 @@ export const makeUpdate = (perform: (request: Request) => Effect.Effect<void, Re
           }
         }
       },
-      Refused: ({ text }) => ({ model: { ...model, busy: false, notice: { tone: "refused", text } } })
+      Updated: ({ report }) => {
+        const update = updateStatus(report)
+        return {
+          model: { ...model, busy: false, update },
+          commands: update.phase === "current" ? [ClearUpdate()] : []
+        }
+      },
+      ClearedUpdate: () => ({ model: model.update?.phase === "current" ? { ...model, update: null } : model }),
+      Refused: ({ text }) => ({
+        model: model.update?.phase === "checking"
+          ? { ...model, busy: false, update: { phase: "failed", lines: [text] } }
+          : { ...model, busy: false, notice: { tone: "refused", text } }
+      })
     })
 }

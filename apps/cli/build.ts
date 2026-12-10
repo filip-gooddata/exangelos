@@ -11,7 +11,9 @@ const { values } = parseArgs({
     outfile: { type: "string" },
     version: { type: "string" },
     "official-connectors": { type: "string" },
-    "release-url": { type: "string" }
+    "release-url": { type: "string" },
+    "official-list-url": { type: "string" },
+    "official-keys": { type: "string" }
   }
 })
 
@@ -35,7 +37,11 @@ const defines = [
   `EXANGELOS_SKILL=${JSON.stringify(skill)}`,
   ...(values.version === undefined ? [] : ["--define", `EXANGELOS_VERSION=${JSON.stringify(values.version)}`]),
   ...(values["official-connectors"] === undefined ? [] : ["--define", `EXANGELOS_OFFICIAL_CONNECTORS=${values["official-connectors"]}`]),
-  ...(values["release-url"] === undefined ? [] : ["--define", `EXANGELOS_RELEASE_URL=${JSON.stringify(values["release-url"])}`])
+  ...(values["release-url"] === undefined ? [] : ["--define", `EXANGELOS_RELEASE_URL=${JSON.stringify(values["release-url"])}`]),
+  ...(values["official-list-url"] === undefined
+    ? []
+    : ["--define", `EXANGELOS_OFFICIAL_LIST_URL=${JSON.stringify(values["official-list-url"])}`]),
+  ...(values["official-keys"] === undefined ? [] : ["--define", `EXANGELOS_OFFICIAL_KEYS=${values["official-keys"]}`])
 ]
 const target = values.target === undefined ? [] : [`--target=${values.target}`]
 const scratch = await mkdtemp(join(tmpdir(), "exangelos-build-"))

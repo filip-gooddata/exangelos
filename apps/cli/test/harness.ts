@@ -86,6 +86,7 @@ const defaults = {
   EnableConnector: () => Effect.succeed(connector),
   DisableConnector: () => Effect.succeed({ ...connector, trust: "inert" as const }),
   RemoveConnector: () => Effect.void,
+  UpdateConnectors: () => Effect.succeed({ updated: [], failed: [] }),
   ConfigureConnector: () => Effect.succeed(connector),
   DevLink: () => Effect.succeed(connector),
   DevUnlink: () => Effect.void,

@@ -1,6 +1,6 @@
 import { Context, Deferred, Effect, Layer, Option, PubSub, Ref, Stream } from "effect"
 import type { Ids } from "@exangelos/domain"
-import { type Earlier, OfficialFetchFailed, OfficialConnectorSource, type Official } from "../ports/OfficialConnectorSource.ts"
+import { type Earlier, OfficialFetchFailed, OfficialConnectorSource, type Official, type Offer } from "../ports/OfficialConnectorSource.ts"
 import { ManifestInvalid, ConnectorDirectory, type Installed } from "../ports/ConnectorDirectory.ts"
 import { ImportFailed, ConnectorImportSource, type Source } from "../ports/ConnectorImportSource.ts"
 
@@ -21,10 +21,14 @@ export class ConnectorFilesFake extends Context.Service<ConnectorFilesFake, {
   readonly offer: (source: Source, connector: Installed) => Effect.Effect<void>
   /** The official source will serve the connector; a digest unlike the known one stands for a tampered archive. */
   readonly publish: (connector: Installed) => Effect.Effect<void>
+  /** What the official source offers from now on, and why its signed list could not be read, if it could not. */
+  readonly setOffer: (connectors: ReadonlyArray<Official>, unreachable?: string) => Effect.Effect<void>
   /** Changes the files in the directory: they get the digest, and `changes` emits for the directory. */
   readonly edit: (directory: string, digest: string) => Effect.Effect<void>
   /** How many times the official source was asked to replace an installed copy. */
   readonly replacements: Effect.Effect<number>
+  /** How many times the official source was asked to read its signed list again. */
+  readonly freshReads: Effect.Effect<number>
   /** Holds every later replace of the official source, before or after its swap, until the returned effect runs. */
   readonly holdReplace: (at: "before" | "after") => Effect.Effect<Effect.Effect<void>>
   /** The next `count` restores of the official source fail. */
@@ -43,7 +47,9 @@ export const layerConnectorFiles = (known: ReadonlyArray<Official>): Layer.Layer
   Layer.unwrap(Effect.gen(function*() {
     const files = yield* Ref.make<Files>({ directories: new Map(), sources: new Map(), releases: new Map() })
     const changed = yield* PubSub.unbounded<string>()
+    const offer = yield* Ref.make<Offer>({ connectors: known })
     const replacements = yield* Ref.make(0)
+    const freshReads = yield* Ref.make(0)
     const keptCopies = yield* Ref.make(new Map<string, Installed | undefined>())
     const notes = yield* Ref.make(new Map<string, Earlier>())
     const restoreFailures = yield* Ref.make(0)
@@ -89,7 +95,7 @@ export const layerConnectorFiles = (known: ReadonlyArray<Official>): Layer.Layer
           })
       }),
       Layer.succeed(OfficialConnectorSource, {
-        known,
+        offered: (fresh) => Effect.andThen(fresh ? Ref.update(freshReads, (n) => n + 1) : Effect.void, Ref.get(offer)),
         fetch: (official) =>
           Effect.flatMap(Ref.get(files), (f) => {
             const connector = f.releases.get(official.name)
@@ -97,7 +103,7 @@ export const layerConnectorFiles = (known: ReadonlyArray<Official>): Layer.Layer
               ? Effect.fail(new OfficialFetchFailed({ connector: official.name, reason: "offline" }))
               : place(inRoot(connector))
           }),
-        replace: (official, earlier) =>
+        replace: (official, earlier, beforeSwap = Effect.void) =>
           Effect.gen(function*() {
             yield* Ref.update(replacements, (n) => n + 1)
             yield* wait("before")
@@ -108,6 +114,7 @@ export const layerConnectorFiles = (known: ReadonlyArray<Official>): Layer.Layer
             if (release.digest !== official.digest) return yield* failed(`the digest ${release.digest} is not ${official.digest}`)
             const placed = inRoot(release)
             if ((yield* Ref.get(notes)).has(placed.directory)) return yield* failed("an earlier copy is still kept")
+            yield* beforeSwap
             yield* Effect.uninterruptible(Effect.all([
               Ref.update(notes, (m) => new Map(m).set(placed.directory, earlier)),
               Ref.update(keptCopies, (m) => new Map(m).set(placed.directory, f.directories.get(placed.directory))),
@@ -145,7 +152,10 @@ export const layerConnectorFiles = (known: ReadonlyArray<Official>): Layer.Layer
           })
       }),
       Layer.succeed(ConnectorFilesFake, {
+        setOffer: (connectors, unreachable) =>
+          Ref.set(offer, { connectors, ...(unreachable === undefined ? {} : { unreachable }) }),
         replacements: Ref.get(replacements),
+        freshReads: Ref.get(freshReads),
         failRestores: (count) => Ref.set(restoreFailures, count),
         failDiscards: (count) => Ref.set(discardFailures, count),
         holdReplace: (at) =>

@@ -71,11 +71,12 @@ export const daemonStatus = (h: H, state: Model["state"]): Html =>
     state._tag === "Ready" ? "Daemon running" : state._tag === "Loading" ? "Connecting" : "Daemon not running"
   ])
 
-export const header = (h: H, model: Model, title: string, showDaemonStatus = false): Html =>
+export const header = (h: H, model: Model, title: string, showDaemonStatus = false, action: Html = null): Html =>
   h.header([h.Class("bar bar-top")], [
     h.button([h.Type("button"), h.Class("back"), h.OnClick(go(backFrom(model.screen)))], ["‹ Back"]),
     h.h1([h.Class("bar-title")], [title]),
-    showDaemonStatus ? daemonStatus(h, model.state) : null
+    showDaemonStatus ? daemonStatus(h, model.state) : null,
+    action
   ])
 
 const backFrom = (screen: Screen): Screen => (screen._tag === "Connector" ? { _tag: "Connectors" } : { _tag: "Main" })

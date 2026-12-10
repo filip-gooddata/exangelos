@@ -80,8 +80,12 @@ const withSource = <A, E>(
   )
   return Effect.gen(function*() {
     return yield* use(yield* OfficialConnectorSource.OfficialConnectorSource, carried)
-  }).pipe(Effect.provide(OfficialConnectors.layer({ known: [carried], releaseUrl: "releaseUrl" in options ? options.releaseUrl : releaseUrl }).pipe(
-    Layer.provide(Layer.mergeAll(settings, imports))
+  }).pipe(Effect.provide(OfficialConnectors.layer({
+    known: [carried],
+    releaseUrl: "releaseUrl" in options ? options.releaseUrl : releaseUrl,
+    protocols: [1]
+  }).pipe(
+    Layer.provide(Layer.mergeAll(settings, imports, http))
   )))
 }
 
