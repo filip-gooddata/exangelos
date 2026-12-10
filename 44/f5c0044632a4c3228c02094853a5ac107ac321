@@ -1,0 +1,19 @@
+packages/contracts/src/DaemonContract.ts
+  s_7ad4f18b9f6ec3::t_bae7b85b826ec6 275-285,358
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "44f5c0044632a4c3228c02094853a5ac107ac321",
+  "prompts": {},
+  "sessions": {
+    "s_7ad4f18b9f6ec3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d60210fc-4cbe-41c5-9166-66f9a4176e55",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    }
+  }
+}
