@@ -52,6 +52,7 @@ describe("a subscription end to end", () => {
       })
       const actor = { _tag: "Session", session: own } as const
       const subscription = yield* subscribe(actor, {
+        outageWakes: true,
         connector: prs,
         parameters: { pr: 7 },
         intent: "Merge once CI is green",
@@ -101,6 +102,39 @@ describe("a subscription end to end", () => {
       expect(quiet?.observation).toBeUndefined()
     }).pipe(Effect.provide(layer)))
 
+  it.effect("without outage wakes an outage and its recovery wake nobody", () =>
+    Effect.gen(function*() {
+      yield* (yield* ConnectorRepository).store(connector("github-pr"))
+      const access = yield* ConnectorAccessFake
+      yield* access.define(prs, {
+        catalogue,
+        describe: (parameters: Catalogue.Parameters) =>
+          Effect.succeed({ catalogue, parameters, subject: "pr 7", label: "PR" })
+      })
+      const subscription = yield* subscribe({ _tag: "Session", session: own }, {
+        connector: prs,
+        parameters: { pr: 7 },
+        intent: "Merge once CI is green",
+        target: { _tag: "Caller" },
+        similarOk: []
+      }, [own])
+      const intake = yield* SubscriptionIntake
+      const target = yield* WakeTargetFake
+      const failure: Connector.ObservationFailure = { category: "unavailable", reason: "socket closed", since: yield* DateTime.now }
+      yield* access.observe(subscription.id, failure)
+      for (let minute = 0; minute <= 10; minute++) {
+        yield* intake.observationFailing(subscription.id, failure)
+        yield* deliverDue
+        yield* TestClock.adjust("1 minute")
+      }
+      yield* access.observe(subscription.id, undefined)
+      yield* intake.observationRecovered(subscription.id)
+      yield* deliverDue
+
+      expect(subscription.outageWakes).toBeUndefined()
+      expect(yield* target.delivered).toEqual([])
+    }).pipe(Effect.provide(layer)))
+
   it.effect("failing and recovered wakes wait for queued events and an outage is not reported twice", () =>
     Effect.gen(function*() {
       yield* (yield* ConnectorRepository).store(connector("github-pr"))
@@ -111,6 +145,7 @@ describe("a subscription end to end", () => {
           Effect.succeed({ catalogue, parameters, subject: "pr 7", label: "PR" })
       })
       const subscription = yield* subscribe({ _tag: "Session", session: own }, {
+        outageWakes: true,
         connector: prs,
         parameters: { pr: 7 },
         intent: "Merge once CI is green",
@@ -164,6 +199,7 @@ describe("a subscription end to end", () => {
           Effect.succeed({ catalogue, parameters, subject: "pr 7", label: "PR" })
       })
       const subscription = yield* subscribe({ _tag: "Session", session: own }, {
+        outageWakes: true,
         connector: prs,
         parameters: { pr: 7 },
         intent: "Merge once CI is green",
@@ -232,6 +268,7 @@ describe("a subscription end to end", () => {
           Effect.succeed({ catalogue, parameters, subject: "pr 7", label: "PR" })
       })
       const subscription = yield* subscribe({ _tag: "Session", session: own }, {
+        outageWakes: true,
         connector: prs,
         parameters: { pr: 7 },
         intent: "Merge once CI is green",

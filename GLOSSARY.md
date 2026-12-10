@@ -69,7 +69,7 @@ An open subscription that is watched.
 _Avoid_: Running, live
 
 **Suspended**:
-An active subscription whose connector is unavailable; it continues by itself when the connector returns.
+An active subscription whose connector is unavailable; it continues by itself when the connector returns. Its session gets one wake after an hour when the subscription has outage wakes on.
 _Avoid_: Paused, stalled, blocked
 
 **Waiting**:
@@ -77,7 +77,7 @@ An active subscription whose subject is not readable yet, such as a conversation
 _Avoid_: Pending (pending means events not yet acknowledged)
 
 **Failing**:
-An active subscription whose connector runs but cannot read its subject, retrying until a read succeeds again. Its session gets one wake once it has failed for five minutes, at most one an hour, and one more when it recovers. When it recovers before that failing wake is sent, the session hears of neither.
+An active subscription whose connector runs but cannot read its subject, retrying until a read succeeds again. With outage wakes on, its session gets one wake once it has failed for five minutes, at most one an hour, and one more when it recovers. When it recovers before that failing wake is sent, the session hears of neither.
 _Avoid_: Suspended, degraded, broken, erroring
 
 **Paused**:
@@ -121,6 +121,10 @@ _Avoid_: Notification, nudge, ping, alert
 **Wake window**:
 How long the daemon gathers a subscription's events after the first one before it sends one wake. Each Watch carries it to the connector, which gathers a source's changes into one event over the same span.
 _Avoid_: Debounce, settle interval
+
+**Outage wake**:
+A wake that the subscription is suspended, failing or recovered, rather than about its events. Off unless the subscribe or update call turns it on.
+_Avoid_: Meta-event, health wake, status wake
 
 **Alert**:
 A desktop notification for you, sent only when something needs you.

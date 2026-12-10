@@ -1,6 +1,6 @@
 import { DateTime, Duration, Effect, Option } from "effect"
-import { Delivery, Lifecycle } from "@exangelos/domain"
-import type { Event, Ids, Session, Subscription, Wake } from "@exangelos/domain"
+import { Delivery, Lifecycle, Subscription } from "@exangelos/domain"
+import type { Event, Ids, Session, Wake } from "@exangelos/domain"
 import { eventsForDisplay } from "../eventPreviews.ts"
 import { EventRepository } from "../../ports/EventRepository.ts"
 import { ConnectorRepository } from "../../ports/ConnectorRepository.ts"
@@ -47,7 +47,9 @@ export const wait = (_actor: Session.Actor, request: { readonly id: Ids.Subscrip
       const connector = yield* connectors.find(subscription.connector)
       const now = yield* DateTime.now
       const limits = yield* currentLimits
-      const suspension: Option.Option<Wake.Why> = Option.isSome(connector)
+      const suspension: Option.Option<Wake.Why> = !Subscription.wantsOutageWakes(subscription)
+        ? Option.none()
+        : Option.isSome(connector)
         ? Lifecycle.suspensionWake(subscription, connector.value, Option.none(), now, limits)
         : Lifecycle.suspensionWakeWhen(subscription, yield* removed.find(subscription.connector), Option.none(), now, limits)
       const notice = yield* observationNotice(subscription.id, pending)

@@ -23,6 +23,15 @@ describe("agent commands", () => {
     expect(result.stdout).toContain("Subscription:  sub_7f3k")
   })
 
+  it("asks for outage wakes only when told to, and switches them with update", async () => {
+    const plain = await run(["subscribe", "github-pr", "acme/app#123", "--intent", "fix CI"])
+    expect(callOf(plain, "Subscribe")?.payload).not.toHaveProperty("outageWakes")
+    const opted = await run(["subscribe", "github-pr", "acme/app#123", "--intent", "fix CI", "--outage-wakes"])
+    expect(callOf(opted, "Subscribe")?.payload).toMatchObject({ outageWakes: true })
+    const off = await run(["update", "sub_7f3k", "--outage-wakes", "off"])
+    expect(callOf(off, "Update")?.payload).toEqual({ id: "sub_7f3k", outageWakes: false })
+  })
+
   it("names the ack command to run when resume is refused for a backlog over the limit", async () => {
     const result = await run(["resume", "sub_7f3k"], {
       handlers: { Resume: () => Effect.fail(new DaemonContract.BacklogOverLimit({ pending: 23, limit: 20, through: 27, reason: "count" })) }

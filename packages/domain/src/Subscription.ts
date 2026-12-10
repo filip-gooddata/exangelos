@@ -52,9 +52,13 @@ export const Subscription = Schema.Struct({
   renamed: Schema.optionalKey(Schema.NonEmptyString),
   lastNumber: AckedThrough,
   ackedThrough: AckedThrough,
-  eventAlerts: Schema.Boolean
+  eventAlerts: Schema.Boolean,
+  /** Whether the session is woken when the subscription is suspended, starts failing or recovers. Absent means no. */
+  outageWakes: Schema.optionalKey(Schema.Boolean)
 })
 export type Subscription = typeof Subscription.Type
+
+export const wantsOutageWakes = (subscription: Subscription): boolean => subscription.outageWakes === true
 
 /** The subject as people read it: its current name, followed by the one it was subscribed under once renamed. */
 export const shownSubject = (subscription: { readonly subject: string; readonly renamed?: string | undefined }): string =>

@@ -27,6 +27,7 @@ export interface NewSubscription {
   readonly maxEvents?: number
   readonly once?: boolean
   readonly eventAlerts?: boolean
+  readonly outageWakes?: boolean
 }
 
 export const create = (input: NewSubscription, now: DateTime.Utc, limits: Limits): Subscription => {
@@ -50,7 +51,8 @@ export const create = (input: NewSubscription, now: DateTime.Utc, limits: Limits
     stateSince: now,
     lastNumber: 0,
     ackedThrough: 0,
-    eventAlerts: input.eventAlerts ?? false
+    eventAlerts: input.eventAlerts ?? false,
+    ...(input.outageWakes === true ? { outageWakes: true } : {})
   }
 }
 

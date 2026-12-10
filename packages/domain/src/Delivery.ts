@@ -5,8 +5,8 @@ import * as Lifecycle from "./Lifecycle.ts"
 import * as ConnectorRules from "./ConnectorRules.ts"
 import type { Limits } from "./Limits.ts"
 import type { Connector } from "./Connector.ts"
-import { shownSubject, type Subscription } from "./Subscription.ts"
-import type { Wake, WakeContent, WakeReason, Why } from "./Wake.ts"
+import { shownSubject, type Subscription, wantsOutageWakes } from "./Subscription.ts"
+import { isOutageReason, type Wake, type WakeContent, type WakeReason, type Why } from "./Wake.ts"
 
 export const retryBase = Duration.seconds(5)
 
@@ -93,6 +93,7 @@ export const hasSomethingToSay = (wake: Wake, subscription: Subscription, connec
   hasSomethingToSayWhen(wake, subscription, ConnectorRules.isAvailable(connector))
 
 export const hasSomethingToSayWhen = (wake: Wake, subscription: Subscription, available: boolean): boolean => {
+  if (isOutageReason(wake.reason) && !wantsOutageWakes(subscription)) return false
   switch (wake.reason) {
     case "events":
       return subscription.ackedThrough < wake.through

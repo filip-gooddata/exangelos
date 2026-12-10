@@ -144,13 +144,14 @@ describe("SubscriptionIntake", () => {
       expect(yield* reload(subscription)).toMatchObject({ cursor: "c2", lastNumber: 1 })
     }).pipe(Effect.provide(layer)))
 
-  it.effect("sends one suspended wake once the connector has been unavailable an hour, and drops it on return", () =>
+  it.effect("sends one suspended wake once the connector has been unavailable an hour to subscriptions with outage wakes, and drops it on return", () =>
     Effect.gen(function*() {
       const intake = yield* SubscriptionIntake
       const since = yield* DateTime.now
       const failing = { ...connector("github"), process: "failing" as const, unavailableSince: since }
-      const first = yield* seed({}, failing)
-      const second = yield* seed({}, failing)
+      const first = yield* seed({ outageWakes: true }, failing)
+      const second = yield* seed({ outageWakes: true }, failing)
+      const quiet = yield* seed({}, failing)
 
       yield* intake.connectorChanged(failing)
       expect(yield* wakesOf(first)).toEqual([])
@@ -161,6 +162,7 @@ describe("SubscriptionIntake", () => {
       for (const subscription of [first, second]) {
         expect((yield* wakesOf(subscription)).map((wake) => [wake.reason, wake.state])).toEqual([["suspended", "waiting"]])
       }
+      expect(yield* wakesOf(quiet)).toEqual([])
 
       yield* intake.connectorChanged(connector("github"))
       expect((yield* wakesOf(first)).map((wake) => wake.state)).toEqual(["dropped"])
@@ -171,7 +173,7 @@ describe("SubscriptionIntake", () => {
       const intake = yield* SubscriptionIntake
       const connectors = yield* ConnectorRepository
       const target = yield* WakeTargetFake
-      const subscription = yield* seed()
+      const subscription = yield* seed({ outageWakes: true })
       yield* intake.ingest(subscription.id, { _tag: "Event", event: reported("a") })
       const since = yield* DateTime.now
       yield* connectors.remove(github, { connector: github, kind: "remove", actor: { _tag: "You" }, at: since })

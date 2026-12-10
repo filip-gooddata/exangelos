@@ -36,6 +36,15 @@ const targetFlag = Flag.String("target").pipe(
   Flag.withDescription("Wake this session instead of the calling one, as <harness>:<session-id>, or signal a T3 Code workflow run as t3-workflow:<run-id>/<workflow>/<channel>"),
   Flag.optional
 )
+const outageWakesHelp = "Also wake when the connector is unavailable, the subject cannot be read, or reading recovers"
+const outageWakesFlag = Flag.Boolean("outage-wakes").pipe(
+  Flag.withDescription(`${outageWakesHelp} (default: off)`),
+  Flag.withDefault(false)
+)
+const outageWakesChoice = Flag.ChoiceWithValue("outage-wakes", [["on", true], ["off", false]] as const).pipe(
+  Flag.withDescription(`${outageWakesHelp}: on or off`),
+  Flag.optional
+)
 const pullOnlyFlag = Flag.Boolean("pull-only").pipe(
   Flag.withDescription("Wake no session; collect events with wait and events"),
   Flag.withDefault(false)
@@ -83,6 +92,7 @@ const subscribe = Command.make(
     once: Flag.Boolean("once").pipe(Flag.withDescription("End after the first event"), Flag.withDefault(false)),
     maxEvents: maxEventsFlag,
     until: untilFlag,
+    outageWakes: outageWakesFlag,
     target: targetFlag,
     pullOnly: pullOnlyFlag,
     similarOk: Flag.String("similar-ok").pipe(
@@ -114,7 +124,8 @@ const subscribe = Command.make(
           ...payload,
           ...(eventTypes === undefined ? {} : { eventTypes }),
           ...(maxEvents === undefined ? {} : { maxEvents }),
-          ...(until === undefined ? {} : { until })
+          ...(until === undefined ? {} : { until }),
+          ...(input.outageWakes ? { outageWakes: true } : {})
         })
       })
       yield* respond(work, {
@@ -133,7 +144,8 @@ const update = Command.make(
     intent: intentFlag.pipe(Flag.optional),
     types: typesFlag,
     maxEvents: maxEventsFlag,
-    until: untilFlag
+    until: untilFlag,
+    outageWakes: outageWakesChoice
   },
   (input) =>
     Effect.gen(function*() {
@@ -145,23 +157,25 @@ const update = Command.make(
         const maxEvents = yield* Input.maxEvents({ maxEvents: input.maxEvents, once: false })
         const until = yield* Input.until(input.until)
         const intent = Option.getOrUndefined(input.intent)
+        const outageWakes = Option.getOrUndefined(input.outageWakes)
         const change = {
           ...(intent === undefined ? {} : { intent }),
           ...(eventTypes === undefined ? {} : { eventTypes }),
           ...(maxEvents === undefined ? {} : { maxEvents }),
           ...(until === undefined ? {} : { until }),
-          ...(parameters === undefined ? {} : { parameters })
+          ...(parameters === undefined ? {} : { parameters }),
+          ...(outageWakes === undefined ? {} : { outageWakes })
         }
         if (Object.keys(change).length === 0) {
           return yield* new Input.InputInvalid({
-            message: "Nothing to change. Give key=value parameters or --intent, --types, --max-events or --until."
+            message: "Nothing to change. Give key=value parameters or --intent, --types, --max-events, --until or --outage-wakes."
           })
         }
         return yield* client.Update({ id, ...change })
       })
       yield* respond(work, { schema: SubscriptionSchema, text: Text.subscription, subscription: input.subscription })
     })
-).pipe(Command.withDescription("Change event types, limits, intent or parameters of a subscription"))
+).pipe(Command.withDescription("Change event types, limits, intent, parameters or outage wakes of a subscription"))
 
 const list = Command.make(
   "list",

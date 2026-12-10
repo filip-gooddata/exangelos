@@ -187,7 +187,7 @@ describe("deliverDue", () => {
       Effect.gen(function*() {
         const intake = yield* SubscriptionIntake
         const target = yield* WakeTargetFake
-        const subscription = yield* seed()
+        const subscription = yield* seed({ outageWakes: true })
         yield* failingFor(subscription.id)
         yield* intake.ingest(subscription.id, { _tag: "Event", event: outage("down") })
         yield* intake.ingest(subscription.id, { _tag: "Event", event: reported("status") })
@@ -208,7 +208,7 @@ describe("deliverDue", () => {
     it.effect("a delivered failing wake still gets its recovered wake", () =>
       Effect.gen(function*() {
         const target = yield* WakeTargetFake
-        const subscription = yield* seed()
+        const subscription = yield* seed({ outageWakes: true })
         yield* failingFor(subscription.id)
         yield* deliverDue
         yield* heal(subscription.id)

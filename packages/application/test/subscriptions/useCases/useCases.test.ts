@@ -178,7 +178,7 @@ describe("subscription use cases", () => {
 
   it.effect("wait reports a connector outage that began while waiting once it lasted long enough", () =>
     Effect.gen(function*() {
-      const subscription = yield* subscribed({ target: { _tag: "PullOnly" } })
+      const subscription = yield* subscribed({ outageWakes: true, target: { _tag: "PullOnly" } })
       const waiting = yield* Effect.forkChild(wait(ownActor, { id: subscription.id }))
       yield* TestClock.adjust(Duration.minutes(5))
       yield* (yield* ConnectorRepository).store({ ...connector("github-pr"), process: "failing", unavailableSince: yield* DateTime.now })
@@ -191,7 +191,7 @@ describe("subscription use cases", () => {
 
   it.effect("wait hands over failing and recovered notices ahead of pending events, also on a pull-only subscription", () =>
     Effect.gen(function*() {
-      const subscription = yield* subscribed({ target: { _tag: "PullOnly" } })
+      const subscription = yield* subscribed({ outageWakes: true, target: { _tag: "PullOnly" } })
       const access = yield* ConnectorAccessFake
       const intake = yield* SubscriptionIntake
       const failure = { category: "unavailable" as const, reason: "socket closed", since: yield* DateTime.now }
@@ -212,7 +212,7 @@ describe("subscription use cases", () => {
 
   it.effect("wait reports a removed connector once it has been gone long enough", () =>
     Effect.gen(function*() {
-      const subscription = yield* subscribed({ target: { _tag: "PullOnly" } })
+      const subscription = yield* subscribed({ outageWakes: true, target: { _tag: "PullOnly" } })
       const now = yield* DateTime.now
       yield* (yield* SubscriptionIntake).connectorRemoved(prs, now, "the connector was removed")
       yield* (yield* ConnectorRepository).remove(prs, { connector: prs, kind: "remove", actor: ownActor, at: now })

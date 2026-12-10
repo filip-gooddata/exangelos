@@ -58,6 +58,7 @@ exangelos subscribe jira KEY githubRepo=owner/repo sha=SHA \
 - github-repo patterns are globs: `*` matches any run of characters, `/` included. Its first poll is a silent baseline, so tags and branches that already exist do not wake you. `releases='*'` reports every published release. A workflow that pushes its tag and publishes right after leaves no time to act on `tag.created`; `workflow.started` on that workflow is the early signal. It shares the github-pr token setup: configure `github-repo` the same way.
 - On a PR into a busy trunk, leave `base.changed` out, or every push to the trunk wakes you.
 - `wakeOnCheckPass='["RE"]'` with `check.passed` wakes when a matching check succeeds. `ignoreChecks`, `ignoreAuthors`, `ignoreComments` (regexes) and `ignoreIds` (thread, comment or review URLs) quiet notifications.
+- Connector outages wake nobody by default. Add `--outage-wakes` to also be woken when the connector is unavailable, the subject cannot be read, or reading recovers; `exangelos update <sub> --outage-wakes on|off` switches it later.
 - `--once` or `--max-events N` ends the subscription after that many events. `--until <ISO time>` ends it earlier than the default expiry.
 - `subscribe` refuses a near-duplicate of an open subscription and names it. Reuse that one, or pass `--similar-ok <ids>` when a second one is intended.
 - Configure a connector once, before its first subscription, for example:
@@ -69,7 +70,7 @@ exangelos subscribe jira KEY githubRepo=owner/repo sha=SHA \
 
 ## Wake
 
-A wake lists the new events with their numbers and ends with the commands to read and acknowledge them. To block on one subscription instead of waiting for the message, run `exangelos wait <sub>`; it prints the wake text, including when the watch starts failing and when it recovers. It keeps waiting across a daemon restart or upgrade (upgrade both packages with `brew upgrade exangelos exangelos-app`, or `brew upgrade exangelos` without the tray app; it leaves the old daemon running, so follow it with `brew services restart exangelos`), and past 5 minutes while a daemon process is alive but not answering. Exit codes: 0 printed a wake; 3 the subscription is gone; 4 no daemon answered for 5 minutes and no daemon process is alive; 130 something stopped it with SIGINT or SIGTERM; 1 any other failure. Codes other than 0 and 130 come with one line on stderr.
+A wake lists the new events with their numbers and ends with the commands to read and acknowledge them. To block on one subscription instead of waiting for the message, run `exangelos wait <sub>`; it prints the wake text, and with `--outage-wakes` also when the watch starts failing and when it recovers. It keeps waiting across a daemon restart or upgrade (upgrade both packages with `brew upgrade exangelos exangelos-app`, or `brew upgrade exangelos` without the tray app; it leaves the old daemon running, so follow it with `brew services restart exangelos`), and past 5 minutes while a daemon process is alive but not answering. Exit codes: 0 printed a wake; 3 the subscription is gone; 4 no daemon answered for 5 minutes and no daemon process is alive; 130 something stopped it with SIGINT or SIGTERM; 1 any other failure. Codes other than 0 and 130 come with one line on stderr.
 
 1. `exangelos events <sub>` prints payloads and links. Quote head, base and event time with every claim.
 2. Handle the events.
@@ -86,7 +87,7 @@ A push needs no new subscription: the subscription follows the new head.
 - Backlog: at 20 unacknowledged events, or the oldest 24 hours old, the subscription pauses. Ack, then `exangelos resume <sub>`.
 - Before expiry, run `exangelos renew <sub>` if the watch is still needed. This sets its expiry to one configured lifetime from now (7 days by default) and keeps the same watch, events and acknowledgements. Renewal requires the new expiry to be later than the current one.
 - At expiry, the wake ends with `exangelos resume <sub>`: ack the backlog, then resume if the watch is still needed, or subscribe again with current parameters.
-- A refused credential suspends the subscription and wakes you. Tell the human; reconfiguring the connector is their step.
+- A refused credential suspends the subscription and, with `--outage-wakes`, wakes you. Tell the human; reconfiguring the connector is their step.
 
 ## Wake a T3 Code workflow run
 
