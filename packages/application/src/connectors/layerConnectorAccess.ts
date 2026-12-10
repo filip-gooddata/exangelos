@@ -61,11 +61,10 @@ const outdated = (connector: Connector.Connector, official: Official) =>
 
 /**
  * Replaces an installed official connector whose version or digest differs from the one offered, unless
- * the installed one is newer. The new copy is fetched and checked first, and the connector stops only
- * when the copy is ready to go in; the record keeps its trust, configuration and subscriptions, so a
- * disabled connector is refreshed and stays disabled. When the fetch or the check fails, the connector
- * keeps running untouched. When the swap or the start fails, or the refresh is interrupted, the earlier
- * copy and record come back and the failure is returned for a later retry. The earlier version and digest are kept with the earlier copy until the
+ * the installed one is newer. The new copy goes in only once its digest matches; the record keeps its trust, configuration
+ * and subscriptions, so a disabled connector is refreshed and stays disabled. When the fetch, the check or
+ * the start fails, or the refresh is interrupted, the earlier copy and record come back and the failure is
+ * returned for a later retry. The earlier version and digest are kept with the earlier copy until the
  * record says them again, so a rollback that could not finish is finished by the next refresh. It runs
  * exclusively of other changes to that connector and of imports, and never touches a connector imported
  * or dev-linked.
