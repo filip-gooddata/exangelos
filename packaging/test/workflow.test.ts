@@ -127,7 +127,6 @@ describe("release workflow", () => {
     )
     expect(job.env).toBeUndefined()
     const index = job.steps.indexOf(signing!)
-    // The job installs no pnpm, so setup-node must not try to cache for the packageManager field of package.json.
     expect(job.steps[index - 1]).toMatchObject({
       uses: "actions/setup-node@v5",
       if: "inputs.sign",
@@ -173,7 +172,6 @@ describe("release workflow", () => {
       return { signing: signing!.run!, replacing: replacing!.run! }
     }
 
-    // A checkout holding only what the steps read: the signer, a keys file and the unsigned release the binaries job uploads.
     const workspace = (label: string, trusted: Catalog.TrustedKey, withoutListLine = false) => {
       const directory = temporaryDirectory(label)
       mkdirSync(join(directory, ".github", "scripts"), { recursive: true })
@@ -193,7 +191,6 @@ describe("release workflow", () => {
       return directory
     }
 
-    // A step without `shell:` runs as bash -e, with no pipefail: the last command of a pipeline decides.
     const step = (directory: string, script: string, pem?: string) =>
       spawnSync("bash", ["--noprofile", "--norc", "-e", "-c", script], {
         cwd: directory,
