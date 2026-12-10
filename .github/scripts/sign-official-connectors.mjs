@@ -1,11 +1,6 @@
 #!/usr/bin/env node
-// Signs the list of official connectors with the Ed25519 key in OFFICIAL_CONNECTORS_SIGNING_KEY (a PKCS#8 PEM) and
-// writes the envelope the daemon reads: { keyId, payload, signature }, where payload is the list file's exact text.
-// The key id is the entry of the committed public key list that the secret is the private half of, and the script
-// refuses to sign when no entry is, then checks its own output against that entry. It uses only Node's own modules,
-// so the job that holds the key installs nothing.
-//
 // Usage: sign-official-connectors.mjs <list-file> <keys-file> <out-file>
+// Environment: OFFICIAL_CONNECTORS_SIGNING_KEY, a PKCS#8 PEM Ed25519 private key.
 import { createPrivateKey, createPublicKey, verify, sign } from "node:crypto"
 import { readFileSync, writeFileSync } from "node:fs"
 

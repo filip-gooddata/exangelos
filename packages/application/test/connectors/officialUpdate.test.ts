@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest"
-import { Effect, Layer, Option } from "effect"
+import { Effect, Fiber, Layer, Option } from "effect"
 import { TestClock } from "effect/testing"
 import { ConnectorAccess, layerConnectors, SubscriptionRepository } from "@exangelos/application"
 import {
@@ -140,19 +140,95 @@ describe("updating an official connector from the signed list", () => {
       ports
     ))
 
-  it.effect("checks the list again every hour without being asked", () =>
+  it.effect("reads the signed list again every hour and uses the one it has in between", () =>
     Effect.provide(
       Effect.gen(function*() {
         yield* seed
         yield* daemonRun(Effect.gen(function*() {
           yield* settle
+          const fake = yield* ConnectorFilesFake
           yield* publish("1.2.0")
-          expect(yield* connectorOf("github-pr")).toMatchObject({ version: "1.0.0" })
+          expect(yield* fake.freshReads).toBe(1)
 
-          yield* TestClock.adjust("1 hour")
+          for (let minutes = 10; minutes < 60; minutes += 10) {
+            yield* TestClock.adjust("10 minutes")
+            yield* settle
+          }
+          expect(yield* fake.freshReads).toBe(1)
+
+          yield* TestClock.adjust("10 minutes")
           yield* settle
 
+          expect(yield* fake.freshReads).toBe(2)
           expect(yield* connectorOf("github-pr")).toMatchObject({ version: "1.2.0", trust: "enabled" })
+        }))
+      }),
+      ports
+    ))
+
+  it.effect("tries a refused version again after ten minutes without being asked", () =>
+    Effect.provide(
+      Effect.gen(function*() {
+        yield* seed
+        const fake = yield* ConnectorFilesFake
+        yield* fake.publish({ ...files("1.1.0"), digest: "sha256-tampered" })
+        yield* fake.setOffer([listed("1.1.0")])
+
+        yield* daemonRun(Effect.gen(function*() {
+          yield* settle
+          expect(yield* fake.replacements).toBe(1)
+          yield* fake.publish(files("1.1.0"))
+
+          yield* TestClock.adjust("9 minutes")
+          yield* settle
+          expect(yield* fake.replacements).toBe(1)
+          expect(yield* connectorOf("github-pr")).toMatchObject({ version: "1.0.0" })
+
+          yield* TestClock.adjust("1 minute")
+          yield* settle
+          expect(yield* fake.replacements).toBe(2)
+          expect(yield* connectorOf("github-pr")).toMatchObject({ version: "1.1.0", process: "running" })
+        }))
+      }),
+      ports
+    ))
+
+  it.effect("keeps the connector running while the new copy is fetched and checked", () =>
+    Effect.provide(
+      Effect.gen(function*() {
+        yield* seed
+        yield* daemonRun(Effect.gen(function*() {
+          yield* settle
+          yield* publish("1.1.0")
+          const release = yield* (yield* ConnectorFilesFake).holdReplace("before")
+
+          const updating = yield* Effect.forkChild(update())
+          yield* settle
+          expect(yield* connectorOf("github-pr")).toMatchObject({ version: "1.0.0", process: "running" })
+
+          yield* release
+          yield* Fiber.join(updating)
+          expect(yield* connectorOf("github-pr")).toMatchObject({ version: "1.1.0", process: "running" })
+        }))
+      }),
+      ports
+    ))
+
+  it.effect("watches again from the saved cursor with the same request after an update", () =>
+    Effect.provide(
+      Effect.gen(function*() {
+        yield* seed
+        yield* daemonRun(Effect.gen(function*() {
+          yield* settle
+          const runtime = yield* ConnectorRuntimeFake
+          const before = yield* runtime.watches(github)
+          yield* publish("1.1.0")
+          yield* update()
+          yield* settle
+
+          const after = (yield* runtime.watches(github)).slice(before.length)
+          expect(after).toHaveLength(1)
+          expect(after[0]).toMatchObject({ cursor: "cursor-3" })
         }))
       }),
       ports

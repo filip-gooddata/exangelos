@@ -61,10 +61,11 @@ const outdated = (connector: Connector.Connector, official: Official) =>
 
 /**
  * Replaces an installed official connector whose version or digest differs from the one offered, unless
- * the installed one is newer. The new copy goes in only once its digest matches; the record keeps its trust, configuration
- * and subscriptions, so a disabled connector is refreshed and stays disabled. When the fetch, the check or
- * the start fails, or the refresh is interrupted, the earlier copy and record come back and the failure is
- * returned for a later retry. The earlier version and digest are kept with the earlier copy until the
+ * the installed one is newer. The new copy is fetched and checked first, and the connector stops only
+ * when the copy is ready to go in; the record keeps its trust, configuration and subscriptions, so a
+ * disabled connector is refreshed and stays disabled. When the fetch or the check fails, the connector
+ * keeps running untouched. When the swap or the start fails, or the refresh is interrupted, the earlier
+ * copy and record come back and the failure is returned for a later retry. The earlier version and digest are kept with the earlier copy until the
  * record says them again, so a rollback that could not finish is finished by the next refresh. It runs
  * exclusively of other changes to that connector and of imports, and never touches a connector imported
  * or dev-linked.
@@ -118,11 +119,12 @@ export const refreshOfficial = (official: Official) =>
           release: earlier.origin._tag === "Official" ? earlier.origin.version : earlier.version
         }
 
-        yield* supervisor.stop(name)
+        const stopped = yield* Ref.make(false)
+        const stopForSwap = Effect.andThen(Ref.set(stopped, true), supervisor.stop(name))
 
         const adopt = Effect.gen(function*() {
           const placed = yield* Effect.mapError(
-            source.replace(official, kept),
+            source.replace(official, kept, stopForSwap),
             (failed) => unavailable(failed.reason)
           )
           const installed = yield* Effect.mapError(directory.read(placed), (e) => unavailable(e.reason))
@@ -156,7 +158,9 @@ export const refreshOfficial = (official: Official) =>
           yield* supervisor.restart(name)
         })
 
-        yield* interruptible(adopt).pipe(Effect.onError(() => rollback))
+        yield* interruptible(adopt).pipe(
+          Effect.onError(() => Effect.flatMap(Ref.get(stopped), (was) => was ? rollback : Effect.void))
+        )
         // Until the state is retired, the next refresh would take it for a rollback to finish.
         yield* Effect.mapError(source.discard(official), (failed) =>
           unavailable(`the new copy runs, but the earlier one could not be let go, so the next refresh puts it back: ${failed.reason}`))
@@ -211,14 +215,26 @@ export const layerConnectorAccess: Layer.Layer<
       )
     })
 
-  const checkOffered = (always: boolean) =>
-    Effect.flatMap(officialSource.offered(true), (offer) =>
+  const checkOffered = (fresh: boolean, always: boolean) =>
+    Effect.flatMap(officialSource.offered(fresh), (offer) =>
       Effect.forEach(offer.connectors, (official) => refresh(official, always), { discard: true }))
+
+  const ticksPerCheck = Math.max(1, Math.round(Duration.toMillis(checkEvery) / Duration.toMillis(refreshRetryAfter)))
 
   yield* Effect.forkScoped(
     Effect.andThen(
       supervisor.started,
-      Effect.andThen(checkOffered(true), Effect.forever(Effect.andThen(Effect.sleep(checkEvery), checkOffered(false))))
+      Effect.andThen(
+        checkOffered(true, true),
+        Effect.forever(Effect.gen(function*() {
+          for (let tick = 1; tick < ticksPerCheck; tick++) {
+            yield* Effect.sleep(refreshRetryAfter)
+            yield* checkOffered(false, false)
+          }
+          yield* Effect.sleep(refreshRetryAfter)
+          yield* checkOffered(true, false)
+        }))
+      )
     )
   )
 

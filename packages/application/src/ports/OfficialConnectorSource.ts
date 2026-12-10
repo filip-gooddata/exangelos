@@ -50,9 +50,15 @@ export class OfficialConnectorSource extends Context.Service<OfficialConnectorSo
   /**
    * Fetches the connector like `fetch`, but moves it over the installed copy only when its digest is the
    * one its entry names. It keeps the earlier copy, and `earlier`, until `discard`, and refuses while
-   * an earlier replace is not discarded. A failure leaves the installed copy as it was.
+   * an earlier replace is not discarded. A failure leaves the installed copy as it was. `beforeSwap` runs
+   * after the download and the digest check, just before the installed copy is moved aside, and never runs
+   * when the fetch or the check fails.
    */
-  readonly replace: (official: Official, earlier: Earlier) => Effect.Effect<string, OfficialFetchFailed>
+  readonly replace: (
+    official: Official,
+    earlier: Earlier,
+    beforeSwap?: Effect.Effect<void>
+  ) => Effect.Effect<string, OfficialFetchFailed>
   /** Puts back the copy `replace` kept, or removes the new one when none was installed; repeating it does nothing. */
   readonly restore: (official: Official) => Effect.Effect<void, OfficialFetchFailed>
   /** Retires what `replace` kept, copy and `earlier` together, then deletes it; fails if it stays pending. */

@@ -23,11 +23,9 @@ export const listFileName = "official-connectors.json"
 
 /**
  * Official connectors from the local folder the `officialConnectorFolder` setting names, or else from the
- * release files under the address their entry names, or `releaseUrl` for those built with this binary.
- * Either way the archive goes through the import port, so it gets the same checks as any other archive. A
- * `file://` release address reads the release files from that folder. A binary built without a release
- * address fetches only from the setting's folder. The signed list at `listUrl` is read with `keys`;
- * without either, only the connectors built with this binary are offered.
+ * release files under `releaseUrl`. Either way the archive goes through the import port, so it gets
+ * the same checks as any other archive. A `file://` release address reads the release files from
+ * that folder. A binary built without a release address fetches only from the setting's folder.
  */
 export const layer = (options: {
   readonly known: ReadonlyArray<OfficialConnectorSource.Official>
@@ -161,8 +159,11 @@ export const layer = (options: {
       const fetch = (official: OfficialConnectorSource.Official) =>
         fetchWith(official, (from) => imports.place(from, official.name))
 
-      const replace = (official: OfficialConnectorSource.Official, earlier: OfficialConnectorSource.Earlier) =>
-        fetchWith(official, (from) => imports.replace(from, official.name, official.digest, JSON.stringify(earlier)))
+      const replace = (
+        official: OfficialConnectorSource.Official,
+        earlier: OfficialConnectorSource.Earlier,
+        beforeSwap?: Effect.Effect<void>
+      ) => fetchWith(official, (from) => imports.replace(from, official.name, official.digest, JSON.stringify(earlier), beforeSwap))
 
       const restore = (official: OfficialConnectorSource.Official) =>
         Effect.mapError(imports.restore(official.name), (failed) => failedFor(official)(failed.reason))
