@@ -1,0 +1,29 @@
+connectors/slack/direct/projection.py
+  s_33bc7d5d1b3728::t_ea9ec9fde87fe3 188-189
+connectors/slack/direct/test_source.py
+  s_d1d47f281a6ee0::t_0515d976ec5881 110-114
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "0588b57c36a5e8da604b3759e675bf4aa3d8c772",
+  "prompts": {},
+  "sessions": {
+    "s_33bc7d5d1b3728": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "651d80f5-d95b-426f-9f9d-741dbcbc068e",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    },
+    "s_d1d47f281a6ee0": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25b93-3d37-7c41-ba87-134518c02b72",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    }
+  }
+}
