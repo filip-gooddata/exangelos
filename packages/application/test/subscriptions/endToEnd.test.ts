@@ -293,6 +293,40 @@ describe("a subscription end to end", () => {
       expect(yield* target.delivered).toMatchObject([{ why: { _tag: "Events" }, pending: [{ number: 1 }] }])
     }).pipe(Effect.provide(layer)))
 
+  it.effect("turning outage wakes off does not wake again for an event already sent", () =>
+    Effect.gen(function*() {
+      yield* (yield* ConnectorRepository).store(connector("github-pr"))
+      const access = yield* ConnectorAccessFake
+      yield* access.define(prs, {
+        catalogue,
+        describe: (parameters: Catalogue.Parameters) =>
+          Effect.succeed({ catalogue, parameters, subject: "pr 7", label: "PR" })
+      })
+      const subscription = yield* subscribe({ _tag: "Session", session: own }, {
+        outageWakes: true,
+        connector: prs,
+        parameters: { pr: 7 },
+        intent: "Merge once CI is green",
+        target: { _tag: "Caller" },
+        similarOk: []
+      }, [own])
+      const intake = yield* SubscriptionIntake
+      const target = yield* WakeTargetFake
+      const failure: Connector.ObservationFailure = { category: "unavailable", reason: "socket closed", since: yield* DateTime.now }
+      expect(yield* intake.ingest(subscription.id, { _tag: "Event", event: reported("ci") })).toBe("continue")
+      yield* TestClock.adjust("5 seconds")
+      yield* deliverDue
+      yield* access.observe(subscription.id, failure)
+      yield* TestClock.adjust("6 minutes")
+      yield* intake.observationFailing(subscription.id, failure)
+      expect((yield* wakesOf(subscription)).map((wake) => [wake.reason, wake.state])).toEqual([["events", "delivered"], ["failing", "waiting"]])
+      yield* update({ _tag: "Session", session: own }, { id: subscription.id, outageWakes: false })
+      yield* TestClock.adjust("5 seconds")
+      yield* deliverDue
+      yield* deliverDue
+      expect(yield* target.delivered).toMatchObject([{ why: { _tag: "Events" }, pending: [{ number: 1 }] }])
+    }).pipe(Effect.provide(layer)))
+
   it.effect("a failing wake replaced by an event while it is sent still counts, and recovery wakes once", () =>
     Effect.gen(function*() {
       yield* (yield* ConnectorRepository).store(connector("github-pr"))

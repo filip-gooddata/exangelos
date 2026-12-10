@@ -268,7 +268,7 @@ const followRecoveryLocked = (subscription: Subscription.Subscription) =>
 export const followRecovery = (id: Ids.SubscriptionId) => Effect.asVoid(withSubscription(id, followRecoveryLocked))
 
 /** The highest event number a wake sent or being sent covered, which the session may already have read. */
-const toldThrough = (wakes: ReadonlyArray<Wake.Wake>) =>
+export const toldThrough = (wakes: ReadonlyArray<Wake.Wake>) =>
   wakes.reduce((through, wake) =>
     wake.state === "delivered" || wake.state === "sending" ? Math.max(through, wake.through) : through, 0)
 
