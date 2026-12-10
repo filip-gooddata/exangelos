@@ -293,6 +293,46 @@ describe("a subscription end to end", () => {
       expect(yield* target.delivered).toMatchObject([{ why: { _tag: "Events" }, pending: [{ number: 1 }] }])
     }).pipe(Effect.provide(layer)))
 
+  it.effect("turning outage wakes off does not wake again for an event a failing wake carried", () =>
+    Effect.gen(function*() {
+      yield* (yield* ConnectorRepository).store(connector("github-pr"))
+      const access = yield* ConnectorAccessFake
+      yield* access.define(prs, {
+        catalogue,
+        describe: (parameters: Catalogue.Parameters) =>
+          Effect.succeed({ catalogue, parameters, subject: "pr 7", label: "PR" })
+      })
+      const subscription = yield* subscribe({ _tag: "Session", session: own }, {
+        outageWakes: true,
+        connector: prs,
+        parameters: { pr: 7 },
+        intent: "Merge once CI is green",
+        target: { _tag: "Caller" },
+        similarOk: []
+      }, [own])
+      const intake = yield* SubscriptionIntake
+      const target = yield* WakeTargetFake
+      const wakes = Effect.map(wakesOf(subscription), (all) => all.map((wake) => [wake.reason, wake.state, wake.through]))
+      const failure: Connector.ObservationFailure = { category: "unavailable", reason: "socket closed", since: yield* DateTime.now }
+      yield* access.observe(subscription.id, failure)
+      yield* TestClock.adjust("6 minutes")
+      yield* intake.observationFailing(subscription.id, failure)
+      expect(yield* intake.ingest(subscription.id, { _tag: "Event", event: reported("ci") })).toBe("continue")
+      yield* deliverDue
+      expect(yield* target.delivered).toMatchObject([{ why: { _tag: "Failing" }, pending: [{ number: 1 }] }])
+
+      yield* access.observe(subscription.id, undefined)
+      yield* intake.observationRecovered(subscription.id)
+      expect(yield* wakes).toEqual([["failing", "delivered", 1], ["recovered", "waiting", 1]])
+      yield* update({ _tag: "Session", session: own }, { id: subscription.id, outageWakes: false })
+      yield* TestClock.adjust("5 seconds")
+      yield* deliverDue
+      yield* deliverDue
+
+      expect((yield* target.delivered).map((content) => content.why._tag)).toEqual(["Failing"])
+      expect(yield* wakes).toEqual([["failing", "delivered", 1], ["recovered", "dropped", 1]])
+    }).pipe(Effect.provide(layer)))
+
   it.effect("turning outage wakes off does not wake again for an event already sent", () =>
     Effect.gen(function*() {
       yield* (yield* ConnectorRepository).store(connector("github-pr"))
