@@ -191,6 +191,8 @@ const halves = Layer.effectContext(
         Effect.flatMap(Deferred.await(slot), (intake) => intake.connectorRemoved(connector, since, problem)),
       observationFailing: (subscription, failure) =>
         Effect.flatMap(Deferred.await(slot), (intake) => intake.observationFailing(subscription, failure)),
+      observationClosed: (subscription) =>
+        Effect.flatMap(Deferred.await(slot), (intake) => intake.observationClosed(subscription)),
       observationRecovered: (subscription) =>
         Effect.flatMap(Deferred.await(slot), (intake) => intake.observationRecovered(subscription))
     })
