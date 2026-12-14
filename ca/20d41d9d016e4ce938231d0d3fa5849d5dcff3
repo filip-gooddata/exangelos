@@ -1,0 +1,19 @@
+adapters/local-api/test/Token.test.ts
+  s_e4fa1311b05c9b::t_0bf1760b63afbf 67
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "ca20d41d9d016e4ce938231d0d3fa5849d5dcff3",
+  "prompts": {},
+  "sessions": {
+    "s_e4fa1311b05c9b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a273d5-af24-74d2-9f57-e398413b708f",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    }
+  }
+}
