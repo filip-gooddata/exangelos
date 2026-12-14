@@ -1,0 +1,39 @@
+README.md
+  s_e4fa1311b05c9b::t_4d9711a16ff4d1 57-58,62
+adapters/local-api/package.json
+  s_e4fa1311b05c9b::t_5b8a30a46da78b 7-8,16
+adapters/local-api/src/Token.ts
+  s_e4fa1311b05c9b::t_44584faef7a540 2-4,23,37-62,72-73,75,78-86
+adapters/local-api/src/testing.ts
+  s_e4fa1311b05c9b::t_c28687b9ba4702 1-15
+adapters/local-api/test/Token.test.ts
+  s_e4fa1311b05c9b::t_148f8c27e7425c 6-7,15-16,18,26,28-29,31,33-41,43,45-50,52,54-59,69-70
+apps/cli/test/harness.ts
+  s_e4fa1311b05c9b::t_3e6c2356110cd7 11,161,210
+apps/cli/test/localApi.test.ts
+  s_e4fa1311b05c9b::t_1c154ab4512094 80,84
+apps/daemon/test/LocalApi.test.ts
+  s_e4fa1311b05c9b::t_7c2d2e55cdb17a 6,9,30
+apps/daemon/test/support.ts
+  s_e4fa1311b05c9b::t_09105101377766 10,15-16,63
+docs/spec.md
+  s_e4fa1311b05c9b::t_2432d01fc1ffec 306
+pnpm-lock.yaml
+  s_e4fa1311b05c9b::t_96a28dbc79f860 407-409
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "509579178c1e21495f7089bdeae725104bcccc38",
+  "prompts": {},
+  "sessions": {
+    "s_e4fa1311b05c9b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a273d5-af24-74d2-9f57-e398413b708f",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    }
+  }
+}
