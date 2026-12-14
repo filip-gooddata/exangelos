@@ -46,6 +46,7 @@ const changes = (session: Session.Session, stopping: Effect.Effect<void>) =>
     const listening = yield* (yield* SubscriptionSignals).listenAll
     const first = yield* snapshot(session)
     const later = Stream.fromEffectRepeat(listening.next).pipe(
+      Stream.buffer({ capacity: 1, strategy: "sliding" }),
       Stream.groupedWithin(1024, burst),
       Stream.mapEffect(() => snapshot(session))
     )
