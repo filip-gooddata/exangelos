@@ -1,0 +1,63 @@
+README.md
+  s_370693d0321338::t_51b7c3bd483e27 36-56
+adapters/local-api/package.json
+  s_370693d0321338::t_27141ed94f7f76 1-21
+adapters/local-api/src/Access.ts
+  s_370693d0321338::t_478a9e9f6dbf8d 1-82
+adapters/local-api/src/Server.ts
+  s_370693d0321338::t_39ed15df8fb413 1-89
+adapters/local-api/src/Token.ts
+  s_370693d0321338::t_4cbdcee59c45a0 1-49
+adapters/local-api/src/index.ts
+  s_370693d0321338::t_a9472015b02046 1-3
+adapters/local-api/test/Access.test.ts
+  s_370693d0321338::t_87026e8802d1d4 1-66
+adapters/local-api/test/Token.test.ts
+  s_370693d0321338::t_40fef230d6a58e 1-38
+adapters/local-api/tsconfig.json
+  s_370693d0321338::t_78fc2022808f06 1-7
+adapters/paths/src/Paths.ts
+  s_370693d0321338::t_a86777b1b0f4f0 16,58
+adapters/paths/test/Paths.test.ts
+  s_370693d0321338::t_31313c014ee6bd 18
+apps/cli/package.json
+  s_370693d0321338::t_f11eb80405911e 26
+apps/cli/src/commands/Management.ts
+  s_370693d0321338::t_598f203f417c0f 5-6,220-227,240-244,272,282-310,368
+apps/cli/src/render/Text.ts
+  s_370693d0321338::t_b509781184408f 2-4,7-8,239-240,244-258
+apps/cli/test/entry.test.ts
+  s_370693d0321338::t_d92077eaaba8e7 25
+apps/cli/test/localApi.test.ts
+  s_370693d0321338::t_11e857abf04be5 1-80
+apps/daemon/package.json
+  s_370693d0321338::t_3d5cb903f8ed56 33
+apps/daemon/src/Daemon.ts
+  s_370693d0321338::t_323db7c857288e 36,214-218,220
+apps/daemon/src/LocalApi.ts
+  s_370693d0321338::t_5fb225d0ca52e9 1-101
+apps/daemon/test/LocalApi.test.ts
+  s_370693d0321338::t_98218a2388aa2b 1-251
+docs/spec.md
+  s_370693d0321338::t_e28b0cee5d1bcd 303-309
+packages/domain/src/Settings.ts
+  s_370693d0321338::t_8bfdca4099df77 9-15,21-23
+pnpm-lock.yaml
+  s_370693d0321338::t_13601ee34eabee 399-414,635-637,696-698
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "3a34b8bce965896a751f6aed738fff4d578ca880",
+  "prompts": {},
+  "sessions": {
+    "s_370693d0321338": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6a4a164d-a27a-40aa-bbd2-c2bd711d7848",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    }
+  }
+}
