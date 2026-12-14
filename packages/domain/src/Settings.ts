@@ -17,7 +17,7 @@ export const LocalApiOrigin = Schema.String.check(
   Schema.makeFilter((value: string) => {
     const authority = value.slice(value.indexOf("://") + 3)
     try {
-      const parsed = new URL(`http://${authority}`)
+      const parsed = Schema.decodeUnknownSync(Schema.URLFromString)(`http://${authority}`)
       return parsed.hostname === authority.replace(/:[0-9]+$/, "") || "Expected a canonical host"
     } catch {
       return "Invalid origin authority"
