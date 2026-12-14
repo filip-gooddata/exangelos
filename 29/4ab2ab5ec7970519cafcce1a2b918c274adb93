@@ -1,0 +1,19 @@
+packages/domain/src/Settings.ts
+  s_e4fa1311b05c9b::t_bc914b870f9a1d 20
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "294ab2ab5ec7970519cafcce1a2b918c274adb93",
+  "prompts": {},
+  "sessions": {
+    "s_e4fa1311b05c9b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a273d5-af24-74d2-9f57-e398413b708f",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    }
+  }
+}
