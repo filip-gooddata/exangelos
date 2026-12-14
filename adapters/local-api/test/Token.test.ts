@@ -64,7 +64,7 @@ describe("local API token", () => {
       expect((yield* Effect.promise(() => Fs.stat(dir))).mode & 0o777).toBe(0o700)
     }).pipe(Effect.scoped, Effect.provide(BunServices.layer)))
 
-  it.effect("gives every caller that starts together the one token that was stored", () =>
+  it.live("gives every caller that starts together the one token that was stored", () =>
     Effect.gen(function*() {
       const dir = yield* scratch
       const file = Path.join(dir, "token")
