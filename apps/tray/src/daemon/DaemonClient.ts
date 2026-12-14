@@ -96,12 +96,11 @@ const section = <A, E>(
     Effect.catchDefect((defect) => Effect.succeed(Result.fail(`${operation}: ${describeDefect(defect)}`)))
   )
 
-/** Runs a call for its effect. Keeps the errors the call declares, fails with {@link DaemonNotRunning} when the socket cannot be opened, and turns any other client error or defect into {@link CallFailed}. */
-export const command = <A, E>(
-  call: Effect.Effect<A, E | RpcClientError>
-): Effect.Effect<void, Exclude<E, RpcClientError> | DaemonNotRunning | CallFailed> =>
-  call.pipe(
-    Effect.asVoid,
+/** Runs a call and keeps its answer. Keeps the errors the call declares, fails with {@link DaemonNotRunning} when the socket cannot be opened, and turns any other client error or defect into {@link CallFailed}. */
+export const call = <A, E>(
+  request: Effect.Effect<A, E | RpcClientError>
+): Effect.Effect<A, Exclude<E, RpcClientError> | DaemonNotRunning | CallFailed> =>
+  request.pipe(
     Effect.catchIf(isClientError, (error) =>
       Effect.fail(
         error.reason._tag === "SocketOpenError"
@@ -110,6 +109,11 @@ export const command = <A, E>(
       )),
     Effect.catchDefect((defect) => Effect.fail(new CallFailed({ message: describeDefect(defect) })))
   )
+
+/** Runs a call for its effect, with the errors of {@link call}. */
+export const command = <A, E>(
+  request: Effect.Effect<A, E | RpcClientError>
+): Effect.Effect<void, Exclude<E, RpcClientError> | DaemonNotRunning | CallFailed> => Effect.asVoid(call(request))
 
 /** Each distinct session the subscriptions wake, in first-seen order. */
 export const wokenSessions = (subscriptions: ReadonlyArray<Subscription.Subscription>): ReadonlyArray<Session.Target> => {

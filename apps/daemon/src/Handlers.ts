@@ -13,7 +13,8 @@ import {
   startMethod,
   sessionTitles,
   setSettings,
-  Subscriptions
+  Subscriptions,
+  updateConnectors
 } from "@exangelos/application"
 import { DaemonContract, SessionHeaders } from "@exangelos/contracts"
 import { Cause, Clock, Effect, Exit, type Layer, Option } from "effect"
@@ -181,6 +182,8 @@ export const layer = DaemonContract.DaemonContract.toLayer(instrumented({
     ),
   RemoveConnector: ({ name }, caller) =>
     removeConnector(actor(caller), name).pipe(Effect.catchTags({ ConnectorNotFound: Errors.connectorNotFound })),
+  UpdateConnectors: ({ name }) =>
+    updateConnectors(Option.fromUndefinedOr(name)).pipe(Effect.catchTags({ ConnectorNotFound: Errors.connectorNotFound })),
   ConfigureConnector: ({ name, values }, caller) =>
     configureConnector(actor(caller), name, values).pipe(
       Effect.catchTags({

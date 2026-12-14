@@ -7,6 +7,7 @@ import {
   buildRelease,
   defaultBuildScript,
   defaultOfficialConnectorsDirectory,
+  defaultOfficialKeysFile,
   defaultReleaseDirectory,
   describeRelease,
   officialConnectorDirectories,
@@ -19,6 +20,8 @@ const { values } = parseArgs({
     "build-script": { type: "string" },
     version: { type: "string" },
     "release-url": { type: "string" },
+    "list-url": { type: "string" },
+    keys: { type: "string" },
     connectors: { type: "string" },
     targets: { type: "string" },
     "official-connectors-out": { type: "string", default: defaultOfficialConnectorsDirectory },
@@ -34,6 +37,8 @@ if (releaseUrl === undefined || releaseUrl === "") {
 
 buildRelease({
   releaseUrl,
+  ...(values["list-url"] === undefined || values["list-url"] === "" ? {} : { listUrl: values["list-url"] }),
+  keysFile: values.keys === undefined ? defaultOfficialKeysFile : resolve(values.keys),
   buildScript: values["build-script"] === undefined ? defaultBuildScript : resolve(values["build-script"]),
   version: values.version ?? packagingVersion(),
   connectorDirectories:

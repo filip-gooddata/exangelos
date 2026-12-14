@@ -4,17 +4,27 @@ import { join } from "node:path"
 import { beforeAll, describe, expect, it } from "@effect/vitest"
 import { digestDirectory } from "@exangelos/connector-directory"
 import { limits } from "@exangelos/connector-import"
-import { Effect } from "effect"
-import { buildConnectorArchive, buildConnectorArchives, type OfficialConnector, officialConnectorsFileName } from "../src/connector-archives.ts"
+import { ConnectorProtocol } from "@exangelos/contracts"
+import { Catalog } from "@exangelos/official-connectors"
+import { Effect, Schema } from "effect"
+import {
+  buildConnectorArchive,
+  buildConnectorArchives,
+  type OfficialConnector,
+  officialConnectorsFileName,
+  readOfficialConnectors
+} from "../src/connector-archives.ts"
 import { extractTarGz, listTarGz } from "../src/tar.ts"
 import { helloConnectorCopy, runWithRealPrograms, temporaryDirectory, withRealPrograms } from "./helpers.ts"
+
+const publication = { release: "1.2.3", base: "https://example.invalid/releases/download/v1.2.3" }
 
 describe("official connector archives (contract test with the real bun and tar)", () => {
   const work = temporaryDirectory("connectors")
   const out = join(work, "official-connectors")
   let hello: OfficialConnector | undefined
   beforeAll(async () => {
-    ;[hello] = await runWithRealPrograms(buildConnectorArchives([helloConnectorCopy(work)], out))
+    ;[hello] = await runWithRealPrograms(buildConnectorArchives([helloConnectorCopy(work)], out, publication))
   })
 
   it.effect("puts the manifest and the bundled entry at the archive root", () =>
@@ -29,9 +39,19 @@ describe("official connector archives (contract test with the real bun and tar)"
       mkdirSync(unpacked)
       yield* extractTarGz(join(out, "hello-1.2.3.tar.gz"), unpacked)
       expect(hello).toEqual({ name: "hello", version: "1.2.3", digest: yield* digestDirectory(unpacked) })
-      expect(JSON.parse(readFileSync(join(out, officialConnectorsFileName), "utf8"))).toEqual([hello])
+      expect(readOfficialConnectors(join(out, officialConnectorsFileName))).toEqual([hello])
       expect(execFileSync("bun", [join(unpacked, "dist/index.js")], { encoding: "utf8" })).toBe("hello connector\n")
     }).pipe(withRealPrograms))
+
+  it("writes the unsigned payload of the list of official connectors", () => {
+    const text = readFileSync(join(out, officialConnectorsFileName), "utf8")
+    expect(Schema.decodeSync(Schema.fromJsonString(Catalog.Payload))(text)).toEqual({
+      format: 1,
+      release: publication.release,
+      base: publication.base,
+      connectors: [{ ...hello, protocol: ConnectorProtocol.version, file: "hello-1.2.3.tar.gz" }]
+    })
+  })
 
   it("writes a SHA256SUMS that shasum accepts", () => {
     expect(execFileSync("shasum", ["-a", "256", "-c", "SHA256SUMS"], { cwd: out, encoding: "utf8" })).toBe("hello-1.2.3.tar.gz: OK\n")

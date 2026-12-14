@@ -240,6 +240,12 @@ describe("Daemon errors", () => {
       expect(refused).toMatchObject({ connector: "template" })
     }).pipe(Effect.scoped), 60_000)
 
+  it.live("answers an update request with the report of the signed list", () =>
+    Effect.gen(function*() {
+      const { client } = yield* start(yield* home)
+      expect(yield* client.UpdateConnectors({})).toEqual({ updated: [], failed: [] })
+    }).pipe(Effect.scoped), 60_000)
+
   it.live("refuses a session that changes settings and lets the owner change them", () =>
     Effect.gen(function*() {
       const { as, client } = yield* start(yield* home)

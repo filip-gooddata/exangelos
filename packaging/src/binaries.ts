@@ -4,6 +4,7 @@ import { Effect } from "effect"
 import { run } from "./command.ts"
 import type { OfficialConnector } from "./connector-archives.ts"
 import { bun } from "./connector-archives.ts"
+import type { OfficialKey } from "./official-keys.ts"
 import { binaryArchiveName, platformOf, type Target } from "./release-files.ts"
 import { createTarGz } from "./tar.ts"
 
@@ -11,6 +12,8 @@ export interface BinaryBuild {
   readonly buildScript: string
   readonly version: string
   readonly releaseUrl: string
+  readonly listUrl?: string
+  readonly officialKeys: ReadonlyArray<OfficialKey>
   readonly officialConnectors: ReadonlyArray<OfficialConnector>
   readonly targets: ReadonlyArray<Target>
   readonly outDirectory: string
@@ -48,6 +51,9 @@ export const buildBinaries = (build: BinaryBuild) =>
           JSON.stringify(build.officialConnectors),
           "--release-url",
           build.releaseUrl,
+          ...(build.listUrl === undefined ? [] : ["--official-list-url", build.listUrl]),
+          "--official-keys",
+          JSON.stringify(build.officialKeys),
           "--outfile",
           binary
         ])

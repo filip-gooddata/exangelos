@@ -27,13 +27,15 @@ export class NamedImport extends Context.Service<NamedImport, {
   /**
    * Places the import like `place`, but only when its digest is `digest`. Beside it, it keeps the
    * earlier copy (or a mark that there was none) and `note`, until `discard`. It refuses while anything
-   * is still kept.
+   * is still kept. `beforeSwap` runs once the import is staged and checked, just before the installed
+   * copy is moved aside, and never runs for an import that is refused.
    */
   readonly replace: (
     source: ConnectorImportSource.Source,
     name: string,
     digest: string,
-    note: string
+    note: string,
+    beforeSwap?: Effect.Effect<void>
   ) => Effect.Effect<string, ConnectorImportSource.ImportFailed>
   /**
    * Puts back the earlier copy `replace` kept, or removes the import when there was none. The note
@@ -243,7 +245,8 @@ const make = Effect.gen(function*() {
         expected: string | undefined,
         digest: string | undefined,
         previous: (name: string, staging: string) => string,
-        note: string | undefined
+        note: string | undefined,
+        beforeSwap: Effect.Effect<void> = Effect.void
       ) =>
         Effect.gen(function*() {
           const staging = yield* stage
@@ -262,6 +265,7 @@ const make = Effect.gen(function*() {
           if (digest !== undefined && connector.digest !== digest) {
             return yield* new Refused({ reason: `the import's digest ${connector.digest} is not the expected ${digest}` })
           }
+          yield* beforeSwap
           return yield* Effect.uninterruptible(
             swap.withPermits(1)(
               note !== undefined
@@ -285,13 +289,19 @@ const make = Effect.gen(function*() {
 
       const discard = (name: string) => swap.withPermits(1)(retire(name)).pipe(Effect.mapError(failed))
 
-      const replace = (source: ConnectorImportSource.Source, expected: string, digest: string, note: string) =>
+      const replace = (
+        source: ConnectorImportSource.Source,
+        expected: string,
+        digest: string,
+        note: string,
+        beforeSwap?: Effect.Effect<void>
+      ) =>
         attempt(async () => {
           if (await isPresent(pending(expected))) {
             throw new Refused({ reason: `an earlier copy of ${expected} is still kept at ${pending(expected)}` })
           }
         }).pipe(
-          Effect.andThen(staged(source, expected, digest, () => "", note)),
+          Effect.andThen(staged(source, expected, digest, () => "", note, beforeSwap)),
           Effect.map(({ target }) => target),
           Effect.mapError(failed)
         )

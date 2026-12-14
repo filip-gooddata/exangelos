@@ -24,7 +24,7 @@ const refuse = (reason: string) => Effect.fail(new Refused({ reason: reason }))
  * when the server answers other than 200 or the body passes the download limit. Expects a client
  * that does not follow redirects itself, so it can check each hop.
  */
-export const download = (link: string, file: string) =>
+export const download = (link: string, file: string, maxBytes: number = limits.downloadBytes) =>
   Effect.gen(function*() {
     const client = yield* HttpClient.HttpClient
     let url = yield* Effect.try({ try: () => httpsUrl(link), catch: (error) => error as Refused })
@@ -42,7 +42,7 @@ export const download = (link: string, file: string) =>
       if (response.status === 404) return yield* refuse(`${url.href} was not found`)
       if (response.status !== 200) return yield* refuse(`${url.host} answered ${response.status}`)
       const declared = Number(response.headers["content-length"] ?? "0")
-      if (declared > limits.downloadBytes) return yield* refuse(`the download is larger than ${limits.downloadBytes} bytes`)
+      if (declared > maxBytes) return yield* refuse(`the download is larger than ${maxBytes} bytes`)
 
       const handle = yield* Effect.acquireRelease(
         Effect.promise(() => Fs.open(file, "wx")),
@@ -53,8 +53,8 @@ export const download = (link: string, file: string) =>
         Stream.mapError((error) => new Refused({ reason: `the download from ${url.host} failed: ${error.message}` })),
         Stream.runForEach((chunk) => {
           received += chunk.length
-          return received > limits.downloadBytes
-            ? refuse(`the download is larger than ${limits.downloadBytes} bytes`)
+          return received > maxBytes
+            ? refuse(`the download is larger than ${maxBytes} bytes`)
             : Effect.promise(() => handle.write(chunk))
         })
       )

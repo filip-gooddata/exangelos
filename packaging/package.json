@@ -15,6 +15,10 @@
     "@effect/platform-bun": "catalog:",
     "@exangelos/connector-directory": "workspace:*",
     "@exangelos/connector-import": "workspace:*",
+    "@exangelos/contracts": "workspace:*",
     "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@exangelos/official-connectors": "workspace:*"
   }
 }

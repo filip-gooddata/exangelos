@@ -17,6 +17,10 @@ exangelos skill show               # print it, for any other harness
 
 It installs to `~/.claude/skills/exangelos` and `~/.agents/skills/exangelos`. Rerun `exangelos skill install` after each upgrade. Upgrade the daemon and the tray app together with `brew upgrade exangelos exangelos-app`, so both run the same version (without the tray app, `brew upgrade exangelos`). `brew upgrade` does not restart the running daemon, so follow it with `brew services restart exangelos`. It leaves an `exangelos` skill it did not write alone unless you pass `--force`.
 
+## Official connector updates
+
+The official connectors update without a new daemon: the daemon reads the signed list that every release publishes after it starts and every hour, and installs a newer version of an installed connector that it verifies against the checksum in the list. Subscriptions carry on from their stored cursors. Run `exangelos connector update [name]` to check at once.
+
 ## Tray updates
 
 On macOS, the Homebrew tray checks for updates at launch and periodically while it is open. Right-click the tray icon to check for updates, install an update, or opt into automatic installation. The app and daemon formula advance to the same release. The footer shows the app's own version and Settings the daemon's. A tray app older than the daemon shows a notice with both versions and how to update the app. If macOS prompts you, approve the updated tray under System Settings > Privacy & Security.

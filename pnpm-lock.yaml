@@ -998,9 +998,16 @@ importers:
       '@exangelos/connector-import':
         specifier: workspace:*
         version: link:../adapters/connector-import
+      '@exangelos/contracts':
+        specifier: workspace:*
+        version: link:../packages/contracts
       effect:
         specifier: 'catalog:'
         version: 4.1.4
+    devDependencies:
+      '@exangelos/official-connectors':
+        specifier: workspace:*
+        version: link:../adapters/official-connectors
 
 packages:
 

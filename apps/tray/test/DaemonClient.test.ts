@@ -46,6 +46,7 @@ const handlers = (listDies: boolean, connectors: ReadonlyArray<ReturnType<typeof
   DevLink: unused,
   DevUnlink: unused,
   ListConnectorAlerts: unused,
+  UpdateConnectors: unused,
   GetSettings: unused,
   SetSettings: unused,
   SetHarness: unused,

@@ -1,11 +1,11 @@
-import { Console, Duration, Effect, Option, Path, Redacted, Schema } from "effect"
+import { Console, Duration, Effect, Option, Path, Redacted, Ref, Schema } from "effect"
 import { Argument, Command, Flag, Prompt } from "effect/cli"
 import { DaemonContract, WakeText } from "@exangelos/contracts"
 import { CommandHarness, Connector, Session, Settings, Subscription } from "@exangelos/domain"
 import * as Text from "../render/Text.ts"
 import { Connection } from "./Connection.ts"
 import * as Input from "./Input.ts"
-import { type Failure, Json, respond } from "./Output.ts"
+import { CommandFailed, type Failure, Json, respond } from "./Output.ts"
 import * as Secrets from "./Secrets.ts"
 
 const command = WakeText.command
@@ -211,7 +211,26 @@ const configure = Command.make(
     })
 ).pipe(Command.withDescription("Configure a connector; secret fields come from a command, a file or a hidden prompt"))
 
-export const connectorCommands = [importConnector, enable, disable, remove, configure, devLink, devUnlink] as const
+const update = Command.make(
+  "update",
+  { name: Argument.String("name").pipe(Argument.withDescription("Update only this connector"), Argument.optional) },
+  ({ name }) =>
+    Effect.gen(function*() {
+      const client = yield* Connection
+      const incomplete = yield* Ref.make(false)
+      const payload = Option.match(name, {
+        onNone: () => Effect.succeed({}),
+        onSome: (raw) => Effect.map(Input.connectorName(raw), (valid) => ({ name: valid }))
+      })
+      const work = Effect.flatMap(payload, (body) => client.UpdateConnectors(body)).pipe(
+        Effect.tap((report) => Ref.set(incomplete, Text.updateIncomplete(report)))
+      )
+      yield* respond(work, { schema: Connector.UpdateReport, text: Text.updateReport })
+      if (yield* Ref.get(incomplete)) return yield* new CommandFailed({ tag: "UpdateIncomplete" })
+    })
+).pipe(Command.withDescription("Check the signed list of official connectors now and update the installed ones"))
+
+export const connectorCommands = [importConnector, enable, disable, remove, update, configure, devLink, devUnlink] as const
 
 const SettingsJson = Schema.toCodecJson(Settings.Settings)
 

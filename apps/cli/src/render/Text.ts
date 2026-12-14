@@ -186,6 +186,18 @@ export const connectors = (list: ReadonlyArray<Connector.Connector>): string =>
     ])).join("\n")
 
 
+export const updateIncomplete = (report: Connector.UpdateReport): boolean =>
+  report.failed.length > 0 || report.unreachable !== undefined
+
+export const updateReport = (report: Connector.UpdateReport): string => {
+  const lines = [
+    ...report.updated.map(({ name, from, to }) => `${name} ${from} -> ${to}`),
+    ...report.failed.map(({ name, reason }) => `${name} was not updated: ${reason}`),
+    ...(report.unreachable === undefined ? [] : [`The list of official connectors could not be read: ${report.unreachable}`])
+  ]
+  return lines.length === 0 ? "Official connectors are up to date." : lines.join("\n")
+}
+
 export const connector = (connector: Connector.Status): string => {
   const catalogue = connector.catalogue
   const observation = connector.observation

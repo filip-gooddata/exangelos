@@ -1,12 +1,13 @@
 import { Effect, Option } from "effect"
-import { ConnectorRules } from "@exangelos/domain"
+import { type Connector, ConnectorRules, Version } from "@exangelos/domain"
 import { OfficialConnectorSource } from "../ports/OfficialConnectorSource.ts"
 import { ConnectorRepository } from "../ports/ConnectorRepository.ts"
 
 export const listConnectorAlerts = Effect.gen(function*() {
-  const { known } = yield* OfficialConnectorSource
+  const { connectors: offered } = yield* OfficialConnectorSource.use((source) => source.offered(false))
   const connectors = yield* ConnectorRepository.use((repository) => repository.list)
-  const checksum = (name: string) =>
-    Option.map(Option.fromNullishOr(known.find((official) => official.name === name)), (official) => official.digest)
-  return connectors.flatMap((connector) => Option.toArray(ConnectorRules.trustAlert(connector, checksum(connector.name))))
+  const checksum = (connector: Connector.Connector) =>
+    Option.map(Option.fromNullishOr(offered.find((official) => official.name === connector.name)), (official) =>
+      Version.isNewer(connector.version, official.version) ? connector.digest : official.digest)
+  return connectors.flatMap((connector) => Option.toArray(ConnectorRules.trustAlert(connector, checksum(connector))))
 })

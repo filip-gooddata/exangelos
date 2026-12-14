@@ -16,7 +16,7 @@ export const render: (alert: AlertSink.Alert) => Notification = Match.type<Alert
     }),
     DigestMismatch: ({ connector }) => ({
       title: `${connector} checksum does not match`,
-      body: "The official connector's files differ from the checksum this binary carries, so it will not run."
+      body: "The official connector's files differ from the checksum of its release, so it will not run."
     }),
     Event: ({ event, connector, subject }) => ({
       title: `${event.type} on ${subject}`,
