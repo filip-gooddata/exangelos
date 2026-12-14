@@ -1,0 +1,103 @@
+apps/cli/src/commands/Output.ts
+  s_f91bb19175cefc::t_c6a74963540204 119
+apps/cli/src/render/Text.ts
+  s_f91bb19175cefc::t_4462a02e322d29 172
+apps/daemon/src/ContractErrors.ts
+  s_f91bb19175cefc::t_c465f5224d0da0 84
+apps/tray/src/state/Panel.ts
+  s_45c5ce4f9230b3::t_29938e16f70f2d 101
+apps/tray/src/view/Connectors.ts
+  s_22f84a037084e5::t_26c80f72139634 25-28,35,60-61,285-287
+apps/tray/src/view/Facts.ts
+  s_9d86ef5f40bc92::t_cb94c9ac86e207 341-344,353,541
+apps/tray/src/view/MainGraph.ts
+  s_22f84a037084e5::t_e5f0f3de262380 136,278-284
+apps/tray/test/Connectors.test.ts
+  s_45c5ce4f9230b3::t_3be1cef9fc810e 55-83
+apps/tray/test/Panel.test.ts
+  s_45c5ce4f9230b3::t_cc7b353ac02f42 91-101
+connectors/jira/README.md
+  s_22f84a037084e5::t_b4e16e9ad717da 24-25
+connectors/jira/connector.json
+  s_f91bb19175cefc::t_0b2d0a1ae93d94 3
+connectors/jira/src/JiraClient.ts
+  s_b28a7b822fca1b::t_533f3880df47b5 137-138,186-190,285-288,315-317
+connectors/jira/src/JiraConnector.ts
+  s_9d86ef5f40bc92::t_c2f6a077f249b5 64-76,91
+connectors/jira/src/JiraError.ts
+  s_45c5ce4f9230b3::t_e740eaddc64e92 30-33,36-37
+connectors/jira/test/connector.test.ts
+  s_9d86ef5f40bc92::t_e9eb38ab1a238d 27,154,158-181,267-269,284-287,292,546
+connectors/jira/test/stubJira.ts
+  s_f91bb19175cefc::t_ffbbc0ff61925d 4,19-23,30-34,63
+docs/spec.md
+  s_22f84a037084e5::t_86e7dedfbd3953 314
+packages/application/src/connectors/ConnectorSupervisor.ts
+  s_9d86ef5f40bc92::t_2b2aa16ae216f9 137,312,491-512,538,541,678,797-798,849
+packages/application/src/connectors/management.ts
+  s_f91bb19175cefc::t_f0bfbd6299d6b8 36,227
+packages/application/src/ports/ConnectorRuntime.ts
+  s_9d86ef5f40bc92::t_a58318240062b7 21-25
+packages/application/test/connectors/management.test.ts
+  s_22f84a037084e5::t_48f8c4d7cd0190 158-237
+packages/connector-sdk/src/Connector.ts
+  s_9d86ef5f40bc92::t_48d0bcc7987c09 10-14,186-192
+packages/connector-sdk/test/Connector.test.ts
+  s_45c5ce4f9230b3::t_a5c797552aef15 73,123-125
+packages/contracts/src/ConnectorProtocol.ts
+  s_9d86ef5f40bc92::t_be00ba7752f23b 16-20
+packages/contracts/src/DaemonContract.ts
+  s_f91bb19175cefc::t_125d71a13f7ccd 90
+packages/domain/src/Connector.ts
+  s_9d86ef5f40bc92::t_6da92a0217a065 22-26
+packages/domain/src/ConnectorRules.ts
+  s_f91bb19175cefc::t_f11b2271115ea3 12,71-72
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d3e902e3aca97eecedf9ea33f3572a1a6ec96aae",
+  "prompts": {},
+  "sessions": {
+    "s_22f84a037084e5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2741a-f810-7351-822b-ff00447e670b",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    },
+    "s_45c5ce4f9230b3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "9675ed57-7070-4a8c-8858-bcc4b6031262",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    },
+    "s_9d86ef5f40bc92": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27592-40ae-7090-847e-e973d96aa1b1",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    },
+    "s_b28a7b822fca1b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27594-025d-75d3-bdbc-71a032c5d123",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    },
+    "s_f91bb19175cefc": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "ef82f967-0209-4996-b6f9-de19ea7fc261",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    }
+  }
+}
