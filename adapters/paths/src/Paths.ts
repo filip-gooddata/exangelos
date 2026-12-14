@@ -13,6 +13,7 @@ export class Paths extends Context.Service<Paths, {
   readonly stateDir: string
   readonly settingsFile: string
   readonly secretsFile: string
+  readonly localApiTokenFile: string
   readonly databaseFile: string
   readonly connectorDir: string
   readonly socketPath: string
@@ -54,6 +55,7 @@ export const make = Effect.gen(function*() {
     stateDir: dirs.state,
     settingsFile: `${dirs.config}/settings.json`,
     secretsFile: `${dirs.data}/secrets.json`,
+    localApiTokenFile: `${dirs.data}/local-api-token`,
     databaseFile: `${dirs.data}/exangelos.db`,
     connectorDir: `${dirs.data}/connectors`,
     socketPath,

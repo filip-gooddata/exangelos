@@ -23,6 +23,7 @@
     "@exangelos/service": "workspace:*",
     "effect": "catalog:",
     "@effect/platform-bun": "catalog:",
+    "@exangelos/local-api": "workspace:*",
     "@exangelos/logging": "workspace:*",
     "@exangelos/sqlite": "workspace:*"
   },

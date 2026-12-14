@@ -22,6 +22,7 @@ const pathsIn = (dir: string): Layer.Layer<Paths.Paths> =>
       stateDir: dir,
       settingsFile: `${dir}/settings.json`,
       secretsFile: `${dir}/secrets.json`,
+      localApiTokenFile: `${dir}/local-api-token`,
       databaseFile: `${dir}/exangelos.db`,
       connectorDir: `${dir}/connectors`,
       socketPath: `${dir}/daemon.sock`,

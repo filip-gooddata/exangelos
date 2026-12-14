@@ -33,6 +33,7 @@ import { Context, Deferred, Effect, FileSystem, Layer, Option, Path, Redacted, S
 import { ChildProcessSpawner } from "effect/process"
 import { RpcServer } from "effect/rpc"
 import * as Handlers from "./Handlers.ts"
+import * as LocalApi from "./LocalApi.ts"
 
 export const DaemonAlreadyRunning = DaemonServer.DaemonAlreadyRunning
 export type DaemonAlreadyRunning = DaemonServer.DaemonAlreadyRunning
@@ -223,9 +224,13 @@ const lifecycle = (options: Options) =>
 /** daemon.jsonl at the live level; ERROR and above also to stderr, which the service keeps in daemon.log. */
 export const logger = FileLog.layer({ src: "daemon", console: FileLog.stderrLogger("daemon", "Error") })
 
+const serving = Layer.merge(
+  RpcServer.layer(DaemonContract.DaemonContract, { disableFatalDefects: true }).pipe(Layer.provide(Handlers.layer)),
+  LocalApi.layer
+)
+
 export const layer = (options: Options) =>
-  RpcServer.layer(DaemonContract.DaemonContract, { disableFatalDefects: true }).pipe(
-    Layer.provide(Handlers.layer),
+  serving.pipe(
     Layer.provide(services(options)),
     Layer.provide(DaemonServer.layerFromPaths),
     Layer.provideMerge(lifecycle(options)),

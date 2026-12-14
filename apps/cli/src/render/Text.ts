@@ -1,8 +1,10 @@
 import { DateTime, Duration } from "effect"
-import type { DaemonContract } from "@exangelos/contracts"
-import type { Event, Connector, Session, Settings } from "@exangelos/domain"
-import { Subscription } from "@exangelos/domain"
+import { type DaemonContract, WakeText } from "@exangelos/contracts"
+import type { Event, Connector, Session } from "@exangelos/domain"
+import { Settings, Subscription } from "@exangelos/domain"
 import { parameterValue, parametersText, wakeHint } from "./Messages.ts"
+
+const command = WakeText.command
 
 const time = (value: DateTime.Utc): string => DateTime.formatIso(value)
 
@@ -246,8 +248,25 @@ export const settings = (value: Settings.Settings): string =>
     ),
     ["officialConnectorFolder", value.officialConnectorFolder],
     ["logLevel", value.logLevel ?? "info"],
+    ["localApiPort", value.localApiPort === undefined ? undefined : String(value.localApiPort)],
+    ["localApiOrigins", value.localApiPort === undefined ? undefined : (value.localApiOrigins ?? Settings.defaultLocalApiOrigins).join(", ")],
     ...Object.entries(value.harnesses).map(([name, harness]) => [`harnesses.${name}`, commandText(harness.command)] as const)
   ]).join("\n")
+
+export const localApi = (access: {
+  readonly enabled: boolean
+  readonly url?: string | undefined
+  readonly origins?: ReadonlyArray<string> | undefined
+  readonly token?: string | undefined
+}): string =>
+  !access.enabled
+    ? `The local API is off. Turn it on with \`${command} settings set localApiPort=<port>\`, then restart the daemon.`
+    : [
+      ...fields([["URL", access.url], ["Token", access.token], ["Origins", access.origins?.join(", ")]]),
+      ...(access.token === undefined
+        ? ["", "The daemon makes the token when it starts with localApiPort set. Restart the daemon, then run this again."]
+        : [])
+    ].join("\n")
 
 export const commandText = (command: ReadonlyArray<string>): string =>
   command.map((arg) => /^[^\s"'\\]+$/.test(arg) ? arg : JSON.stringify(arg)).join(" ")

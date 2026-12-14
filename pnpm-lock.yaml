@@ -396,6 +396,22 @@ importers:
         specifier: 'catalog:'
         version: 5.1.0(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6))
 
+  adapters/local-api:
+    dependencies:
+      '@effect/platform-bun':
+        specifier: 'catalog:'
+        version: 4.1.4(effect@4.1.4)
+      effect:
+        specifier: 'catalog:'
+        version: 4.1.4
+    devDependencies:
+      '@effect/vitest':
+        specifier: 'catalog:'
+        version: 4.1.4(effect@4.1.4)(vitest@5.1.0(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6)))
+      vitest:
+        specifier: 'catalog:'
+        version: 5.1.0(@types/node@26.6.6)(vite@8.3.8(@types/node@26.6.6))
+
   adapters/logging:
     dependencies:
       '@exangelos/paths':
@@ -616,6 +632,9 @@ importers:
       '@exangelos/domain':
         specifier: workspace:*
         version: link:../../packages/domain
+      '@exangelos/local-api':
+        specifier: workspace:*
+        version: link:../../adapters/local-api
       '@exangelos/logging':
         specifier: workspace:*
         version: link:../../adapters/logging
@@ -674,6 +693,9 @@ importers:
       '@exangelos/domain':
         specifier: workspace:*
         version: link:../../packages/domain
+      '@exangelos/local-api':
+        specifier: workspace:*
+        version: link:../../adapters/local-api
       '@exangelos/logging':
         specifier: workspace:*
         version: link:../../adapters/logging
