@@ -1,0 +1,19 @@
+apps/daemon/src/Daemon.ts
+  s_f6e3beef645469::t_9fe647511caa3f 194-195
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "af38c73918c017b731498c56c299174b8c89a5c3",
+  "prompts": {},
+  "sessions": {
+    "s_f6e3beef645469": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a273e6-02d7-7701-af5a-09633bf4ae38",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    }
+  }
+}
