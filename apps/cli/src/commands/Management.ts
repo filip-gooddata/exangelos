@@ -244,7 +244,12 @@ const unsettable: Readonly<Record<string, { readonly reset: string; readonly par
   }
 }
 
-const setPath = (encoded: unknown, path: ReadonlyArray<string>, value: string): Effect.Effect<unknown, Input.InputInvalid> => {
+const setPath = (
+  encoded: unknown,
+  path: ReadonlyArray<string>,
+  value: string,
+  topLevel = true
+): Effect.Effect<unknown, Input.InputInvalid> => {
   const [head, ...rest] = path
   const unknownKey = new Input.InputInvalid({
     message: `There is no setting ${path.join(".")}. Run \`${command} settings\` to see the setting names.`
@@ -253,10 +258,10 @@ const setPath = (encoded: unknown, path: ReadonlyArray<string>, value: string): 
   const current: Record<string, unknown> = { ...encoded }
   if (rest.length > 0) {
     return Object.hasOwn(current, head)
-      ? Effect.map(setPath(current[head], rest, value), (inner) => ({ ...current, [head]: inner }))
+      ? Effect.map(setPath(current[head], rest, value, false), (inner) => ({ ...current, [head]: inner }))
       : Effect.fail(unknownKey)
   }
-  const own = Object.hasOwn(unsettable, head) ? unsettable[head] : undefined
+  const own = topLevel && Object.hasOwn(unsettable, head) ? unsettable[head] : undefined
   if (own !== undefined) {
     const { [head]: _, ...without } = current
     return Effect.succeed(value === own.reset ? without : { ...current, [head]: own.parse(value) })

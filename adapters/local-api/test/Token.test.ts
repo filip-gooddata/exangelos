@@ -35,4 +35,40 @@ describe("local API token", () => {
       expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/)
       expect(Option.getOrUndefined(yield* read(file))).toBe(token)
     }).pipe(Effect.scoped, Effect.provide(BunServices.layer)))
+
+  it.effect("does not take a token with loose permissions or a non-canonical encoding for its own", () =>
+    Effect.gen(function*() {
+      const dir = yield* scratch
+      const loose = Path.join(dir, "loose")
+      const stored = Buffer.alloc(32, 7).toString("base64url")
+      yield* Effect.promise(() => Fs.writeFile(loose, `${stored}\n`, { mode: 0o644 }))
+      yield* Effect.promise(() => Fs.chmod(loose, 0o644))
+      expect(Option.isNone(yield* read(loose))).toBe(true)
+      const replaced = yield* ensure(loose)
+      expect(replaced).not.toBe(stored)
+      expect((yield* Effect.promise(() => Fs.stat(loose))).mode & 0o777).toBe(0o600)
+
+      const odd = Path.join(dir, "odd")
+      yield* Effect.promise(() => Fs.writeFile(odd, `${stored}AB\n`, { mode: 0o600 }))
+      expect(Option.isNone(yield* read(odd))).toBe(true)
+      expect(yield* ensure(odd)).not.toBe(`${stored}AB`)
+    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)))
+
+  it.effect("tightens the directory it keeps the token in", () =>
+    Effect.gen(function*() {
+      const dir = yield* scratch
+      yield* Effect.promise(() => Fs.chmod(dir, 0o755))
+      yield* ensure(Path.join(dir, "token"))
+      expect((yield* Effect.promise(() => Fs.stat(dir))).mode & 0o777).toBe(0o700)
+    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)))
+
+  it.effect("gives every caller that starts together the one token that was stored", () =>
+    Effect.gen(function*() {
+      const dir = yield* scratch
+      const file = Path.join(dir, "token")
+      const tokens = yield* Effect.all(Array.from({ length: 8 }, () => ensure(file)), { concurrency: "unbounded" })
+      expect(new Set(tokens).size).toBe(1)
+      expect(Option.getOrUndefined(yield* read(file))).toBe(tokens[0])
+      expect(yield* Effect.promise(() => Fs.readdir(dir))).toEqual(["token"])
+    }).pipe(Effect.scoped, Effect.provide(BunServices.layer)))
 })

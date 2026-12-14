@@ -158,6 +158,9 @@ describe("Local API", () => {
       expect(refused.status).toBe(403)
       expect(refused.headers.get("access-control-allow-origin")).toBeNull()
 
+      expect((yield* get({}, "OPTIONS")).status).toBe(401)
+      expect((yield* get(bearer(token), "OPTIONS")).status).toBe(405)
+
       const localhost = yield* Effect.promise(() =>
         fetch(`http://localhost:${port}${listing(ours)}`, { headers: bearer(token) }).then((response) => response.status, () => 0)
       )

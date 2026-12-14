@@ -41,7 +41,6 @@ const keepAliveFrame = ": keep-alive\n\n"
 const keepAliveEvery = Duration.seconds(25)
 const burst = Duration.millis(100)
 
-/** The session's list now, then again each time a change makes it differ, with a comment every 25 seconds between. */
 const changes = (session: Session.Session, stopping: Effect.Effect<void>) =>
   Stream.unwrap(Effect.gen(function*() {
     const listening = yield* (yield* SubscriptionSignals).listenAll
@@ -78,10 +77,6 @@ export const routes = (url: URL, stopping: Effect.Effect<void>) =>
     )
   })
 
-/**
- * Starts the loopback HTTP API when localApiPort is set, once, as the daemon starts. A failure to start
- * it, such as a port in use, is logged and leaves the daemon serving its socket.
- */
 export const layer = Layer.effectDiscard(
   Effect.gen(function*() {
     const settings = yield* (yield* SettingsStore.SettingsStore).read

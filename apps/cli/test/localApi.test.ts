@@ -47,11 +47,24 @@ describe("local API settings", () => {
     expect(off.stdout).not.toContain("localApi")
   })
 
-  it("refuses a port out of range and an origin with a path", async () => {
-    for (const value of ["localApiPort=70000", "localApiPort=abc", "localApiOrigins=http://localhost:5173/app", "localApiOrigins=*"]) {
+  it("refuses a port out of range, an origin with a path or a bad authority, and the options under another key", async () => {
+    for (
+      const value of [
+        "localApiPort=70000",
+        "localApiPort=abc",
+        "localApiOrigins=http://localhost:5173/app",
+        "localApiOrigins=*",
+        "localApiOrigins=http://localhost:65536"
+      ]
+    ) {
       const result = await run(["settings", "set", value], { handlers })
       expect(result.exit._tag).toBe("Failure")
       expect(result.stderr).toContain("A value does not fit its setting")
+    }
+    for (const value of ["limits.localApiPort=8123", "limits.localApiOrigins=default"]) {
+      const result = await run(["settings", "set", value], { handlers })
+      expect(result.exit._tag).toBe("Failure")
+      expect(result.stderr).toContain("There is no setting")
     }
     expect(stored.current).toEqual(Settings.initial)
   })
@@ -61,8 +74,8 @@ describe("local API settings", () => {
     expect(off.stdout).toContain("settings set localApiPort=<port>")
 
     stored.current = { ...Settings.initial, localApiPort: 8123 }
-    const token = "t".repeat(43)
-    Fs.writeFileSync(Path.join(home, "local-api-token"), `${token}\n`)
+    const token = Buffer.alloc(32, 7).toString("base64url")
+    Fs.writeFileSync(Path.join(home, "local-api-token"), `${token}\n`, { mode: 0o600 })
     const shown = await run(["settings", "local-api"], { handlers })
     expect(shown.stdout).toContain("http://127.0.0.1:8123")
     expect(shown.stdout).toContain(token)

@@ -6,7 +6,6 @@ export interface Policy {
   readonly token: string
 }
 
-/** The request headers that decide access, as the request carried them. */
 export interface Incoming {
   readonly method: string
   readonly host: string | undefined
@@ -45,11 +44,6 @@ const refuse = (
   headers: Readonly<Record<string, string>>
 ): Decision => ({ _tag: "Refuse", status, code, headers })
 
-/**
- * Decides one request from its headers alone. Order matters: a wrong Host or Origin is refused without
- * any CORS header, a preflight from an allowed origin is answered before a token is asked for, and the
- * token is checked before the method or the path so that a caller without it learns nothing about either.
- */
 export const decide = (policy: Policy, request: Incoming): Decision => {
   if (!hostAllowed(request.host, policy.port)) return refuse(403, "host_not_allowed", { vary: "Origin" })
   const origin = request.origin
@@ -59,24 +53,22 @@ export const decide = (policy: Policy, request: Incoming): Decision => {
   const cors: Readonly<Record<string, string>> = origin === undefined
     ? { vary: "Origin" }
     : { vary: "Origin", "access-control-allow-origin": origin }
-  if (request.method === "OPTIONS") {
-    return origin === undefined
-      ? refuse(405, "method_not_allowed", { ...cors, allow: "GET, OPTIONS" })
-      : {
-        _tag: "Preflight",
-        headers: {
-          ...cors,
-          "access-control-allow-methods": "GET",
-          "access-control-allow-headers": "Authorization",
-          "access-control-max-age": "600",
-          ...(request.privateNetwork ? { "access-control-allow-private-network": "true" } : {})
-        }
+  if (request.method === "OPTIONS" && origin !== undefined) {
+    return {
+      _tag: "Preflight",
+      headers: {
+        ...cors,
+        "access-control-allow-methods": "GET",
+        "access-control-allow-headers": "Authorization",
+        "access-control-max-age": "600",
+        ...(request.privateNetwork ? { "access-control-allow-private-network": "true" } : {})
       }
+    }
   }
   const given = bearerToken(request.authorization)
   if (given === undefined || !sameToken(given, policy.token)) {
     return refuse(401, "unauthorized", { ...cors, "www-authenticate": "Bearer" })
   }
-  if (request.method !== "GET") return refuse(405, "method_not_allowed", { ...cors, allow: "GET, OPTIONS" })
+  if (request.method !== "GET") return refuse(405, "method_not_allowed", { ...cors, allow: "GET" })
   return { _tag: "Proceed", headers: cors }
 }

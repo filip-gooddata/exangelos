@@ -8,8 +8,13 @@ export type LogLevel = typeof LogLevel.Type
 
 export const LocalApiPort = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 65535 }))
 
-/** A browser origin as the Origin header writes it: scheme and authority, with no path and no trailing slash. */
-export const LocalApiOrigin = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9+.-]*:\/\/[^\s/?#@*]+$/))
+const originScheme = "[a-z][a-z0-9+.-]*"
+const originHost = "(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*|\\[[0-9a-f:.]+\\])"
+const originPort = "(?:[1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])"
+
+export const LocalApiOrigin = Schema.String.check(
+  Schema.isPattern(new RegExp(`^${originScheme}://${originHost}(?::${originPort})?$`))
+)
 
 export const defaultLocalApiOrigins: ReadonlyArray<string> = ["t3code://app", "http://localhost:5173"]
 

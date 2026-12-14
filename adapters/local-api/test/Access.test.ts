@@ -61,6 +61,10 @@ describe("local API access", () => {
       status: 403,
       headers: { vary: "Origin" }
     })
-    expect(decide(policy, request({ method: "OPTIONS", authorization: undefined }))).toMatchObject({ status: 405 })
+    expect(decide(policy, request({ method: "OPTIONS", authorization: undefined }))).toMatchObject({
+      status: 401,
+      code: "unauthorized"
+    })
+    expect(decide(policy, request({ method: "OPTIONS" }))).toMatchObject({ status: 405, code: "method_not_allowed" })
   })
 })

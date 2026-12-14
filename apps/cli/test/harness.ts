@@ -1,6 +1,6 @@
 /// <reference types="bun" />
 import * as fs from "node:fs"
-import { DateTime, type Duration, Effect, Exit, FileSystem, Layer, Path, Ref, Stdio, Stream, Terminal } from "effect"
+import { DateTime, type Duration, Effect, Exit, FileSystem, Layer, Path, PlatformError, Ref, Stdio, Stream, Terminal } from "effect"
 import { Command } from "effect/cli"
 import { ChildProcessSpawner } from "effect/process"
 import { type Rpc, type RpcGroup, RpcServer, RpcTest } from "effect/rpc"
@@ -195,7 +195,11 @@ export const run = (
       : DaemonClient.layer({ path: socket.path, session: SessionHeaders.detect(socket.env ?? {}) })
     const environment = Layer.mergeAll(
       FileSystem.layerNoop({
-        readFileString: (path) => Effect.sync(() => fs.readFileSync(path, "utf8"))
+        readFileString: (path) => Effect.sync(() => fs.readFileSync(path, "utf8")),
+        stat: (path) =>
+          fs.existsSync(path)
+            ? Effect.succeed({ mode: fs.statSync(path).mode } as FileSystem.File.Info)
+            : Effect.fail(PlatformError.systemError({ _tag: "NotFound", module: "FileSystem", method: "stat", pathOrDescriptor: path }))
       }),
       Path.layer,
       Stdio.layerTest({}),

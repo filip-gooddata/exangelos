@@ -14,7 +14,6 @@ const messages: Readonly<Record<Access.Refusal, string>> = {
 
 const baseHeaders = { "cache-control": "no-store", "x-content-type-options": "nosniff" } as const
 
-/** A JSON error body: a stable `error` code and a `message` for people. */
 export const errorResponse = (
   status: number,
   code: string,
@@ -38,7 +37,6 @@ const parse = (request: HttpServerRequest.HttpServerRequest) =>
     Effect.orElseSucceed(() => undefined)
   )
 
-/** Answers an allowed GET; `stopping` completes when the listener shuts down, for a response that stays open. */
 export type Routes<R> = (
   url: URL,
   stopping: Effect.Effect<void>
@@ -75,11 +73,6 @@ const handle = <R>(policy: Access.Policy, routes: Routes<R>, stopping: Effect.Ef
     return response
   })
 
-/**
- * Serves `routes` on the loopback address, for the life of the scope. Every request passes the access
- * rules first, so `routes` only ever sees an allowed, authenticated GET. Fails, or dies, when the port cannot be bound.
- * On shutdown it first completes `stopping`, so an open response ends before the listener waits for it.
- */
 export const serve = <R>(policy: Access.Policy, routes: Routes<R>) =>
   Effect.gen(function*() {
     const server = yield* BunHttpServer.make({ port: policy.port, hostname: loopback, idleTimeout: 60 })
