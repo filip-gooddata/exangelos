@@ -1,9 +1,9 @@
 README.md
-  s_e1c7cab59bb8d2::t_b0ebef3598e7b9 57
+  s_e1c7cab59bb8d2::t_b0ebef3598e7b9 57,61
 apps/daemon/src/LocalApi.ts
   s_e1c7cab59bb8d2::t_fd0b849f4ad190 49
 docs/spec.md
-  s_e1c7cab59bb8d2::t_6f3c486ef913ec 305
+  s_e1c7cab59bb8d2::t_6f3c486ef913ec 305,306
 ---
 {
   "schema_version": "authorship/3.0.0",

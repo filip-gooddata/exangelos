@@ -1,5 +1,5 @@
 README.md
-  s_e1c7cab59bb8d2::t_e069a5058a86bf 53
+  s_e1c7cab59bb8d2::t_e069a5058a86bf 53,57
 adapters/local-api/src/Access.ts
   s_b8f7521e893f20::t_41d1145fa81871 56-64,66,72
 adapters/local-api/src/Token.ts
@@ -9,15 +9,15 @@ adapters/local-api/test/Access.test.ts
 adapters/local-api/test/Token.test.ts
   s_001c4dfed2bb17::t_f51872358020f4 38-73
 apps/cli/src/commands/Management.ts
-  s_1456a912aa171d::t_8de91e22064bb9 228-233,242,245
+  s_1456a912aa171d::t_8de91e22064bb9 228-233,242,245,247-252,261,264
 apps/cli/test/harness.ts
-  s_e1c7cab59bb8d2::t_326d90505cb47e 3,197-201
+  s_e1c7cab59bb8d2::t_326d90505cb47e 3,197-201,198-202
 apps/cli/test/localApi.test.ts
   s_e1c7cab59bb8d2::t_2a9ba56cefe6d9 50-59,64-68,77-78
 apps/daemon/test/LocalApi.test.ts
   s_b8f7521e893f20::t_5c2af9cebc1c9e 161-163
 docs/spec.md
-  s_e1c7cab59bb8d2::t_95b1f5425dbbb5 304-305
+  s_e1c7cab59bb8d2::t_95b1f5425dbbb5 304-305,305-306
 packages/domain/src/Settings.ts
   s_1456a912aa171d::t_00f952290e98af 11-17
 ---

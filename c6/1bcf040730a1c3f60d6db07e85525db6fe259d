@@ -1,5 +1,5 @@
 README.md
-  s_370693d0321338::t_51b7c3bd483e27 36-56
+  s_370693d0321338::t_51b7c3bd483e27 36-56,40-60
 adapters/local-api/package.json
   s_370693d0321338::t_27141ed94f7f76 1-21
 adapters/local-api/src/Access.ts
@@ -23,9 +23,9 @@ adapters/paths/test/Paths.test.ts
 apps/cli/package.json
   s_370693d0321338::t_f11eb80405911e 26
 apps/cli/src/commands/Management.ts
-  s_370693d0321338::t_598f203f417c0f 5-6,220-227,240-244,272,282-310,368
+  s_370693d0321338::t_598f203f417c0f 5-6,220-227,239-246,240-244,259-263,272,282-310,291,301-329,368,387
 apps/cli/src/render/Text.ts
-  s_370693d0321338::t_b509781184408f 2-4,7-8,239-240,244-258
+  s_370693d0321338::t_b509781184408f 2-4,7-8,239-240,244-258,251-252,256-270
 apps/cli/test/entry.test.ts
   s_370693d0321338::t_d92077eaaba8e7 25
 apps/cli/test/localApi.test.ts
@@ -33,13 +33,13 @@ apps/cli/test/localApi.test.ts
 apps/daemon/package.json
   s_370693d0321338::t_3d5cb903f8ed56 33
 apps/daemon/src/Daemon.ts
-  s_370693d0321338::t_323db7c857288e 36,214-218,220
+  s_370693d0321338::t_323db7c857288e 36,214-218,220,227-231,233
 apps/daemon/src/LocalApi.ts
   s_370693d0321338::t_5fb225d0ca52e9 1-101
 apps/daemon/test/LocalApi.test.ts
   s_370693d0321338::t_98218a2388aa2b 1-251
 docs/spec.md
-  s_370693d0321338::t_e28b0cee5d1bcd 303-309
+  s_370693d0321338::t_e28b0cee5d1bcd 303-309,304-310
 packages/domain/src/Settings.ts
   s_370693d0321338::t_8bfdca4099df77 9-15,21-23
 pnpm-lock.yaml
