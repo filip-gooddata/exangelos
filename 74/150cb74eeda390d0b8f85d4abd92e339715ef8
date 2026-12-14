@@ -1,0 +1,25 @@
+packages/application/src/subscriptions/daemon/Intake.ts
+  s_e1c7cab59bb8d2::t_c4d5fd26a8a3a1 221-222,231,247,284,313
+packages/application/src/subscriptions/daemon/Sweeps.ts
+  s_e1c7cab59bb8d2::t_101ff361157144 6,50
+packages/application/test/subscriptions/daemon/Intake.test.ts
+  s_e1c7cab59bb8d2::t_663fa721f92155 8,200-212
+packages/application/test/subscriptions/daemon/Sweeps.test.ts
+  s_e1c7cab59bb8d2::t_a6a6f8d0f20a38 6,70-82
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "55d766e513650c17e66ca5e81ca88c9726ef9846",
+  "prompts": {},
+  "sessions": {
+    "s_e1c7cab59bb8d2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "ca1751d5-abd5-4605-9d72-5e46577aaf4f",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    }
+  }
+}
