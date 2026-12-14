@@ -70,6 +70,7 @@ const issues = Connector.make({
   ],
   handlers: Effect.succeed({
     configure: (values) =>
+      values.token === "offline" ? Effect.fail(new Connector.ConfigurationRejected({ reason: "Offline", retryable: true })) :
       values.token === "bad" ? Effect.fail(new Connector.ConfigurationRejected({ reason: "Token refused" })) : Effect.void,
     describe: (parameters) => Effect.succeed({ subject: parameters.repo, label: `Issues in ${parameters.repo}` }),
     watch: ({ parameters }) =>
@@ -118,6 +119,9 @@ describe("Connector", () => {
       expect(yield* client.Configure({ values: { host: "h" } })).toEqual({
         _tag: "Rejected",
         reason: "Missing required field: token"
+      })
+      expect(yield* client.Configure({ values: { host: "h", token: "offline" } })).toEqual({
+        _tag: "Rejected", reason: "Offline", retryable: true
       })
       expect(yield* client.Configure({ values: { host: "h", token: "bad" } })).toEqual({
         _tag: "Rejected",

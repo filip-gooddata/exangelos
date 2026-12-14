@@ -98,7 +98,7 @@ export const needsYou = (
   ...trustAlerts,
   ...connectors.flatMap((connector): ReadonlyArray<Alert.Alert> => [
     ...(connector.process === "failing" ? [{ _tag: "Failing", connector: connector.name, reason: "it keeps failing" } as const] : []),
-    ...(connector.configuration._tag === "Rejected"
+    ...(connector.configuration._tag === "Rejected" && connector.configuration.retryable !== true
       ? [{ _tag: "CredentialsRejected", connector: connector.name, reason: connector.configuration.reason } as const]
       : [])
   ])

@@ -18,7 +18,11 @@ export type Launch = typeof Launch.Type
 
 export const ConfigureAnswer = Schema.TaggedUnion({
   Accepted: {},
-  Rejected: { reason: Schema.String }
+  Rejected: {
+    reason: Schema.String,
+    retryable: Schema.optionalKey(Schema.Boolean),
+    retryAfterSeconds: Schema.optionalKey(Schema.Finite)
+  }
 })
 export type ConfigureAnswer = typeof ConfigureAnswer.Type
 

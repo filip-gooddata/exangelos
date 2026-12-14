@@ -13,7 +13,11 @@ export class Handshake extends Rpc.make("Handshake", {
 
 export const ConfigureAnswer = Schema.TaggedUnion({
   Accepted: {},
-  Rejected: { reason: Schema.String }
+  Rejected: {
+    reason: Schema.String,
+    retryable: Schema.optionalKey(Schema.Boolean),
+    retryAfterSeconds: Schema.optionalKey(Schema.Finite)
+  }
 })
 export type ConfigureAnswer = typeof ConfigureAnswer.Type
 

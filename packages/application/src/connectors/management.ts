@@ -33,6 +33,7 @@ export class ConfigurationInvalid extends Schema.TaggedError<ConfigurationInvali
 
 export class ConfigurationRejected extends Schema.TaggedError<ConfigurationRejected>()("ConfigurationRejected", {
   connector: Ids.ConnectorName,
+  retryable: Schema.optionalKey(Schema.Boolean),
   reason: Schema.String
 }) {}
 
@@ -223,7 +224,7 @@ export const configureConnector = (actor: Session.Actor, name: Ids.ConnectorName
     )
     const configuration = yield* supervisor.reconfigure(name)
     if (configuration._tag === "Rejected") {
-      return yield* new ConfigurationRejected({ connector: name, reason: configuration.reason })
+      return yield* new ConfigurationRejected({ connector: name, reason: configuration.reason, ...(configuration.retryable ? { retryable: true } : {}) })
     }
     return yield* stored(name)
   })

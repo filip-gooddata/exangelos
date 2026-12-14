@@ -21,6 +21,8 @@ exangelos connector configure jira \
 
 macOS asks once whether `security` may read the item. The stored copies do not follow later changes: configure again after Jira or GitHub refuses a token. Leave out the `githubToken` line if you do not watch GitHub.
 
+Configure checks the site and the credential. When it cannot reach Jira, Jira rate limits the check, or the site or the gateway answers with a 5xx, the daemon retries automatically with the saved values. It waits at least as long as Jira requests in a numeric Retry-After header. A refused credential, a site that is not Jira Cloud, or a site that answers in an unexpected shape is a plain rejection.
+
 ### Scopes for a scoped API token
 
 A classic API token acts with all of the account's permissions, and the connector checks it on the site with `/rest/api/3/myself`. A scoped token is checked through the gateway with `/rest/api/3/serverInfo`, which needs no scope, so the connector never needs `read:jira-user`. A scoped token missing a read scope is accepted at configure. A JQL subscription that needs it is then refused when you subscribe, and an issue subscription is suspended at its first poll; both reasons name a missing scope.

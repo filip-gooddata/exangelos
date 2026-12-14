@@ -134,7 +134,8 @@ const retryAfterSeconds = (response: HttpClientResponse.HttpClientResponse): num
   })
 
 const transportFailure = (error: HttpClientError.HttpClientError): HttpFailure => {
-  return new HttpFailure({ reason: `No answer from Jira (${error.reason._tag}).` })
+  const reason = `No answer from Jira (${error.reason._tag}).`
+  return new HttpFailure(error.reason._tag === "TransportError" ? { reason, transient: true } : { reason })
 }
 
 /** Jira writes offsets as +0000; ISO 8601 parsers want +00:00. */
@@ -182,7 +183,11 @@ export const layer = Layer.effect(
           return yield* new RateLimited(seconds === undefined ? {} : { retryAfterSeconds: seconds })
         }
         if (status < 200 || status >= 300) {
-          return yield* new HttpFailure({ status, reason: `Jira answered ${status} for ${path}.` })
+          return yield* new HttpFailure({
+            status,
+            reason: `Jira answered ${status} for ${path}.`,
+            ...(status >= 500 ? { transient: true } : {})
+          })
         }
         const body = yield* response.json.pipe(
           Effect.mapError(() => new DecodeFailure({ reason: `Jira sent a body that is not JSON for ${path}.` }))
@@ -277,7 +282,10 @@ export const layer = Layer.effect(
         }
         if (response.status !== 200) {
           // No status: a JQL watch reads HTTP 400 as Jira refusing its query, which this is not.
-          return yield* new HttpFailure({ reason: `The site did not tell its cloud id (HTTP ${response.status}).` })
+          return yield* new HttpFailure({
+            reason: `The site did not tell its cloud id (HTTP ${response.status}).`,
+            ...(response.status >= 500 ? { transient: true } : {})
+          })
         }
         const body = yield* response.json.pipe(
           Effect.mapError(() => new DecodeFailure({ reason: "The site sent a cloud id body that is not JSON." }))
@@ -304,7 +312,9 @@ export const layer = Layer.effect(
       const direct = { ...site, api: site.url }
       // A probe's status stays in the reason only: callers read HTTP 400 as Jira refusing a JQL query.
       const statusless = Effect.mapError((error: JiraError) =>
-        error._tag === "HttpFailure" ? new HttpFailure({ reason: error.reason }) : error
+        error._tag === "HttpFailure"
+          ? new HttpFailure(error.transient === true ? { reason: error.reason, transient: true } : { reason: error.reason })
+          : error
       )
       return myself(direct).pipe(
         Effect.as(direct),

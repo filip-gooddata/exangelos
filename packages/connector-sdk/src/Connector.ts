@@ -7,7 +7,11 @@ import { ConnectorProtocol } from "@exangelos/contracts"
 import { type Catalogue as Wire, type Event, type Ids, Limits } from "@exangelos/domain"
 import type { ConfigurationField, EventType, Parameters } from "./Catalogue.ts"
 
-export class ConfigurationRejected extends Data.TaggedError("ConfigurationRejected")<{ readonly reason: string }> {}
+export class ConfigurationRejected extends Data.TaggedError("ConfigurationRejected")<{
+  readonly reason: string
+  readonly retryable?: boolean
+  readonly retryAfterSeconds?: number
+}> {}
 
 export class ParametersInvalid extends Data.TaggedError("ParametersInvalid")<{ readonly reason: string }> {}
 
@@ -179,8 +183,13 @@ export const make = <Params extends Parameters<any>, R = never, E = never, RB = 
           }
           return handlers.configure(values).pipe(
             Effect.as({ _tag: "Accepted" } as const),
-            Effect.catchTag("ConfigurationRejected", ({ reason }) =>
-              Effect.succeed({ _tag: "Rejected", reason } as const))
+            Effect.catchTag("ConfigurationRejected", ({ reason, retryable, retryAfterSeconds }) =>
+              Effect.succeed({
+                _tag: "Rejected",
+                reason,
+                ...(retryable ? { retryable } : {}),
+                ...(retryAfterSeconds === undefined ? {} : { retryAfterSeconds })
+              } as const))
           )
         },
         Describe: ({ parameters }) =>

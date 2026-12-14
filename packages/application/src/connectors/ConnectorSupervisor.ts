@@ -134,6 +134,7 @@ export const layerConnectorSupervisor: Layer.Layer<
 
   const runs = yield* FiberMap.make<Ids.ConnectorName>()
   const fileWatches = yield* FiberMap.make<Ids.ConnectorName>()
+  const retries = yield* FiberMap.make<Ids.ConnectorName>()
   const timers = yield* FiberMap.make<Ids.ConnectorName>()
   const streams = yield* FiberMap.make<Ids.SubscriptionId>()
   const stoppingStreams = new Map<Ids.SubscriptionId, { reopen: boolean }>()
@@ -308,7 +309,7 @@ export const layerConnectorSupervisor: Layer.Layer<
       const answer = yield* process.configure(withSecrets)
       const next: Connector.Configuration = answer._tag === "Accepted"
         ? { _tag: "Set" }
-        : { _tag: "Rejected", reason: scrub(answer.reason, present) }
+        : { ...answer, reason: scrub(answer.reason, present) }
       yield* update(name, (connector) => ({ ...connector, configuration: next }))
       return next
     })
@@ -487,6 +488,28 @@ export const layerConnectorSupervisor: Layer.Layer<
       Effect.catch((error) => Effect.logWarning(`Connector ${name} did not serve its icon; keeping the last one`, Cause.fail(error)))
     )
 
+  const configureWithRecovery = (name: Ids.ConnectorName, process: ConnectorProcess) =>
+    Effect.gen(function*() {
+      yield* FiberMap.remove(retries, name)
+      const initial = yield* configureProcess(name, process)
+      if (initial._tag === "Rejected" && initial.retryable) {
+        yield* FiberMap.run(retries, name, Effect.gen(function*() {
+          let failures = 0
+          let delay = initial.retryAfterSeconds
+          while (true) {
+            yield* Effect.sleep(Duration.max(backoff(++failures), Duration.seconds(delay ?? 0)))
+            const result = yield* exclusiveFor(name, Effect.gen(function*() {
+              if ((yield* Ref.get(processes)).get(name) !== process) return Option.none<Connector.Configuration>()
+              return yield* Effect.option(configureProcess(name, process))
+            }))
+            if (Option.isNone(result) || result.value._tag !== "Rejected" || !result.value.retryable) return
+            delay = result.value.retryAfterSeconds
+          }
+        }))
+      }
+      return initial
+    })
+
   /** One process lifetime: start, Handshake, Icon, Configure, streams, until it exits. */
   const attempt = (name: Ids.ConnectorName): Effect.Effect<Outcome> =>
     Effect.scoped(Effect.gen(function*() {
@@ -512,9 +535,10 @@ export const layerConnectorSupervisor: Layer.Layer<
           }),
           closeStreams(name)
         ))
+      yield* Effect.addFinalizer(() => FiberMap.remove(retries, name))
       yield* update(name, (p) => ({ ...p, catalogue: process.catalogue }))
       yield* Effect.forkScoped(fetchIcon(name, process))
-      const configured = yield* Effect.result(configureProcess(name, process))
+      const configured = yield* Effect.result(configureWithRecovery(name, process))
       if (configured._tag === "Failure") return { _tag: "Crashed", reason: configured.failure.reason } as Outcome
       // Available only once configured. A failing connector stays unavailable until it has run for `stableAfter`.
       const wasFailing = Option.exists(yield* connectors.find(name), (p) => p.process === "failing")
@@ -651,7 +675,7 @@ export const layerConnectorSupervisor: Layer.Layer<
       const process = (yield* Ref.get(processes)).get(name)
       // A crash during Configure restarts the process, which configures it again.
       if (process !== undefined) {
-        const answer = yield* Effect.option(configureProcess(name, process))
+        const answer = yield* Effect.option(configureWithRecovery(name, process))
         if (Option.isSome(answer)) {
           // Open streams belong to the previous configuration; reopen them under the new one.
           if (answer.value._tag === "Set") yield* Effect.andThen(closeStreams(name), openStreams(name))
@@ -770,6 +794,8 @@ export const layerConnectorSupervisor: Layer.Layer<
     nameLocks.set(name, created)
     return created
   }
+  const exclusiveFor = <A, E, R>(name: Ids.ConnectorName, effect: Effect.Effect<A, E, R>) =>
+    everyName.withPermits(1)(nameLock(name).withPermits(1)(effect))
   const startedSignal = yield* Deferred.make<void>()
   yield* Effect.forkScoped(Effect.ensuring(startup, Deferred.succeed(startedSignal, undefined)))
 
@@ -820,7 +846,7 @@ export const layerConnectorSupervisor: Layer.Layer<
     observation,
     reading: (subscription) => readSince.has(subscription),
     settingsChanged: Effect.asVoid(Effect.forkIn(refreshes.withPermit(refresh), scope)),
-    exclusiveFor: (name, effect) => everyName.withPermits(1)(nameLock(name).withPermits(1)(effect)),
+    exclusiveFor,
     exclusive: (effect) => everyName.withPermits(allPermits)(effect),
     started: Deferred.await(startedSignal)
   })
