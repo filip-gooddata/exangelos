@@ -11,6 +11,7 @@
     "test": "bun run --bun vitest run"
   },
   "dependencies": {
+    "@exangelos/daemon-client": "workspace:*",
     "@effect/platform-bun": "catalog:",
     "effect": "catalog:"
   },

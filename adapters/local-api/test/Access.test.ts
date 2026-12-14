@@ -8,6 +8,7 @@ const request = (change: Partial<Incoming> = {}): Incoming => ({
   host: "127.0.0.1:8123",
   origin: undefined,
   authorization: `Bearer ${policy.token}`,
+  requestedMethod: undefined,
   privateNetwork: false,
   ...change
 })
@@ -45,7 +46,7 @@ describe("local API access", () => {
 
   it("answers a preflight from an allowed origin without a token, and refuses any other", () => {
     expect(
-      decide(policy, request({ method: "OPTIONS", origin: "http://localhost:5173", authorization: undefined, privateNetwork: true }))
+      decide(policy, request({ method: "OPTIONS", origin: "http://localhost:5173", authorization: undefined, requestedMethod: "GET", privateNetwork: true }))
     ).toEqual({
       _tag: "Preflight",
       headers: {

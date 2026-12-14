@@ -11,11 +11,17 @@ const libc = dlopen(process.platform === "darwin" ? "libc.dylib" : "libc.so.6", 
   flock: { args: [FFIType.i32, FFIType.i32], returns: FFIType.i32 }
 })
 
-export const held = (path: string) =>
+export const held = (path: string, retries = 0) =>
   Effect.acquireRelease(
     Effect.promise(() => open(path, "a", 0o600)),
     (handle) => Effect.promise(() => handle.close())
-  ).pipe(Effect.map((handle) => libc.symbols.flock(handle.fd, exclusive | nonBlocking) === 0))
+  ).pipe(Effect.flatMap((handle) => Effect.gen(function*() {
+    for (let attempt = 0; ; attempt++) {
+      if (libc.symbols.flock(handle.fd, exclusive | nonBlocking) === 0) return true
+      if (attempt >= retries) return false
+      yield* Effect.sleep("10 millis")
+    }
+  })))
 
 /** Whether another process holds the lock at `path`. A missing file means nobody does; a file it cannot open counts as held. */
 export const heldElsewhere = (path: string): Effect.Effect<boolean> =>

@@ -158,6 +158,7 @@ describe("Local API", () => {
       expect(refused.status).toBe(403)
       expect(refused.headers.get("access-control-allow-origin")).toBeNull()
 
+      expect((yield* get({ origin: "t3code://app" }, "OPTIONS")).status).toBe(401)
       expect((yield* get({}, "OPTIONS")).status).toBe(401)
       expect((yield* get(bearer(token), "OPTIONS")).status).toBe(405)
 
@@ -182,7 +183,7 @@ describe("Local API", () => {
       yield* configure(dir, { localApiPort: port, localApiOrigins: ["http://localhost:3000"] })
       yield* start(dir)
       const preflight = (origin: string) =>
-        Effect.promise(() => fetch(url(port, listing(ours)), { method: "OPTIONS", headers: { origin } }))
+        Effect.promise(() => fetch(url(port, listing(ours)), { method: "OPTIONS", headers: { origin, "access-control-request-method": "GET" } }))
       expect((yield* preflight("http://localhost:3000")).status).toBe(204)
       expect((yield* preflight("t3code://app")).status).toBe(403)
       expect((yield* preflight("http://localhost:5173")).status).toBe(403)

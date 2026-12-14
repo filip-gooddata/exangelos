@@ -322,6 +322,7 @@ export const layerSubscriptionIntake: Layer.Layer<SubscriptionIntake, never, Int
       connectorChanged: (connector) => Effect.provideContext(connectorChanged(connector), context),
       connectorRemoved: (connector, since, problem) => Effect.provideContext(connectorRemoved(connector, since, problem), context),
       observationFailing: (id, failure) => Effect.provideContext(Effect.asVoid(observationFailing(id, failure)), context),
+      observationClosed: (id) => Effect.provideContext(announced(id), context),
       observationRecovered: (id) => Effect.provideContext(Effect.asVoid(observationRecovered(id)), context)
     }
   })

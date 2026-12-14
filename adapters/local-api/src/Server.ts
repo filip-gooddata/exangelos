@@ -29,6 +29,7 @@ const incoming = (request: HttpServerRequest.HttpServerRequest): Access.Incoming
   host: header(request, "host"),
   origin: header(request, "origin"),
   authorization: header(request, "authorization"),
+  requestedMethod: header(request, "access-control-request-method"),
   privateNetwork: header(request, "access-control-request-private-network") === "true"
 })
 

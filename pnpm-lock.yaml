@@ -401,6 +401,9 @@ importers:
       '@effect/platform-bun':
         specifier: 'catalog:'
         version: 4.1.4(effect@4.1.4)
+      '@exangelos/daemon-client':
+        specifier: workspace:*
+        version: link:../daemon-client
       effect:
         specifier: 'catalog:'
         version: 4.1.4

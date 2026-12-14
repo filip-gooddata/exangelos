@@ -87,6 +87,7 @@ describe("connector supervision", () => {
         connectorChanged: () => Effect.void,
         connectorRemoved: () => Effect.void,
         observationFailing: () => Effect.void,
+        observationClosed: () => Effect.void,
         observationRecovered: () => Effect.void
       })
       yield* withConnectorsOver(Layer.mergeAll(intake, layerSubscriptionLocks, layerSubscriptionSignals))(

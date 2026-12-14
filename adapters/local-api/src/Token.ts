@@ -1,3 +1,4 @@
+import { Lock } from "@exangelos/daemon-client"
 import { randomBytes } from "node:crypto"
 import { Effect, FileSystem, Option, Path, Random, Schema } from "effect"
 
@@ -32,39 +33,27 @@ export const read = (path: string) =>
     return isToken(text) ? Option.some(text) : Option.none<string>()
   }).pipe(Effect.mapError(failed(path)))
 
-const create = (path: string, token: string) =>
+export const ensure = (path: string) =>
   Effect.gen(function*() {
     const fs = yield* FileSystem.FileSystem
-    const paths = yield* Path.Path
-    const directory = paths.dirname(path)
-    const temp = `${path}.${yield* Random.nextInt}.tmp`
+    const directory = (yield* Path.Path).dirname(path)
     yield* fs.makeDirectory(directory, { recursive: true, mode: 0o700 })
     yield* fs.chmod(directory, 0o700)
+    if (!(yield* Lock.held(`${path}.lock`, 100))) {
+      return yield* new LocalApiTokenFailed({ path, reason: "token lock busy" })
+    }
+    const existing = yield* read(path)
+    if (Option.isSome(existing)) {
+      yield* fs.chmod(path, 0o600)
+      return existing.value
+    }
+    const token = yield* generate
+    const temp = `${path}.${yield* Random.nextInt}.tmp`
     yield* fs.writeFileString(temp, "", { flag: "wx", mode: 0o600 })
     return yield* Effect.gen(function*() {
       yield* fs.chmod(temp, 0o600)
       yield* fs.writeFileString(temp, `${token}\n`, { flag: "w" })
-      const linked = yield* fs.link(temp, path).pipe(
-        Effect.as(true),
-        Effect.catchIf(
-          (error) => error.reason._tag === "AlreadyExists",
-          () => Effect.succeed(false)
-        )
-      )
-      if (linked) return true
-      if (Option.isSome(yield* read(path))) return false
       yield* fs.rename(temp, path)
-      return true
+      return token
     }).pipe(Effect.ensuring(fs.remove(temp, { force: true }).pipe(Effect.ignore)))
-  }).pipe(Effect.mapError(failed(path)))
-
-export const ensure = (path: string) =>
-  Effect.gen(function*() {
-    const existing = yield* read(path)
-    if (Option.isSome(existing)) return existing.value
-    const token = yield* generate
-    if (yield* create(path, token)) return token
-    const winner = yield* read(path)
-    if (Option.isSome(winner)) return winner.value
-    return yield* new LocalApiTokenFailed({ path, reason: "the token file changed while it was being made" })
-  })
+  }).pipe(Effect.scoped, Effect.mapError(failed(path)))

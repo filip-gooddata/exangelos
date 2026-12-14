@@ -19,11 +19,13 @@ describe("local API token", () => {
       expect(Option.isNone(yield* read(file))).toBe(true)
       const first = yield* ensure(file)
       expect(first).toMatch(/^[A-Za-z0-9_-]{43}$/)
+      yield* Effect.promise(() => Fs.chmod(Path.dirname(file), 0o755))
+      yield* Effect.promise(() => Fs.chmod(file, 0o700))
       expect(yield* ensure(file)).toBe(first)
       expect(Option.getOrUndefined(yield* read(file))).toBe(first)
       expect((yield* Effect.promise(() => Fs.stat(file))).mode & 0o777).toBe(0o600)
       expect((yield* Effect.promise(() => Fs.stat(Path.dirname(file)))).mode & 0o777).toBe(0o700)
-      expect(yield* Effect.promise(() => Fs.readdir(Path.dirname(file)))).toEqual(["token"])
+      expect((yield* Effect.promise(() => Fs.readdir(Path.dirname(file)))).sort()).toEqual(["token", "token.lock"])
     }).pipe(Effect.scoped, Effect.provide(BunServices.layer)))
 
   it.effect("replaces a file that holds no token", () =>
@@ -66,9 +68,10 @@ describe("local API token", () => {
     Effect.gen(function*() {
       const dir = yield* scratch
       const file = Path.join(dir, "token")
+      yield* Effect.promise(() => Fs.writeFile(file, "invalid"))
       const tokens = yield* Effect.all(Array.from({ length: 8 }, () => ensure(file)), { concurrency: "unbounded" })
       expect(new Set(tokens).size).toBe(1)
       expect(Option.getOrUndefined(yield* read(file))).toBe(tokens[0])
-      expect(yield* Effect.promise(() => Fs.readdir(dir))).toEqual(["token"])
+      expect((yield* Effect.promise(() => Fs.readdir(dir))).sort()).toEqual(["token", "token.lock"])
     }).pipe(Effect.scoped, Effect.provide(BunServices.layer)))
 })

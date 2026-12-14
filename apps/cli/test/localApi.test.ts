@@ -50,6 +50,8 @@ describe("local API settings", () => {
   it("refuses a port out of range, an origin with a path or a bad authority, and the options under another key", async () => {
     for (
       const value of [
+        "localApiOrigins=http://[:::]",
+        "localApiOrigins=http://999.1.1.1",
         "localApiPort=70000",
         "localApiPort=abc",
         "localApiOrigins=http://localhost:5173/app",

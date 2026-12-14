@@ -11,6 +11,7 @@ export interface Incoming {
   readonly host: string | undefined
   readonly origin: string | undefined
   readonly authorization: string | undefined
+  readonly requestedMethod: string | undefined
   readonly privateNetwork: boolean
 }
 
@@ -53,7 +54,7 @@ export const decide = (policy: Policy, request: Incoming): Decision => {
   const cors: Readonly<Record<string, string>> = origin === undefined
     ? { vary: "Origin" }
     : { vary: "Origin", "access-control-allow-origin": origin }
-  if (request.method === "OPTIONS" && origin !== undefined) {
+  if (request.method === "OPTIONS" && origin !== undefined && request.requestedMethod === "GET") {
     return {
       _tag: "Preflight",
       headers: {

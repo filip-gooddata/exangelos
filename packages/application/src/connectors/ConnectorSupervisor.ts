@@ -444,9 +444,10 @@ export const layerConnectorSupervisor: Layer.Layer<
       const process = (yield* Ref.get(processes)).get(name)
       if (Option.isNone(connector) || !ConnectorRules.isAvailable(connector.value) || process === undefined) return
       yield* FiberMap.run(streams, id, Effect.ensuring(runStream(id, name, process), Effect.suspend(() => {
-        observationFailures.delete(id)
+        const removed = observationFailures.delete(id)
         readSince.delete(id)
-        return recordWakeWindow(id, undefined)
+        const clear = recordWakeWindow(id, undefined)
+        return removed ? Effect.andThen(intake.observationClosed(id), clear) : clear
       })), {
         onlyIfMissing: true
       })

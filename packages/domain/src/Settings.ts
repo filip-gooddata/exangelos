@@ -13,7 +13,16 @@ const originHost = "(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]
 const originPort = "(?:[1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])"
 
 export const LocalApiOrigin = Schema.String.check(
-  Schema.isPattern(new RegExp(`^${originScheme}://${originHost}(?::${originPort})?$`))
+  Schema.isPattern(new RegExp(`^${originScheme}://${originHost}(?::${originPort})?$`)),
+  Schema.makeFilter((value: string) => {
+    const authority = value.slice(value.indexOf("://") + 3)
+    try {
+      const parsed = new URL(`http://${authority}`)
+      return parsed.hostname === authority.replace(/:[0-9]+$/, "") || "Expected a canonical host"
+    } catch {
+      return "Invalid origin authority"
+    }
+  })
 )
 
 export const defaultLocalApiOrigins: ReadonlyArray<string> = ["t3code://app", "http://localhost:5173"]
