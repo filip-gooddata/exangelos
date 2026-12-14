@@ -1,0 +1,19 @@
+packages/application/src/subscriptions/Signals.ts
+  s_370693d0321338::t_f18e57537213f6 8-9,20,23,25-26
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "375138270fb3d68ea99ce7f62c2b7dbcd6258b24",
+  "prompts": {},
+  "sessions": {
+    "s_370693d0321338": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6a4a164d-a27a-40aa-bbd2-c2bd711d7848",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    }
+  }
+}
