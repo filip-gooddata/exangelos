@@ -1,0 +1,33 @@
+adapters/local-api/src/Token.ts
+  s_e4fa1311b05c9b::t_3c900a46a6bb38 4,37-45,47-57,59,61,68-75,86-88,95-96
+adapters/local-api/test/Token.test.ts
+  s_e4fa1311b05c9b::t_2727a5e9a6af13 25-28
+apps/cli/src/commands/Management.ts
+  s_e4fa1311b05c9b::t_780e0b2fbf927f 320-323
+apps/cli/test/harness.ts
+  s_e4fa1311b05c9b::t_4e10c68e6bbb19 200
+apps/daemon/src/LocalApi.ts
+  s_e4fa1311b05c9b::t_79c85aef44c582 86
+apps/daemon/test/LocalApi.test.ts
+  s_e4fa1311b05c9b::t_925da2bf35107c 8,245-258
+apps/daemon/test/support.ts
+  s_e4fa1311b05c9b::t_77ebe4cc614b54 56,63
+docs/spec.md
+  s_e4fa1311b05c9b::t_3a2bd1e539a1fc 306
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "e9c10f078833d12f7f843407044f67a0b1b30a61",
+  "prompts": {},
+  "sessions": {
+    "s_e4fa1311b05c9b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a273d5-af24-74d2-9f57-e398413b708f",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    }
+  }
+}
