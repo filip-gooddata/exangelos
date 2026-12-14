@@ -3,6 +3,7 @@ import { Effect, Option } from "effect"
 import { TestClock } from "effect/testing"
 import { SubscriptionRepository } from "../../../src/ports/SubscriptionRepository.ts"
 import { SubscriptionIntake } from "../../../src/seam/SubscriptionIntake.ts"
+import { SubscriptionSignals } from "../../../src/subscriptions/Signals.ts"
 import { sweepLimits, sweepRetention } from "../../../src/subscriptions/daemon/Sweeps.ts"
 import { eventsOf, layer, reload, reported, seed, session, wakesOf } from "./support.ts"
 
@@ -66,4 +67,17 @@ describe("sweepRetention", () => {
       expect(yield* eventsOf(closed)).toEqual([])
       expect((yield* reload(expired)).state).toEqual({ _tag: "Cancelled", actor: { _tag: "You" } })
     }).pipe(Effect.provide(layer)))
+
+  it.effect("tells listeners when it deletes a subscription", () =>
+    Effect.gen(function*() {
+      const intake = yield* SubscriptionIntake
+      const closed = yield* seed()
+      yield* intake.ingest(closed.id, { _tag: "End", reason: "closed" })
+      const listening = yield* (yield* SubscriptionSignals).listen(closed.id)
+
+      yield* TestClock.adjust("30 days")
+      yield* sweepRetention
+
+      yield* listening.next
+    }).pipe(Effect.scoped, Effect.provide(layer)))
 })

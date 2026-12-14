@@ -3,6 +3,7 @@ import { Lifecycle, Retention } from "@exangelos/domain"
 import { SubscriptionRepository } from "../../ports/SubscriptionRepository.ts"
 import { currentLimits } from "../Limits.ts"
 import type { SubscriptionLocks } from "../Locks.ts"
+import { SubscriptionSignals } from "../Signals.ts"
 import { commit, type CommitServices, logAnnotations } from "../Transitions.ts"
 import { oldestPending, withSubscription } from "./Intake.ts"
 
@@ -46,6 +47,7 @@ export const sweepRetention: Effect.Effect<void, never, SweepServices> = Effect.
         const decision = Retention.decide(subscription, now, limits)
         if (decision._tag === "Delete") {
           yield* subscriptions.remove([subscription.id])
+          yield* (yield* SubscriptionSignals).changed(subscription.id)
           yield* Effect.logInfo("subscription deleted").pipe(Effect.annotateLogs(logAnnotations(subscription)))
           deleted++
         }

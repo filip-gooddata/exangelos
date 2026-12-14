@@ -5,6 +5,7 @@ import { AlertSinkFake, ConnectorAccessFake, WakeTargetFake } from "@exangelos/a
 import { TestClock } from "effect/testing"
 import { ConnectorRepository } from "../../../src/ports/ConnectorRepository.ts"
 import { SubscriptionIntake } from "../../../src/seam/SubscriptionIntake.ts"
+import { SubscriptionSignals } from "../../../src/subscriptions/Signals.ts"
 import { deliverDue } from "../../../src/subscriptions/daemon/Delivery.ts"
 import { connector } from "../../fixtures.ts"
 import { eventsOf, github, layer, reload, reported, seed, wakesOf } from "./support.ts"
@@ -196,4 +197,17 @@ describe("SubscriptionIntake", () => {
         { _tag: "Suspended", since, problem: "it was removed" }
       ])
     }).pipe(Effect.provide(layer)))
+
+  it.effect("tells listeners when the observation of a subscription starts failing and when it recovers", () =>
+    Effect.gen(function*() {
+      const intake = yield* SubscriptionIntake
+      const subscription = yield* seed()
+      const listening = yield* (yield* SubscriptionSignals).listen(subscription.id)
+      const failure = { category: "unavailable", reason: "socket closed", since: yield* DateTime.now } as const
+
+      yield* intake.observationFailing(subscription.id, failure)
+      yield* listening.next
+      yield* intake.observationRecovered(subscription.id)
+      yield* listening.next
+    }).pipe(Effect.scoped, Effect.provide(layer)))
 })
