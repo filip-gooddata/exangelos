@@ -4,7 +4,8 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./testing": "./src/testing.ts"
   },
   "scripts": {
     "typecheck": "effect-tsgo tsc --noEmit -p tsconfig.json",
@@ -12,6 +13,7 @@
   },
   "dependencies": {
     "@exangelos/daemon-client": "workspace:*",
+    "@exangelos/keychain": "workspace:*",
     "@effect/platform-bun": "catalog:",
     "effect": "catalog:"
   },

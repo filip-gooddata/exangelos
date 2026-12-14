@@ -404,6 +404,9 @@ importers:
       '@exangelos/daemon-client':
         specifier: workspace:*
         version: link:../daemon-client
+      '@exangelos/keychain':
+        specifier: workspace:*
+        version: link:../../gap/keychain
       effect:
         specifier: 'catalog:'
         version: 4.1.4

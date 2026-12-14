@@ -3,10 +3,10 @@ import * as Net from "node:net"
 import * as Path from "node:path"
 import { BunServices } from "@effect/platform-bun"
 import { describe, expect, it } from "@effect/vitest"
-import { Duration, Effect, Option, Schema } from "effect"
+import { Duration, Effect, Layer, Option, Schema } from "effect"
 import { Ids, type Session, Subscription } from "@exangelos/domain"
 import { Token } from "@exangelos/local-api"
-import { eventually, home, installTemplate, start } from "./support.ts"
+import { credentials, eventually, home, installTemplate, start } from "./support.ts"
 
 const template = Ids.ConnectorName.make("template")
 const ours: Session.Session = { harness: "t3", sessionId: "local-api-ours" }
@@ -27,7 +27,7 @@ const configure = (dir: string, settings: Record<string, unknown>) =>
 const tokenOf = (dir: string) =>
   Effect.flatMap(Token.read(Path.join(dir, "local-api-token")), (token) =>
     Option.isSome(token) ? Effect.succeed(token.value) : Effect.fail("no token yet" as const)).pipe(
-    Effect.provide(BunServices.layer)
+    Effect.provide(Layer.merge(credentials, BunServices.layer))
   )
 
 const url = (port: number, path: string) => `http://127.0.0.1:${port}${path}`

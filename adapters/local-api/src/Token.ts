@@ -1,6 +1,7 @@
 import { Lock } from "@exangelos/daemon-client"
-import { randomBytes } from "node:crypto"
-import { Effect, FileSystem, Option, Path, Random, Schema } from "effect"
+import { Keychain } from "@exangelos/keychain"
+import { createHash, randomBytes } from "node:crypto"
+import { Effect, FileSystem, Option, Path, Redacted, Schema } from "effect"
 
 export class LocalApiTokenFailed extends Schema.TaggedError<LocalApiTokenFailed>()("LocalApiTokenFailed", {
   path: Schema.String,
@@ -19,7 +20,7 @@ const generate = Effect.sync(() => randomBytes(tokenBytes).toString("base64url")
 const failed = (path: string) => (error: { readonly message: string }) =>
   new LocalApiTokenFailed({ path, reason: error.message })
 
-export const read = (path: string) =>
+const legacy = (path: string) =>
   Effect.gen(function*() {
     const fs = yield* FileSystem.FileSystem
     const info = yield* fs.stat(path).pipe(
@@ -33,6 +34,32 @@ export const read = (path: string) =>
     return isToken(text) ? Option.some(text) : Option.none<string>()
   }).pipe(Effect.mapError(failed(path)))
 
+const entry = (path: string): Keychain.Entry => ({
+  service: "exangelos.local-api.token",
+  account: createHash("sha256").update(path).digest("hex")
+})
+
+const systemStore = Effect.gen(function*() {
+  const provided = yield* Effect.serviceOption(Keychain.Keychain)
+  if (Option.isSome(provided)) return provided.value
+  const store = yield* Keychain.detect(process.platform)
+  if (Option.isNone(store)) {
+    return yield* new LocalApiTokenFailed({ path: "local API", reason: "no system credential store available" })
+  }
+  return yield* Effect.provide(Keychain.Keychain, Keychain.layer(store.value))
+})
+
+const lookup = (store: Keychain.Keychain["Service"], path: string) =>
+  Effect.gen(function*() {
+    const saved = Option.map(yield* store.get(entry(path)), Redacted.value)
+    if (Option.isSome(saved) && !isToken(saved.value)) {
+      return yield* new LocalApiTokenFailed({ path, reason: "invalid credential in system store" })
+    }
+    return saved
+  })
+
+export const read = (path: string) => Effect.flatMap(systemStore, (store) => lookup(store, path))
+
 export const ensure = (path: string) =>
   Effect.gen(function*() {
     const fs = yield* FileSystem.FileSystem
@@ -42,18 +69,19 @@ export const ensure = (path: string) =>
     if (!(yield* Lock.held(`${path}.lock`, 100))) {
       return yield* new LocalApiTokenFailed({ path, reason: "token lock busy" })
     }
-    const existing = yield* read(path)
+    const store = yield* systemStore
+    const existing = yield* lookup(store, path)
     if (Option.isSome(existing)) {
-      yield* fs.chmod(path, 0o600)
+      yield* fs.remove(path, { force: true })
       return existing.value
     }
-    const token = yield* generate
-    const temp = `${path}.${yield* Random.nextInt}.tmp`
-    yield* fs.writeFileString(temp, "", { flag: "wx", mode: 0o600 })
-    return yield* Effect.gen(function*() {
-      yield* fs.chmod(temp, 0o600)
-      yield* fs.writeFileString(temp, `${token}\n`, { flag: "w" })
-      yield* fs.rename(temp, path)
-      return token
-    }).pipe(Effect.ensuring(fs.remove(temp, { force: true }).pipe(Effect.ignore)))
+    const old = yield* legacy(path)
+    const token = Option.isSome(old) ? old.value : yield* generate
+    yield* store.set(entry(path), Redacted.make(token))
+    const saved = yield* lookup(store, path)
+    if (Option.isNone(saved) || saved.value !== token) {
+      return yield* new LocalApiTokenFailed({ path, reason: "could not verify the stored credential" })
+    }
+    yield* fs.remove(path, { force: true })
+    return token
   }).pipe(Effect.scoped, Effect.mapError(failed(path)))

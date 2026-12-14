@@ -77,12 +77,11 @@ describe("local API settings", () => {
 
     stored.current = { ...Settings.initial, localApiPort: 8123 }
     const token = Buffer.alloc(32, 7).toString("base64url")
-    Fs.writeFileSync(Path.join(home, "local-api-token"), `${token}\n`, { mode: 0o600 })
-    const shown = await run(["settings", "local-api"], { handlers })
+    const shown = await run(["settings", "local-api"], { handlers, localApiToken: token })
     expect(shown.stdout).toContain("http://127.0.0.1:8123")
     expect(shown.stdout).toContain(token)
     expect(shown.stdout).toContain("t3code://app, http://localhost:5173")
-    const json = await run(["settings", "local-api", "--json"], { handlers })
+    const json = await run(["settings", "local-api", "--json"], { handlers, localApiToken: token })
     expect(JSON.parse(json.stdout)).toEqual({
       enabled: true,
       url: "http://127.0.0.1:8123",

@@ -8,6 +8,7 @@ import { TestConsole } from "effect/testing"
 import { DaemonContract, SessionHeaders } from "@exangelos/contracts"
 import { Catalogue, Ids, Connector, Subscription } from "@exangelos/domain"
 import { DaemonClient, DaemonServer, Reconnect } from "@exangelos/daemon-client"
+import { memoryKeychain } from "@exangelos/local-api/testing"
 import { Paths } from "@exangelos/paths"
 import * as Connection from "../src/commands/Connection.ts"
 import * as Root from "../src/commands/Root.ts"
@@ -157,6 +158,7 @@ export const run = (
       readonly env?: Readonly<Record<string, string | undefined>>
       readonly serve?: boolean
     }
+    readonly localApiToken?: string
     readonly commandOutput?: string
     readonly patience?: Duration.Duration
     readonly daemonAlive?: Effect.Effect<boolean>
@@ -205,6 +207,7 @@ export const run = (
       Stdio.layerTest({}),
       Layer.succeed(Terminal.Terminal, terminal),
       Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, spawner(options.commandOutput ?? "", ran)),
+      memoryKeychain(options.localApiToken),
       Connection.layer(client),
       Paths.layer
     )
