@@ -1,0 +1,23 @@
+README.md
+  s_e1c7cab59bb8d2::t_b0ebef3598e7b9 57
+apps/daemon/src/LocalApi.ts
+  s_e1c7cab59bb8d2::t_fd0b849f4ad190 49
+docs/spec.md
+  s_e1c7cab59bb8d2::t_6f3c486ef913ec 305
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "eadf96e514b90844e5663830bfe9dd0f2196f00e",
+  "prompts": {},
+  "sessions": {
+    "s_e1c7cab59bb8d2": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "ca1751d5-abd5-4605-9d72-5e46577aaf4f",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    }
+  }
+}
