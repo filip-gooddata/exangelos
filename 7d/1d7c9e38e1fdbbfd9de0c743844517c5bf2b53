@@ -1,0 +1,59 @@
+adapters/daemon-client/src/Lock.ts
+  s_2326663597e36e::t_1e13179c4d19f5 14,18-24
+adapters/daemon-client/src/index.ts
+  s_2326663597e36e::t_1549abdae01263 1
+adapters/local-api/package.json
+  s_2326663597e36e::t_ef75d7fb830f0e 14
+adapters/local-api/src/Access.ts
+  s_2326663597e36e::t_d835386e38f21f 14,57
+adapters/local-api/src/Server.ts
+  s_2326663597e36e::t_00768bc1e43870 32
+adapters/local-api/src/Token.ts
+  s_2326663597e36e::t_d01db322ba49e2 1,36,39,42-51,57,59
+adapters/local-api/test/Access.test.ts
+  s_2326663597e36e::t_813fd1725add94 11,49
+adapters/local-api/test/Token.test.ts
+  s_2326663597e36e::t_3cda6641e8e640 22-23,28,71,75
+apps/cli/test/localApi.test.ts
+  s_2326663597e36e::t_5358e18a9064dd 53-54
+apps/daemon/test/LocalApi.test.ts
+  s_2326663597e36e::t_781f1306c5686b 161,186
+packages/application/src/connectors/ConnectorSupervisor.ts
+  s_2326663597e36e::t_6446523b1b7e66 447,449-450
+packages/application/src/seam/SubscriptionIntake.ts
+  s_2326663597e36e::t_f88e8c346da75c 42
+packages/application/src/subscriptions/daemon/Intake.ts
+  s_2326663597e36e::t_8a94101c2b95e4 325
+packages/application/src/testing/SubscriptionIntakeFake.ts
+  s_2326663597e36e::t_000e5712cbc51c 50
+packages/application/test/connectors/supervision.test.ts
+  s_2326663597e36e::t_d41b746f889b87 90
+packages/domain/src/Settings.ts
+  s_2326663597e36e::t_aaaf442af84ab5 16-25
+pnpm-lock.yaml
+  s_30c9c6191e83dd::t_a7e8b6cdf210ae 404-406
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "7d1d7c9e38e1fdbbfd9de0c743844517c5bf2b53",
+  "prompts": {},
+  "sessions": {
+    "s_2326663597e36e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a273d6-a84f-7ec1-8ad8-e7cfadb22422",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    },
+    "s_30c9c6191e83dd": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "42f2e455-c864-45d6-8946-e61ed3daac8e",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    }
+  }
+}
