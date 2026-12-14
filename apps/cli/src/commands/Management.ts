@@ -317,7 +317,10 @@ const localApi = Command.make("local-api", {}, () =>
     const work = Effect.gen(function*() {
       const settings = yield* client.GetSettings()
       if (settings.localApiPort === undefined) return { enabled: false } as const
-      const token = yield* Token.read(paths.localApiTokenFile).pipe(Effect.orElseSucceed(() => Option.none<string>()))
+      const token = yield* Token.read(paths.localApiTokenFile).pipe(
+        Effect.provide(Token.system(process.platform)),
+        Effect.orElseSucceed(() => Option.none<string>())
+      )
       return {
         enabled: true,
         url: `http://127.0.0.1:${settings.localApiPort}`,

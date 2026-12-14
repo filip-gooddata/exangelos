@@ -53,14 +53,14 @@ export interface Running {
 
 export const start = (
   dir: string,
-  options: Partial<Choices> & { readonly officialConnectors?: ReadonlyArray<unknown>; readonly releaseUrl?: string } = {}
+  options: Partial<Choices> & { readonly officialConnectors?: ReadonlyArray<unknown>; readonly releaseUrl?: string; readonly credentials?: typeof credentials } = {}
 ): Effect.Effect<Running, never, Scope.Scope> =>
   Effect.gen(function*() {
     const paths = Paths.layer.pipe(
       Layer.provide(ConfigProvider.layer(ConfigProvider.fromEnvRecord({ EXANGELOS_HOME: dir }))),
       Layer.orDie
     )
-    const platform = Layer.mergeAll(BunServices.layer, paths, credentials)
+    const platform = Layer.mergeAll(BunServices.layer, paths, options.credentials ?? credentials)
     const { socketPath } = yield* Effect.provide(Paths.Paths, paths)
     const daemon = Daemon.layer({
       ...fakes,

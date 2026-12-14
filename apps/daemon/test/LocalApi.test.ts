@@ -5,6 +5,7 @@ import { BunServices } from "@effect/platform-bun"
 import { describe, expect, it } from "@effect/vitest"
 import { Duration, Effect, Layer, Option, Schema } from "effect"
 import { Ids, type Session, Subscription } from "@exangelos/domain"
+import { memoryKeychain } from "@exangelos/local-api/testing"
 import { Token } from "@exangelos/local-api"
 import { credentials, eventually, home, installTemplate, start } from "./support.ts"
 
@@ -239,6 +240,20 @@ describe("Local API", () => {
         Effect.promise(() => fetch(url(port, listing(ours)), { headers: bearer(token) }))
       )
       expect(response.status).toBe(200)
+    }).pipe(Effect.scoped), 60_000)
+
+  it.live("keeps the socket and legacy token when credential storage fails", () =>
+    Effect.gen(function*() {
+      const dir = yield* home
+      const port = yield* freePort
+      const file = Path.join(dir, "local-api-token")
+      const original = Buffer.alloc(32, 4).toString("base64url")
+      yield* Effect.promise(() => Fs.writeFile(file, original, { mode: 0o600 }))
+      yield* configure(dir, { localApiPort: port })
+      const running = yield* start(dir, { credentials: memoryKeychain(undefined, true) })
+      expect((yield* running.client.GetSettings()).localApiPort).toBe(port)
+      expect(yield* Effect.promise(() => Fs.readFile(file, "utf8"))).toBe(original)
+      expect(yield* Effect.promise(() => fetch(url(port, listing(ours))).then(() => false, () => true))).toBe(true)
     }).pipe(Effect.scoped), 60_000)
 
   it.live("still serves the socket when the port is already taken", () =>

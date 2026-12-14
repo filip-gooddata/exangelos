@@ -197,6 +197,7 @@ export const run = (
       : DaemonClient.layer({ path: socket.path, session: SessionHeaders.detect(socket.env ?? {}) })
     const environment = Layer.mergeAll(
       FileSystem.layerNoop({
+        realPath: (path) => Effect.sync(() => fs.realpathSync(path)),
         readFileString: (path) => Effect.sync(() => fs.readFileSync(path, "utf8")),
         stat: (path) =>
           fs.existsSync(path)

@@ -83,7 +83,7 @@ export const layer = Layer.effectDiscard(
     const settings = yield* (yield* SettingsStore.SettingsStore).read
     const port = settings.localApiPort
     if (port === undefined) return
-    const token = yield* Token.ensure((yield* Paths.Paths).localApiTokenFile)
+    const token = yield* Token.ensure((yield* Paths.Paths).localApiTokenFile).pipe(Effect.provide(Token.system(process.platform)))
     Secrets.register([token])
     const origins = settings.localApiOrigins ?? Settings.defaultLocalApiOrigins
     yield* Server.serve({ port, origins, token }, routes)
