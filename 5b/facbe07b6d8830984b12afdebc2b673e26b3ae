@@ -1,0 +1,21 @@
+apps/daemon/src/LocalApi.ts
+  s_22f84a037084e5::t_ae7b34b055745c 220-226
+apps/daemon/test/LocalApiControl.test.ts
+  s_22f84a037084e5::t_d6f8687f6f4c93 297-334
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "5bfacbe07b6d8830984b12afdebc2b673e26b3ae",
+  "prompts": {},
+  "sessions": {
+    "s_22f84a037084e5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2741a-f810-7351-822b-ff00447e670b",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    }
+  }
+}
