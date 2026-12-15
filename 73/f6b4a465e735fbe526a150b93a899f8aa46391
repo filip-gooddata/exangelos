@@ -1,0 +1,141 @@
+apps/tray/src/view/Facts.ts
+  s_a615d9d37f94bd::t_57e111d5f44ebd 113,142-148,274-290,292-355
+apps/tray/src/view/Main.css
+  s_a615d9d37f94bd::t_b338baf5830971 360-367,446-447,456
+apps/tray/src/view/MainGraph.ts
+  s_a615d9d37f94bd::t_92d9b17e39b40d 112-114,294-295,297,309-312,324
+apps/tray/test/Facts.test.ts
+  s_a615d9d37f94bd::t_5efee119ce9c8f 3,17-110
+apps/tray/test/PanelView.test.ts
+  s_a615d9d37f94bd::t_184b099b470444 94-125,178-179
+connectors/slack/README.md
+  s_bc286ea291320c::t_a6b811c2506a25 145-149
+connectors/slack/connector.json
+  s_f10c3f8a4e337e::t_1b86edcf717cb9 3
+connectors/slack/direct/observation.py
+  s_d1d47f281a6ee0::t_f8bd7a311bf006 281-292
+connectors/slack/direct/setup.py
+  s_54a7d4b4e3dd16::t_09ebe6d64d59eb 130,201,212,215,248-249,251,267,281,299,310,326,335-337,343-344,356-357,395-399,403-406,409-410,414-419
+connectors/slack/direct/source.py
+  s_8ee85fba282a3c::t_e12ea4d9e9b815 55,191-194,196
+connectors/slack/direct/test_setup.py
+  s_a615d9d37f94bd::t_984ba96b0e6dc7 21-24,61-62,99-120,209,221,226-228,239-248,269,278,289,372,383,413,487
+connectors/slack/src/Slack.ts
+  s_54a7d4b4e3dd16::t_e965c3805db133 37,52,54,61,87,90-93
+connectors/slack/src/Source.ts
+  s_54a7d4b4e3dd16::t_aaf0e37dc5495d 28
+connectors/slack/test/Setup.test.ts
+  s_d1d47f281a6ee0::t_0363dd04a71463 13-15,37,39-45,48
+connectors/teams/README.md
+  s_bc286ea291320c::t_db9d556be2c057 35-36
+connectors/teams/connector.json
+  s_f10c3f8a4e337e::t_97f287c25dbfa2 3
+connectors/teams/runtime/bridge.py
+  s_a615d9d37f94bd::t_d0afc39cd04481 224,255,266,274-275,338,395-398,475-476,478-480,532,535-539,563-564,569-570,574-576,580-586
+connectors/teams/runtime/test_portable.py
+  s_a615d9d37f94bd::t_8350895c5a7fab 220-225,234-238,308,363-390
+connectors/teams/src/Source.ts
+  s_54a7d4b4e3dd16::t_dc040835489e85 10,21
+connectors/teams/src/Teams.ts
+  s_54a7d4b4e3dd16::t_2f6954c699b643 34,68-72,77-80
+connectors/teams/test/Teams.test.ts
+  s_d1d47f281a6ee0::t_c8aeb4ad0a332d 30-33,53-58
+connectors/teams/validation/native_cache.py
+  s_a1d923f5683f8c::t_5e1334b047e9f9 296,304-309,323-329
+packages/application/src/connectors/ConnectorSupervisor.ts
+  s_a615d9d37f94bd::t_91fa1603587de6 1,26-29,86,324-330,332-338,341-396,917-920
+packages/application/src/connectors/layerConnectorAccess.ts
+  s_a615d9d37f94bd::t_52910f23c4e61b 308-309,315
+packages/application/src/ports/ConnectorRuntime.ts
+  s_a615d9d37f94bd::t_545ca838b33224 30
+packages/application/src/seam/ConnectorAccess.ts
+  s_a615d9d37f94bd::t_4d142ad6501ce0 10,50
+packages/application/src/subscriptions/useCases/read.ts
+  s_a615d9d37f94bd::t_86963ea222dc19 11-16,27-29,33-34,39
+packages/application/src/subscriptions/useCases/subscribe.ts
+  s_a615d9d37f94bd::t_dbdc7215378035 63
+packages/application/src/subscriptions/useCases/update.ts
+  s_a615d9d37f94bd::t_db4a7767583164 43,56-58
+packages/application/src/testing/ConnectorAccessFake.ts
+  s_a615d9d37f94bd::t_fd312d92f8a9b5 56
+packages/application/test/connectors/supervision.test.ts
+  s_a615d9d37f94bd::t_8d2fcef918dc76 45-122
+packages/application/test/subscriptions/useCases/useCases.test.ts
+  s_a615d9d37f94bd::t_3e695791614874 400-438
+packages/connector-sdk/src/Connector.ts
+  s_a615d9d37f94bd::t_c642e9153ccfff 97,207-208
+packages/connector-sdk/test/Connector.test.ts
+  s_a615d9d37f94bd::t_a02085ee2410a0 75,140
+packages/contracts/src/ConnectorProtocol.ts
+  s_a615d9d37f94bd::t_d153e19e33371d 30
+packages/domain/src/Lifecycle.ts
+  s_a615d9d37f94bd::t_463af8b904bd05 22,45
+packages/domain/src/Subscribe.ts
+  s_a615d9d37f94bd::t_9b6c0d76faf5ae 79,112
+packages/domain/src/Subscription.ts
+  s_a615d9d37f94bd::t_ea791ed0bddd10 36
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "73f6b4a465e735fbe526a150b93a899f8aa46391",
+  "prompts": {},
+  "sessions": {
+    "s_54a7d4b4e3dd16": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2795a-9288-7c11-9004-a973f707f703",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    },
+    "s_8ee85fba282a3c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27939-57d0-7080-a88a-4488d2bd737d",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    },
+    "s_a1d923f5683f8c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a273e6-7e38-7713-af65-208b9234a39a",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    },
+    "s_a615d9d37f94bd": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27930-6dda-7a22-a01c-431cc1aa8982",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    },
+    "s_bc286ea291320c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27936-9338-76d0-885b-670257697abf",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    },
+    "s_d1d47f281a6ee0": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25b93-3d37-7c41-ba87-134518c02b72",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    },
+    "s_f10c3f8a4e337e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a279ac-c21f-74c2-92e0-fef30c50132a",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    }
+  }
+}
