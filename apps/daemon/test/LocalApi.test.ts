@@ -4,10 +4,10 @@ import * as Path from "node:path"
 import { BunServices } from "@effect/platform-bun"
 import { describe, expect, it } from "@effect/vitest"
 import { Duration, Effect, Layer, Option, Schema } from "effect"
-import { Ids, type Session, Subscription } from "@exangelos/domain"
+import { type Connector, Ids, type Session, Subscription } from "@exangelos/domain"
 import { memoryKeychain } from "@exangelos/local-api/testing"
 import { Token } from "@exangelos/local-api"
-import { credentials, eventually, home, installTemplate, start } from "./support.ts"
+import { bundledConnector, credentials, eventually, home, install, installTemplate, start } from "./support.ts"
 
 const template = Ids.ConnectorName.make("template")
 const ours: Session.Session = { harness: "t3", sessionId: "local-api-ours" }
@@ -44,6 +44,22 @@ const subscribe = (client: { readonly Subscribe: (payload: any) => Effect.Effect
     target: { _tag: "Session", session },
     similarOk: []
   })
+
+interface Snapshot {
+  readonly subscriptions: ReadonlyArray<{
+    readonly id: string
+    readonly ackedThrough: number
+    readonly subject: string
+    readonly displayName?: string
+    readonly icon?: Connector.Icon
+  }>
+}
+
+const parseFrame = (frame: string | undefined): Snapshot => {
+  const [event, data] = (frame ?? "").split("\n")
+  expect(event).toBe("event: subscriptions")
+  return JSON.parse(data!.slice("data: ".length)) as Snapshot
+}
 
 const sseFrames = (response: Response) => {
   const reader = response.body!.getReader()
@@ -105,12 +121,15 @@ describe("Local API", () => {
           const response = yield* Effect.promise(() => fetch(url(port, listing(ours)), { headers: bearer(token) }))
           expect(response.status).toBe(200)
           expect(response.headers.get("content-type")).toContain("application/json")
-          const received = yield* Effect.promise(() => response.json() as Promise<{ subscriptions: Array<{ id: string }> }>)
-          const expected = { subscriptions: encodeListed(yield* reader.List({ all: false })) }
-          return JSON.stringify(received) === JSON.stringify(expected) ? received : yield* Effect.fail("lists differ" as const)
+          const received = yield* Effect.promise(() => response.json() as Promise<Snapshot>)
+          const rows = received.subscriptions.map(({ displayName, icon, ...subscription }) => subscription)
+          const expected = encodeListed(yield* reader.List({ all: false }))
+          return JSON.stringify(rows) === JSON.stringify(expected) ? received : yield* Effect.fail("lists differ" as const)
         })
       )
-      expect(body.subscriptions.map((subscription) => subscription.id)).toEqual([mine.id])
+      expect(body.subscriptions.map(({ id, displayName }) => ({ id, displayName }))).toEqual([
+        { id: mine.id, displayName: "1 ticks" }
+      ])
 
       const missing = yield* Effect.promise(() => fetch(url(port, listing(ours))))
       expect(missing.status).toBe(401)
@@ -280,22 +299,90 @@ describe("Local API", () => {
       expect(response.status).toBe(200)
       expect(response.headers.get("content-type")).toContain("text/event-stream")
       const frames = sseFrames(response)
-      const parse = (frame: string | undefined) => {
-        const [event, data] = (frame ?? "").split("\n")
-        expect(event).toBe("event: subscriptions")
-        return JSON.parse(data!.slice("data: ".length)) as { subscriptions: Array<{ id: string; ackedThrough: number }> }
-      }
-      const first = parse(yield* Effect.promise(() => frames.next()))
+      const first = parseFrame(yield* Effect.promise(() => frames.next()))
       expect(first.subscriptions.map((subscription) => subscription.id)).toEqual([mine.id])
       expect(first.subscriptions[0]!.ackedThrough).toBe(0)
 
       yield* owner.Ack({ id: mine.id, through: event!.number })
-      const second = parse(yield* Effect.promise(() => frames.next()))
+      const second = parseFrame(yield* Effect.promise(() => frames.next()))
       expect(second.subscriptions[0]!.ackedThrough).toBe(event!.number)
 
       const ended = Effect.promise(() => frames.next())
       yield* running.stop
       expect(yield* ended.pipe(Effect.timeout(Duration.seconds(10)))).toBeUndefined()
+    }).pipe(Effect.scoped), 90_000)
+
+  it.live("serves safe labels and streams artwork from the tray cache as it arrives and is removed", () =>
+    Effect.gen(function*() {
+      const dir = yield* home
+      const port = yield* freePort
+      yield* configure(dir, { localApiPort: port })
+      const running = yield* start(dir)
+      const token = yield* tokenOf(dir)
+      const owner = yield* running.as(ours)
+      const fixture = Path.join(import.meta.dirname, "fixtures/localApiProbe.ts")
+      const secret = "fixture-credential-1234"
+      const cachePath = "/fixture/private-cache"
+      const hash = "a".repeat(64)
+      const setups = [
+        { name: "slack", subject: `slack:${hash}`, label: `#fixture\nupdates\u202e ${secret}` },
+        { name: "teams", subject: `teams:${hash}`, label: "Fixture project chat" },
+        { name: "jira", subject: "issue:OLD-42", label: "OLD-42", renamed: "issue:NEW-42" },
+        { name: "github-pr", subject: "fixture/project#17", label: "Pull request fixture/project#17" }
+      ]
+      const subscriptions = yield* Effect.forEach(setups, ({ name, ...parameters }) =>
+        Effect.gen(function*() {
+          const source = yield* bundledConnector(fixture, Path.join(dir, "sources"), name)
+          const connector = yield* install(running.client, source, { token: secret, cachePath })
+          return yield* owner.Subscribe({
+            connector: connector.name, parameters, intent: "Watch fixture", target: { _tag: "Session", session: ours }, similarOk: []
+          })
+        }), { concurrency: "unbounded" })
+      yield* owner.Subscribe({
+        connector: Ids.ConnectorName.make("teams"), parameters: { subject: `teams:${"b".repeat(64)}`, label: `scope-${hash}` },
+        intent: "Watch an unnamed fixture chat", target: { _tag: "Session", session: ours }, similarOk: []
+      })
+      const request = (path: string) => Effect.promise(() => fetch(url(port, path), { headers: bearer(token) }))
+      const names = ["#fixture updates [redacted]", "Fixture project chat", "NEW-42", "Pull request fixture/project#17"]
+      const checkNames = (body: Snapshot) => {
+        for (const [index, subscription] of subscriptions.entries()) {
+          expect(body.subscriptions.find(({ id }) => id === subscription.id)).toMatchObject({
+            subject: setups[index]!.subject,
+            displayName: names[index]
+          })
+        }
+        expect(body.subscriptions.find(({ subject }) => subject === `teams:${"b".repeat(64)}`)?.displayName).toBe("Teams conversation")
+      }
+      const readList = Effect.flatMap(request(listing(ours)), (response) => Effect.promise(() => response.text()))
+      const before = yield* eventually(Effect.filterOrFail(readList, (text) => text.includes('"displayName":"NEW-42"')))
+      expect(before).not.toContain(secret)
+      expect(before).not.toContain(token)
+      expect(before).not.toContain(cachePath)
+      checkNames(JSON.parse(before) as Snapshot)
+      const frames = sseFrames(yield* request(streaming(ours)))
+      yield* Effect.addFinalizer(() => Effect.promise(() => frames.cancel()))
+      const next = Effect.promise(() => frames.next()).pipe(Effect.timeout(Duration.seconds(10)))
+      const initial = parseFrame(yield* next)
+      checkNames(initial)
+      expect(initial.subscriptions.every(({ icon }) => icon === undefined)).toBe(true)
+
+      const file = Path.resolve(import.meta.dirname, "../../../connectors/template/icon.svg")
+      const bytes = yield* Effect.promise(() => Fs.readFile(file))
+      yield* Effect.promise(() => Fs.writeFile(Path.join(dir, "slack-icon.svg"), bytes))
+      const updated = parseFrame(yield* next)
+      const expected = { mediaType: "image/svg+xml", data: bytes.toString("base64") }
+      expect(updated.subscriptions.filter(({ icon }) => icon !== undefined).map(({ id, icon }) => ({ id, icon }))).toEqual([
+        { id: subscriptions[0]!.id, icon: expected }
+      ])
+      const tray = yield* running.client.ListConnectors()
+      expect(tray.find(({ name }) => name === "slack")?.icon).toEqual(expected)
+      expect(JSON.parse(yield* readList)).toEqual(updated)
+      expect(yield* Effect.promise(() => Fs.readFile(Path.join(dir, "slack-icon-requests"), "utf8"))).toBe("requested\n")
+
+      yield* running.client.RemoveConnector({ name: Ids.ConnectorName.make("slack") })
+      const removed = parseFrame(yield* next)
+      expect(removed.subscriptions.find(({ id }) => id === subscriptions[0]!.id)?.icon).toBeUndefined()
+      checkNames(removed)
     }).pipe(Effect.scoped), 90_000)
 
   it.live("keeps the same token across a restart", () =>

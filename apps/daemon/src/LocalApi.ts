@@ -1,5 +1,6 @@
 import {
   ConnectorAccess,
+  ConnectorSupervisor,
   SettingsStore,
   SubscriptionRepository,
   SubscriptionSignals,
@@ -12,7 +13,7 @@ import { Paths } from "@exangelos/paths"
 import { Cause, Duration, Effect, Layer, Option, Schema, Stream } from "effect"
 import { HttpServerResponse } from "effect/http"
 
-const encodeListed = Schema.encodeSync(Schema.toCodecJson(Schema.Array(Subscription.Listed)))
+const encodeListed = Schema.encodeSync(Schema.toCodecJson(Subscription.Listed))
 const decodeSession = Schema.decodeUnknownOption(Session.Session)
 
 const sessionOf = (url: URL): Option.Option<Session.Session> => {
@@ -30,11 +31,41 @@ const invalidSession = () =>
     "Give harness (t3, claude-code or codex) and session, each once and not empty."
   )
 
+const opaqueConversation = /^(?:(?:slack|teams):|scope-)?[a-f0-9]{64}$/i
+const jiraIssue = /^issue:([A-Z][A-Z0-9_]*-[1-9][0-9]*)$/
+const displayNameLimit = 160
+
+const nameOf = (subscription: Subscription.Listed): string | undefined => {
+  const { connector, label, renamed, subject } = subscription
+  const issue = connector === "jira" ? jiraIssue.exec(renamed ?? subject)?.[1] : undefined
+  const text = Redact.sanitise(issue ?? label).replace(/[\p{Cc}\p{Bidi_Control}\s]+/gu, " ").trim()
+  if (connector === "slack" || connector === "teams") {
+    if (text === "" || opaqueConversation.test(text)) return connector === "slack" ? "Slack conversation" : "Teams conversation"
+  }
+  if (text === "") return undefined
+  const characters = Array.from(text)
+  return characters.length <= displayNameLimit ? text : `${characters.slice(0, displayNameLimit - 1).join("")}…`
+}
+
 const snapshot = (session: Session.Session) =>
-  Effect.map(
-    Subscriptions.list({ _tag: "Session", session }, { all: false }),
-    (subscriptions) => JSON.stringify({ subscriptions: encodeListed(subscriptions) })
-  )
+  Effect.gen(function*() {
+    const supervisor = yield* ConnectorSupervisor.ConnectorSupervisor
+    const listed = yield* Subscriptions.list({ _tag: "Session", session }, { all: false })
+    const artwork = new Set<object>()
+    const subscriptions = listed.map((subscription) => {
+      const displayName = nameOf(subscription)
+      const icon = supervisor.icon(subscription.connector)
+      if (icon !== undefined) artwork.add(icon)
+      return { ...(encodeListed(subscription) as Schema.JsonObject), displayName, icon }
+    })
+    const secrets = Secrets.values()
+    return JSON.stringify({ subscriptions }, function(this: object, _key, value: unknown) {
+      // Redact known secrets echoed in stored metadata while leaving validated artwork intact.
+      return typeof value === "string" && !artwork.has(this)
+        ? Redact.redactText(value, secrets)
+        : value
+    })
+  })
 
 const frame = (json: string) => `event: subscriptions\ndata: ${json}\n\n`
 const keepAliveFrame = ": keep-alive\n\n"
@@ -44,8 +75,9 @@ const burst = Duration.millis(100)
 const changes = (session: Session.Session, stopping: Effect.Effect<void>) =>
   Stream.unwrap(Effect.gen(function*() {
     const listening = yield* (yield* SubscriptionSignals).listenAll
+    const nextIconChange = yield* (yield* ConnectorSupervisor.ConnectorSupervisor).listenForIconChanges
     const first = yield* snapshot(session)
-    const later = Stream.fromEffectRepeat(listening.next).pipe(
+    const later = Stream.merge(Stream.fromEffectRepeat(listening.next), Stream.fromEffectRepeat(nextIconChange)).pipe(
       Stream.buffer({ capacity: 1, strategy: "sliding" }),
       Stream.groupedWithin(1024, burst),
       Stream.mapEffect(() => snapshot(session))
@@ -70,7 +102,7 @@ export const routes = (url: URL, stopping: Effect.Effect<void>) =>
       return HttpServerResponse.text(yield* snapshot(session.value), { contentType: "application/json" })
     }
     const context = yield* Effect.context<
-      ConnectorAccess.ConnectorAccess | SubscriptionRepository.SubscriptionRepository | SubscriptionSignals
+      ConnectorAccess.ConnectorAccess | ConnectorSupervisor.ConnectorSupervisor | SubscriptionRepository.SubscriptionRepository | SubscriptionSignals
     >()
     return HttpServerResponse.stream(
       Stream.provideContext(changes(session.value, stopping), context),

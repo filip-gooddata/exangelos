@@ -1,4 +1,4 @@
-import { Cause, Context, DateTime, Deferred, Duration, Effect, Fiber, FiberMap, Layer, Option, Redacted, Ref, Semaphore, Stream } from "effect"
+import { Cause, Context, DateTime, Deferred, Duration, Effect, Fiber, FiberMap, Layer, Option, PubSub, Redacted, Ref, type Scope, Semaphore, Stream } from "effect"
 import { Catalogue, Ids, Connector, ConnectorRules, Refusal, Settings } from "@exangelos/domain"
 import type { Event } from "@exangelos/domain"
 import { AlertSink } from "../ports/AlertSink.ts"
@@ -76,6 +76,9 @@ export class ConnectorSupervisor extends Context.Service<ConnectorSupervisor, {
   readonly ready: (name: Ids.ConnectorName) => Effect.Effect<ConnectorProcess, Refusal.ConnectorUnavailable>
   /** The connector's status with the logo its latest process served, kept while it is down. */
   readonly status: (connector: Connector.Connector) => Connector.Status
+  /** The same cached artwork as `status`, without the connector's other metadata. */
+  readonly icon: (name: Ids.ConnectorName) => Connector.Icon | undefined
+  readonly listenForIconChanges: Effect.Effect<Effect.Effect<void>, never, Scope.Scope>
   readonly watch: (subscription: Ids.SubscriptionId) => Effect.Effect<void>
   readonly unwatch: (subscription: Ids.SubscriptionId) => Effect.Effect<void>
   readonly rewatch: (subscription: Ids.SubscriptionId) => Effect.Effect<void>
@@ -156,9 +159,18 @@ export const layerConnectorSupervisor: Layer.Layer<
     Option.map(Option.fromUndefinedOr(observationFailures.get(id)), ({ category, reason, since }) => ({ category, reason, since }))
   /** The logo each connector's latest process served. A new process replaces it; a removal drops it. */
   const icons = new Map<Ids.ConnectorName, Connector.Icon>()
+  const iconChanges = yield* PubSub.sliding<void>(1)
+  const icon = (name: Ids.ConnectorName) => icons.get(name)
+  const setIcon = (name: Ids.ConnectorName, next: Connector.Icon | undefined) => Effect.suspend(() => {
+    const previous = icon(name)
+    if (previous?.mediaType === next?.mediaType && previous?.data === next?.data) return Effect.void
+    if (next === undefined) icons.delete(name)
+    else icons.set(name, next)
+    return Effect.asVoid(PubSub.publish(iconChanges, undefined))
+  }).pipe(Effect.uninterruptible)
   const status = (connector: Connector.Connector): Connector.Status => {
-    const icon = icons.get(connector.name)
-    const shown: Connector.Status = icon === undefined ? connector : { ...connector, icon }
+    const artwork = icon(connector.name)
+    const shown: Connector.Status = artwork === undefined ? connector : { ...connector, icon: artwork }
     const failures = Array.from(observationFailures.values()).filter((failure) => failure.name === connector.name)
     if (failures.length === 0) return shown
     return {
@@ -479,12 +491,7 @@ export const layerConnectorSupervisor: Layer.Layer<
   const fetchIcon = (name: Ids.ConnectorName, process: ConnectorProcess) =>
     process.icon.pipe(
       Effect.timeout(iconTimeout),
-      Effect.flatMap((served) =>
-        Effect.andThen(
-          Effect.sync(() => Option.isSome(served) ? icons.set(name, served.value) : icons.delete(name)),
-          signal
-        )
-      ),
+      Effect.flatMap((served) => Effect.andThen(setIcon(name, Option.getOrUndefined(served)), signal)),
       Effect.catch((error) => Effect.logWarning(`Connector ${name} did not serve its icon; keeping the last one`, Cause.fail(error)))
     )
 
@@ -727,7 +734,7 @@ export const layerConnectorSupervisor: Layer.Layer<
         })
         yield* connectors.remove(name, { ...change, detail: `${removedPrefix}${DateTime.formatIso(since)}; ${problem}` })
         yield* FiberMap.remove(timers, name)
-        icons.delete(name)
+        yield* setIcon(name, undefined)
         yield* closeStreams(name)
         yield* intake.connectorRemoved(name, since, problem)
         yield* reportRemovedAfter(name, since, problem)
@@ -815,6 +822,8 @@ export const layerConnectorSupervisor: Layer.Layer<
     reconfigure,
     ready,
     status,
+    icon,
+    listenForIconChanges: Effect.map(PubSub.subscribe(iconChanges), (subscription) => PubSub.take(subscription)),
     watch: openStream,
     unwatch,
     rewatch,
