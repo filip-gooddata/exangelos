@@ -1,0 +1,41 @@
+apps/daemon/src/LocalApi.ts
+  s_d1d47f281a6ee0::t_bdc0e99d40fac9 169,210,213,261
+apps/daemon/test/LocalApi.test.ts
+  s_fc386191b22657::t_d452e99fc84c70 318-351,368,391
+apps/daemon/test/LocalApiControl.test.ts
+  s_fc386191b22657::t_226b1c83a92e57 347-369
+apps/daemon/test/fixtures/localApiProbe.ts
+  s_fc386191b22657::t_0fa0f0381aff5d 15-16,24-28
+apps/daemon/test/fixtures/rejectingConnector.ts
+  s_fc386191b22657::t_366b534b982629 17
+docs/spec.md
+  s_d1d47f281a6ee0::t_361a15a6d12636 307-308
+packages/application/src/connectors/ConnectorSupervisor.ts
+  s_d1d47f281a6ee0::t_5ea42d2522fe09 85,168-169,176,348,371,392-393,399-402,927
+packages/domain/src/ConnectorRules.ts
+  s_d1d47f281a6ee0::t_38d0a11744644b 8-12,16-17,20
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "475460051bbd3e0068320b2c08e3394d5a68c130",
+  "prompts": {},
+  "sessions": {
+    "s_d1d47f281a6ee0": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25b93-3d37-7c41-ba87-134518c02b72",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    },
+    "s_fc386191b22657": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a274f7-5901-7a82-a0b0-bb268b42c3c4",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    }
+  }
+}
