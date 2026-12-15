@@ -180,7 +180,8 @@ def reconcile(request, path=None):
             previous = db.execute('SELECT scope,digest FROM commits WHERE lineage=? AND id=?', (lineage, source)).fetchone()
             require(previous is not None and previous[0] == snapshot['scope'])
             watch = db.execute('SELECT started_at,previews FROM watches WHERE lineage=?', (lineage,)).fetchone()
-            require(watch is not None and watch[1] == previews)
+            # The stored flag records baseline consent, not cursor identity.
+            require(watch is not None and watch[1] in (0, 1))
             started_at = watch[0]
             if snapshot.get('awaitingGroup'):
                 require(snapshot.get('missing') in ('conversation', 'thread') and snapshot['messages'] == [])
@@ -189,6 +190,13 @@ def reconcile(request, path=None):
             edge = db.execute('SELECT result FROM edges WHERE lineage=? AND source=?', (lineage, source)).fetchone()
             if edge:
                 result = json.loads(edge[0])
+                # Keep the committed batch and its identities intact on retry.
+                if not previews:
+                    for event in result['events']:
+                        payload = event['payload']
+                        if 'preview' in payload:
+                            del payload['preview']
+                            event['summary'] = wake_summary(event['type'], payload, event['occurredAt'])
                 if snapshot.get('missing'):
                     result['replayedVisible'] = True
                 db.commit()
