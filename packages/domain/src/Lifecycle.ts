@@ -19,6 +19,7 @@ export interface NewSubscription {
   readonly connector: ConnectorName
   readonly parameters: Parameters
   readonly subject: string
+  readonly threadRootId?: string
   readonly label: string
   readonly intent: string
   readonly wakeTarget: Option.Option<Target>
@@ -41,6 +42,7 @@ export const create = (input: NewSubscription, now: DateTime.Utc, limits: Limits
     parameters: input.parameters,
     subject: input.subject,
     label: input.label,
+    ...(input.threadRootId === undefined ? {} : { threadRootId: input.threadRootId }),
     intent: input.intent,
     ...(Arr.isReadonlyArrayNonEmpty(eventTypes) ? { eventTypes } : {}),
     ...Option.match(input.wakeTarget, { onNone: () => ({}), onSome: (wakeTarget) => ({ wakeTarget }) }),

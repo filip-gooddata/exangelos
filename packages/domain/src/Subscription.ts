@@ -33,6 +33,7 @@ export const Subscription = Schema.Struct({
   connector: ConnectorName,
   parameters: Parameters,
   subject: Schema.NonEmptyString,
+  threadRootId: Schema.optionalKey(Schema.NonEmptyString),
   label: Schema.String,
   intent: Schema.NonEmptyString,
   eventTypes: Schema.optionalKey(Schema.NonEmptyArray(EventType)),

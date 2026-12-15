@@ -76,6 +76,7 @@ export interface Patch {
   readonly until?: DateTime.Utc
   readonly intent?: string
   readonly parameters?: Parameters
+  readonly threadRootId?: string
   readonly label?: string
   readonly outageWakes?: boolean
 }
@@ -108,6 +109,7 @@ export const update = (
       ...(patch.maxEvents === undefined ? {} : { maxEvents: patch.maxEvents }),
       ...(patch.until === undefined ? {} : { expiresAt: DateTime.min(patch.until, lifetimeEnd) }),
       ...(patch.parameters === undefined ? {} : { parameters: patch.parameters }),
+      ...(patch.threadRootId === undefined ? {} : { threadRootId: patch.threadRootId }),
       ...(patch.label === undefined ? {} : { label: patch.label }),
       ...(wantsOutageWakes ? { outageWakes: true } : {})
     }

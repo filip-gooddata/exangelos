@@ -217,8 +217,12 @@ class PortableTests(unittest.TestCase):
 
     def test_late_message_binds_containing_thread_and_preserves_hint(self):
         base = 'https://teams.microsoft.com/l/message/'+CHANNEL+'/'
-        watch = self.call(selection=base+'101', scope='replies')['scope']
-        wrong = self.call(selection=base+'101?parentMessageId=200', scope='replies')['scope']
+        pending = self.call(selection=base+'101', scope='replies')
+        hinted = self.call(selection=base+'101?parentMessageId=200', scope='replies')
+        self.assertNotIn('threadRootId', pending)
+        self.assertNotIn('threadRootId', hinted)
+        watch, wrong = pending['scope'], hinted['scope']
+        self.assertNotIn('threadRootId', self.call(selection='scope-'+watch))
         def snapshot(pin):
             return self.call('configured-snapshot', scope=pin, includeMessagePreview=False)
         self.assertEqual(snapshot(watch)['missing'], 'thread')
@@ -227,6 +231,11 @@ class PortableTests(unittest.TestCase):
         self.assertEqual(snapshot(wrong)['messages'], [])
         self.assertTrue(snapshot(wrong)['threadMismatch'])
         self.assertEqual(self.call(selection=base+'102',scope='replies')['scope'], watch)
+        self.assertEqual(self.call(selection=base+'102',scope='replies')['threadRootId'], '100')
+        self.assertEqual(self.call(selection='scope-'+watch)['threadRootId'], '100')
+        self.install(view([chain(CHANNEL, rows=[message(subject='New plan'),message('101')])]))
+        enriched = self.call(selection='scope-'+watch,includeMessagePreview=True)
+        self.assertEqual(enriched, {'scope':watch,'label':'New plan · Project Room','threadRootId':'100'})
         self.install(view([chain(CHANNEL, rows=[message('102')])]))
         self.assertEqual(len(snapshot(watch)['messages']), 1)
         self.assertEqual(self.call(selection='scope-'+watch)['scope'], watch)
@@ -296,6 +305,7 @@ class PortableTests(unittest.TestCase):
         self.assertEqual(read(bad)['messages'], [])
         self.install(view([chain(CHANNEL,'100',[message('101')]),chain(CHANNEL,'200',[message('202')])]))
         self.assertEqual(len(read(good)['messages']),2)
+        self.assertNotIn('threadRootId', self.call(selection='scope-'+good))
         self.assertEqual(self.call(selection=CHANNEL)['scope'], ordinary)
         self.assertTrue(read(bad)['threadMismatch'])
         self.assertEqual(read(bad)['messages'],[])
@@ -349,6 +359,34 @@ class PortableTests(unittest.TestCase):
         reply, = self.call('configured-snapshot',**args)['messages']
         self.assertIn('/101?',reply['permalink'])
         self.assertEqual(pin,self.call(selection=link.replace('/100?','/101?'),scope='replies')['scope'])
+
+    def test_thread_description_uses_visible_root_subject_only_with_previews(self):
+        root = message(properties={'subject':'Release plan','emotions':[]})
+        reply = message('101', content='Reply text')
+        self.install(view([chain(CHANNEL, rows=[root,reply])]))
+        link = 'https://teams.microsoft.com/l/message/'+CHANNEL+'/101?tenantId='+TENANT
+        fallback = self.call(selection=link,scope='replies')
+        self.assertEqual(fallback['threadRootId'], '100')
+        pin = 'scope-'+fallback['scope']
+        titled = dict(fallback,label='Release plan · Project Room')
+        self.assertEqual(self.call(selection=link,scope='replies',includeMessagePreview=True),titled)
+        self.assertEqual(self.call(selection=pin,includeMessagePreview=True),titled)
+        self.assertEqual(self.call(selection=pin,includeMessagePreview=False),fallback)
+        conversation = self.call(selection=link,scope='conversation',includeMessagePreview=True)
+        self.assertEqual(conversation['label'],'Project Room')
+        self.assertNotIn('threadRootId', conversation)
+        watch = self.call('configured-snapshot',scope=fallback['scope'],includeMessagePreview=True)
+        self.assertNotIn('threadTitle',watch)
+        self.assertNotIn('threadRootId',watch)
+        self.assertEqual([row['preview'] for row in watch['messages']],['Reply text'])
+
+        root['redacted'] = True
+        self.install(view([chain(CHANNEL, rows=[root,reply])]))
+        self.assertEqual(self.call(selection=pin,includeMessagePreview=True),fallback)
+        self.install(view([chain(CHANNEL, rows=[reply])]))
+        self.assertEqual(self.call(selection=pin,includeMessagePreview=True),fallback)
+        self.install(view([chain(CHANNEL, rows=[message(content='Plain root'),reply])]))
+        self.assertEqual(self.call(selection=pin,includeMessagePreview=True)['label'],'Plain root · Project Room')
 
     def test_compound_chain_with_dedupe_keys_and_malformed_peer_resumes(self):
         record = chain(CHANNEL)

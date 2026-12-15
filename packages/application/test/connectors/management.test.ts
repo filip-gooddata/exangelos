@@ -155,6 +155,87 @@ describe("configure", () => {
       expect(connector.configuration).toEqual({ _tag: "Missing" })
     })))
 
+  const outage = Effect.gen(function*() {
+    const runtime = yield* ConnectorRuntimeFake
+    let response: ConnectorRuntime.ConfigureAnswer = { _tag: "Accepted" }
+    yield* runtime.define(name("acme"), { catalogue: catalogue(hostAndToken), configure: () => response })
+    yield* (yield* ConnectorFilesFake).offer(source, installed("acme"))
+    const imported = yield* importConnector(you, source)
+    yield* enableConnector(you, name("acme"), imported.digest)
+    yield* settle
+    yield* configureConnector(you, name("acme"), { host: "github.com", token: "good" })
+    yield* activeSubscription("acme", "sub_one", "before-outage")
+    yield* (yield* ConnectorAccess.ConnectorAccess).watch("sub_one" as never)
+    yield* settle
+    response = { _tag: "Rejected", reason: "offline for good", retryable: true }
+    yield* Effect.flip(configureConnector(you, name("acme"), { token: "good" }))
+    yield* settle
+    expect((yield* connectorOf("acme")).configuration).toEqual({ _tag: "Rejected", reason: "offline for [secret]", retryable: true })
+    expect(yield* runtime.openStreams(name("acme"))).toBe(0)
+    expect(yield* (yield* AlertSinkFake).shown).not.toContainEqual(expect.objectContaining({ _tag: "CredentialsRejected" }))
+    return { runtime, reply: (next: ConnectorRuntime.ConfigureAnswer) => { response = next } }
+  })
+
+  it.effect("retries temporary configuration failures with backoff and reopens watches", () =>
+    withConnectors(Effect.gen(function*() {
+      const { runtime, reply } = yield* outage
+      yield* TestClock.adjust("1 second")
+      reply({ _tag: "Accepted" })
+      yield* TestClock.adjust("1 second")
+      expect(yield* runtime.openStreams(name("acme"))).toBe(0)
+      yield* TestClock.adjust("1 second")
+      yield* settle
+      expect((yield* connectorOf("acme")).configuration).toEqual({ _tag: "Set" })
+      expect(yield* runtime.openStreams(name("acme"))).toBe(1)
+      expect((yield* runtime.watches(name("acme"))).at(-1)?.cursor).toBe("before-outage")
+      expect(yield* runtime.configured(name("acme"))).toHaveLength(4)
+    })))
+
+  it.effect("retries a failed startup check after the original process exits", () =>
+    withConnectors(Effect.gen(function*() {
+      const { runtime, reply } = yield* outage
+      yield* runtime.crash(name("acme"), "lost process")
+      yield* settle
+      yield* TestClock.adjust("1 second")
+      yield* settle
+      expect((yield* connectorOf("acme")).configuration).toMatchObject({ _tag: "Rejected", retryable: true })
+      reply({ _tag: "Accepted" })
+      yield* TestClock.adjust("1 second")
+      yield* settle
+      expect(yield* runtime.openStreams(name("acme"))).toBe(1)
+    })))
+
+  it.effect("waits at least as long as the source requests", () =>
+    withConnectors(Effect.gen(function*() {
+      const { runtime, reply } = yield* outage
+      reply({ _tag: "Rejected", reason: "rate limited", retryable: true, retryAfterSeconds: 70 })
+      yield* TestClock.adjust("1 second")
+      reply({ _tag: "Accepted" })
+      yield* TestClock.adjust("69 seconds")
+      expect(yield* runtime.openStreams(name("acme"))).toBe(0)
+      yield* TestClock.adjust("1 second")
+      yield* settle
+      expect(yield* runtime.openStreams(name("acme"))).toBe(1)
+    })))
+
+  it.effect("alerts and stops retrying when the source rejects credentials after an outage", () =>
+    withConnectors(Effect.gen(function*() {
+      const { runtime, reply } = yield* outage
+      reply({ _tag: "Rejected", reason: "401" })
+      yield* TestClock.adjust("1 minute")
+      expect(yield* runtime.configured(name("acme"))).toHaveLength(3)
+      expect(yield* (yield* AlertSinkFake).shown).toContainEqual(expect.objectContaining({ _tag: "CredentialsRejected" }))
+    })))
+
+  it.effect("cancels the pending retry on a new save", () =>
+    withConnectors(Effect.gen(function*() {
+      const { runtime, reply } = yield* outage
+      reply({ _tag: "Accepted" })
+      yield* configureConnector(you, name("acme"), { token: "new" })
+      yield* TestClock.adjust("1 minute")
+      expect(yield* runtime.configured(name("acme"))).toHaveLength(3)
+    })))
+
   it.effect("marks rejected credentials without echoing them, alerts you and suspends the subscriptions after an hour", () =>
     withConnectors(Effect.gen(function*() {
       const runtime = yield* ConnectorRuntimeFake

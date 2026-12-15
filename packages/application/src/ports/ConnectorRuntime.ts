@@ -18,12 +18,16 @@ export type Launch = typeof Launch.Type
 
 export const ConfigureAnswer = Schema.TaggedUnion({
   Accepted: {},
-  Rejected: { reason: Schema.String }
+  Rejected: {
+    reason: Schema.String,
+    retryable: Schema.optionalKey(Schema.Boolean),
+    retryAfterSeconds: Schema.optionalKey(Schema.Finite)
+  }
 })
 export type ConfigureAnswer = typeof ConfigureAnswer.Type
 
 export const DescribeAnswer = Schema.TaggedUnion({
-  Described: { parameters: Catalogue.Parameters, subject: Schema.NonEmptyString, label: Schema.String },
+  Described: { parameters: Catalogue.Parameters, subject: Schema.NonEmptyString, label: Schema.String, threadRootId: Schema.optionalKey(Schema.NonEmptyString) },
   Invalid: { reason: Schema.String }
 })
 export type DescribeAnswer = typeof DescribeAnswer.Type

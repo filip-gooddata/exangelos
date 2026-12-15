@@ -93,7 +93,7 @@ export const Message = defineMessageUnion({
   Requested: { request: RequestSchema },
   Confirmed: {},
   Dismissed: {},
-  Performed: { request: RequestSchema },
+  Performed: { request: RequestSchema, pending: Schema.optionalKey(Schema.Boolean) },
   Updated: { report: UpdateReportSchema },
   ClearedUpdate: {},
   Refused: { text: Schema.String },
@@ -266,7 +266,10 @@ export const makeUpdate = (perform: (request: Request) => Effect.Effect<Outcome,
     execute: ({ request }) =>
       perform(request).pipe(
         Effect.map((outcome) => reported(outcome) ? Message.Updated({ report: outcome }) : Message.Performed({ request })),
-        Effect.catch((refusal: Refusal) => Effect.succeed(Message.Refused({ text: refusalText(refusal) })))
+        Effect.catch((refusal: Refusal) =>
+          Effect.succeed(request._tag === "ConfigureConnector" && refusal._tag === "ConfigurationRejected" && refusal.retryable
+            ? Message.Performed({ request, pending: true })
+            : Message.Refused({ text: refusalText(refusal) })))
       )
   })
 
@@ -348,8 +351,8 @@ export const makeUpdate = (perform: (request: Request) => Effect.Effect<Outcome,
           : run(model, request),
       Confirmed: () => (model.confirming === null || model.busy ? { model } : run(model, model.confirming)),
       Dismissed: () => ({ model: { ...model, confirming: null } }),
-      Performed: ({ request }) => {
-        const text = doneText(request)
+      Performed: ({ request, pending }) => {
+        const text = pending ? null : doneText(request)
         return {
           model: {
             ...model,

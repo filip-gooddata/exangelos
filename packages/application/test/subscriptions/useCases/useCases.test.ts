@@ -397,6 +397,45 @@ describe("subscription use cases", () => {
       expect(yield* wakeReasons(theirs.id)).toEqual(["cancelled"])
     }).pipe(Effect.provide(layerHarness)))
 
+  it.effect("keeps a PR label on intent-only edits and refreshes it on parameter edits", () =>
+    Effect.gen(function*() {
+      const watch = yield* subscribed()
+      yield* (yield* ConnectorAccessFake).define(prs, {
+        catalogue,
+        describe: (parameters) => Effect.succeed({ catalogue, parameters, subject: watch.subject, label: "" })
+      })
+      const edited = yield* update(ownActor, { id: watch.id, intent: "Follow the review" })
+      expect(edited.label).toBe("PR")
+      expect((yield* stored(watch.id)).label).toBe("PR")
+      yield* update(ownActor, { id: watch.id, parameters: watch.parameters })
+      expect((yield* stored(watch.id)).label).toBe("")
+    }).pipe(Effect.provide(layerHarness)))
+
+  for (const name of ["teams", "slack"]) {
+    it.effect(`refreshes the saved ${name} label on intent edits without changing the selection`, () =>
+      Effect.gen(function*() {
+        const source = Ids.ConnectorName.make(name)
+        const access = yield* ConnectorAccessFake
+        yield* (yield* ConnectorRepository).store(connector(name))
+        yield* access.define(source, {
+          catalogue,
+          describe: (parameters) => Effect.succeed({ catalogue, parameters, subject: "thread", label: "Design" })
+        })
+        const watch = yield* subscribe(ownActor, request({ connector: source, parameters: { name: "Design" } }), [own])
+        yield* access.define(source, {
+          catalogue,
+          describe: () => Effect.succeed({
+            catalogue, parameters: { name: "Design", extra: true }, subject: watch.subject,
+            label: "Export dialog · Design", threadRootId: "1763221545123"
+          })
+        })
+        yield* update(ownActor, { id: watch.id, intent: "Follow the review" })
+        expect(yield* stored(watch.id)).toMatchObject({ label: "Export dialog · Design", threadRootId: "1763221545123" })
+        expect((yield* stored(watch.id)).parameters).toEqual(watch.parameters)
+        expect(yield* access.rewatched).toEqual([])
+      }).pipe(Effect.provide(layerHarness)))
+  }
+
   it.effect("update is refused when the connector reports another subject", () =>
     Effect.gen(function*() {
       const subscription = yield* subscribed()

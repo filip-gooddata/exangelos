@@ -19,7 +19,11 @@ export type Trust = typeof Trust.Type
 export const Configuration = Schema.TaggedUnion({
   Missing: {},
   Set: {},
-  Rejected: { reason: Schema.String }
+  Rejected: {
+    reason: Schema.String,
+    retryable: Schema.optionalKey(Schema.Boolean),
+    retryAfterSeconds: Schema.optionalKey(Schema.Finite)
+  }
 })
 export type Configuration = typeof Configuration.Type
 

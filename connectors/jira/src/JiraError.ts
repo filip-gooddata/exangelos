@@ -27,10 +27,14 @@ export class UnsupportedSite extends Schema.TaggedError<UnsupportedSite>()("Unsu
   reason: Schema.String
 }) {}
 
-/** Any other HTTP status, or no response at all. */
+/**
+ * Any other HTTP status, or no response at all. `transient` marks a failure that may pass on its own
+ * (no response, or a 5xx), and survives when a caller drops `status`.
+ */
 export class HttpFailure extends Schema.TaggedError<HttpFailure>()("HttpFailure", {
   status: Schema.optionalKey(Schema.Finite),
-  reason: Schema.String
+  reason: Schema.String,
+  transient: Schema.optionalKey(Schema.Boolean)
 }) {}
 
 /** A response body did not have the documented shape. */

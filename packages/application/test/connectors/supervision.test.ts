@@ -42,6 +42,84 @@ const listedIcon = Effect.map(listConnectors, (all) => all.find((connector) => c
 
 
 describe("connector supervision", () => {
+  it.effect("retries a fallback title without polling Describe on every tray read", () =>
+    withConnectors(Effect.gen(function*() {
+      const teams = name("teams")
+      const fallback = "Replies in Design (root 1763221545123)"
+      let label = fallback
+      let requests = 0
+      yield* (yield* ConnectorRuntimeFake).define(teams, {
+        catalogue: catalogue(),
+        describe: (parameters) => {
+          requests++
+          return { _tag: "Described", parameters, subject: "sub_one", threadRootId: "1763221545123", label }
+        }
+      })
+      const source = { _tag: "Directory", path: "/src/teams" } as const
+      yield* (yield* ConnectorFilesFake).offer(source, installed("teams"))
+      const imported = yield* importConnector(you, source)
+      const id = yield* activeSubscription("teams", "sub_one")
+      yield* enableConnector(you, teams, imported.digest)
+      yield* settle
+      const listed = Effect.map(Subscriptions.list(you, { all: true }), watches => watches[0]?.label)
+      expect(yield* listed).toBe(fallback)
+      const initial = requests
+      label = "Export dialog · Design"
+      yield* TestClock.adjust(Duration.seconds(30))
+      expect(yield* listed).toBe(fallback)
+      expect(requests).toBe(initial)
+      yield* TestClock.adjust(Duration.seconds(30))
+      expect(yield* listed).toBe(label)
+      expect((yield* Subscriptions.show(you, { id })).subscription.label).toBe(label)
+      yield* TestClock.adjust(Duration.minutes(5))
+      expect(requests).toBe(initial + 1)
+    })))
+
+  it.effect("resolves saved Teams titles independently of whether monitoring is paused", () =>
+    withConnectorsOver(Layer.merge(layerSubscriptionLocks, layerSubscriptionSignals))(Effect.gen(function*() {
+      const teams = name("teams")
+      const runtime = yield* ConnectorRuntimeFake
+      const titles = new Map([["sub_one", "Export dialog"], ["sub_two", "Keyboard shortcuts"]])
+      yield* runtime.define(teams, {
+        catalogue: catalogue(),
+        describe: (parameters) => {
+          const id = String(parameters.name)
+          return { _tag: "Described", parameters, subject: titles.has(id) ? id : "other", label: titles.get(id) + " · Design", threadRootId: "1763221545123" }
+        }
+      })
+      const source = { _tag: "Directory", path: "/src/teams" } as const
+      yield* (yield* ConnectorFilesFake).offer(source, installed("teams"))
+      const imported = yield* importConnector(you, source)
+      const one = yield* activeSubscription("teams", "sub_one")
+      const two = yield* activeSubscription("teams", "sub_two")
+      const other = yield* activeSubscription("teams", "sub_other")
+      const repository = yield* SubscriptionRepository.SubscriptionRepository
+      for (const id of [one, two]) {
+        const saved = Option.getOrThrow(yield* repository.find(id))
+        yield* repository.store({ ...saved, label: "Replies in Design (root 12345)", intent: "Wake on replies" })
+      }
+      yield* Subscriptions.pause(you, { id: two })
+      yield* enableConnector(you, teams, imported.digest)
+      yield* settle
+
+      const listed = yield* Subscriptions.list(you, { all: true })
+      expect(listed.find((watch) => watch.id === one)?.threadRootId).toBe("1763221545123")
+      expect(listed.find((watch) => watch.id === one)?.label).toBe("Export dialog · Design")
+      expect(listed.find((watch) => watch.id === two)?.label).toBe("Keyboard shortcuts · Design")
+      expect((yield* Subscriptions.show(you, { id: one })).subscription.label).toBe("Export dialog · Design")
+      expect((yield* Subscriptions.show(you, { id: other })).subscription.label).toBe(other)
+      expect(yield* runtime.openStreams(teams)).toBe(2)
+      yield* Subscriptions.pause(you, { id: one })
+      yield* settle
+      const paused = yield* Subscriptions.list(you, { all: true })
+      expect(paused.find((watch) => watch.id === one)).toMatchObject({ label: "Export dialog · Design", state: { _tag: "Paused" } })
+      const saved = Option.getOrThrow(yield* repository.find(one))
+      expect(saved.label).toBe("Replies in Design (root 12345)")
+      yield* repository.store({ ...saved, label: "Updated title · Design" })
+      expect((yield* Subscriptions.show(you, { id: one })).subscription.label).toBe("Updated title · Design")
+      expect(yield* runtime.openStreams(teams)).toBe(1)
+    })))
+
   it.effect("hands Watch items to the intake and stops a stream the intake stops", () =>
     withConnectors(Effect.gen(function*() {
       yield* running

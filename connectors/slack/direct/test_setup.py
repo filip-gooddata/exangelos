@@ -18,6 +18,10 @@ REPLY = '12345678901234567890.000010'
 OTHER = '1700000001.000005'
 
 
+def watch_request(description):
+    return {k: v for k, v in description.items() if k not in ('label', 'threadRootId')}
+
+
 def add_message(state, timestamp, thread=None, channel=CHANNEL):
     row = dict(ts=timestamp, user='U0000002', text='synthetic body', _rxn_key=f'message-{timestamp}-{channel}')
     if thread:
@@ -54,6 +58,8 @@ class SetupTests(unittest.TestCase):
         full = self.resolve(CHANNEL)
         thread = self.resolve(REPLY)
         self.assertEqual(full['label'], f'Slack conversation {CHANNEL}')
+        self.assertNotIn('threadRootId', full)
+        self.assertEqual(thread['threadRootId'], TIME)
         self.assertEqual(thread['selection']['thread'], TIME)
         self.assertNotEqual(full['expectedScope'], thread['expectedScope'])
         self.assertEqual(self.resolve(TIME, scope='conversation'), full)
@@ -89,6 +95,28 @@ class SetupTests(unittest.TestCase):
                     self.resolve(TIME)
                 self.assertNotIsInstance(error.exception, setup.SetupRejected)
                 row[field] = TIME
+
+    def test_thread_description_uses_visible_root_only_with_previews(self):
+        self.state['channels'] = {CHANNEL: dict(name='fixture-name')}
+        root = self.state['messages'][CHANNEL][TIME]
+        root['text'] = 'Release\nplan'
+        database(self.root, self.state)
+        fallback = self.resolve(REPLY)
+        self.assertEqual(fallback['threadRootId'], TIME)
+        pin = 'scope-' + fallback['expectedScope']
+        titled = dict(fallback, label='Release plan · #fixture-name')
+        self.assertEqual(self.resolve(REPLY, includeThreadTitle='true'), titled)
+        self.assertEqual(self.resolve(pin, includeThreadTitle='true'), titled)
+        self.assertEqual(self.resolve(pin), fallback)
+        self.assertEqual(self.resolve(pin, pinOnly='true'), dict(watch_request(fallback), label=fallback['label']))
+        self.assertEqual(self.resolve(REPLY, scope='conversation', includeThreadTitle='true')['label'], 'Slack #fixture-name')
+
+        root['is_redacted'] = True
+        database(self.root, self.state)
+        self.assertEqual(self.resolve(pin, includeThreadTitle='true'), fallback)
+        del self.state['messages'][CHANNEL][TIME]
+        database(self.root, self.state)
+        self.assertEqual(self.resolve(pin, includeThreadTitle='true'), fallback)
 
     def test_labels_only_from_selected_account_metadata(self):
         dm, peer = 'D9999999', 'U1234567'
@@ -178,7 +206,7 @@ class SetupTests(unittest.TestCase):
         handle = first['expectedScope']
         self.assertEqual(self.resolve(f'{channel}:{TIME}', scope='replies')['expectedScope'], handle)
         self.assertEqual(self.resolve('scope-' + handle), first)
-        request = {k:v for k,v in first.items() if k != 'label'}
+        request = watch_request(first)
         self.assertTrue(source.acquire(request)['missing'])
         add_message(self.state, REPLY, TIME, channel)
         database(self.root, self.state, sequence=30)
@@ -190,11 +218,14 @@ class SetupTests(unittest.TestCase):
     def test_missing_message_later_resolves_to_its_containing_thread(self):
         channel = 'C9000001'
         def snapshot(resolved):
-            return source.acquire({k:v for k,v in resolved.items() if k != 'label'})
+            return source.acquire(watch_request(resolved))
         saved = self.resolve(f'{channel}:{REPLY}', scope='replies')
         conflict = self.resolve(f'https://fixture.slack.com/archives/{channel}/p'+REPLY.replace('.', '')+
                                 '?thread_ts='+OTHER, scope='replies')
         self.assertTrue(snapshot(saved)['missing'])
+        self.assertNotIn('threadRootId', saved)
+        self.assertNotIn('threadRootId', conflict)
+        self.assertNotIn('threadRootId', self.resolve('scope-'+saved['expectedScope']))
         add_message(self.state, '1700000002.000001', OTHER, channel)
         database(self.root, self.state, sequence=20)
         self.assertTrue(snapshot(conflict)['missing'])
@@ -205,7 +236,16 @@ class SetupTests(unittest.TestCase):
         self.assertEqual(result['resolvedThread'], TIME)
         self.assertEqual({row['messageTs'] for row in result['messages']}, {REPLY, OTHER})
         self.assertTrue(snapshot(conflict)['threadMismatch'])
-        self.assertEqual(self.resolve(f'{channel}:{TIME}', scope='replies')['expectedScope'], saved['expectedScope'])
+        alias = self.resolve(f'{channel}:{TIME}', scope='replies')
+        self.assertEqual(alias['expectedScope'], saved['expectedScope'])
+        self.assertEqual(alias['threadRootId'], TIME)
+        self.assertEqual(self.resolve('scope-'+saved['expectedScope'])['threadRootId'], TIME)
+        add_message(self.state, TIME, channel=channel)
+        self.state['messages'][channel][TIME]['type'] = 'message'
+        database(self.root, self.state, sequence=35)
+        enriched = self.resolve('scope-'+saved['expectedScope'], includeThreadTitle='true')
+        self.assertEqual(enriched['threadRootId'], TIME)
+        self.assertEqual(enriched['label'], f'synthetic body · Slack conversation {channel}')
         del self.state['messages'][channel][REPLY]
         database(self.root, self.state, sequence=40)
         self.assertEqual(snapshot(self.resolve('scope-'+saved['expectedScope']))['resolvedThread'], TIME)
@@ -226,7 +266,7 @@ class SetupTests(unittest.TestCase):
         ref = '1700000010.000001'
         link = f'https://fixture.slack.com/archives/{CHANNEL}/p'+ref.replace('.', '')
         def read(saved):
-            return source.acquire({k:v for k,v in saved.items() if k != 'label'})
+            return source.acquire(watch_request(saved))
         ordinary = self.resolve(CHANNEL)
         good = self.resolve(link+'?thread_ts='+TIME, scope='conversation')
         bad = self.resolve(link+'?thread_ts='+OTHER, scope='conversation')
@@ -235,6 +275,7 @@ class SetupTests(unittest.TestCase):
         add_message(self.state, ref, TIME)
         database(self.root, self.state, sequence=30)
         self.assertIn(OTHER, {r['messageTs'] for r in read(good)['messages']})
+        self.assertNotIn('threadRootId', self.resolve('scope-'+good['expectedScope']))
         self.assertEqual(self.resolve(CHANNEL)['expectedScope'], ordinary['expectedScope'])
         self.assertTrue(read(bad)['threadMismatch'])
         self.assertEqual(read(bad)['messages'], [])
@@ -245,9 +286,7 @@ class SetupTests(unittest.TestCase):
 
     def test_filtered_observations_and_ledger_cursor_binding(self):
         def snapshot(subject):
-            request = self.resolve(subject)
-            request.pop('label')
-            return source.acquire(request)
+            return source.acquire(watch_request(self.resolve(subject)))
 
         first = snapshot(REPLY)
         self.assertEqual([row['reply'] for row in first['messages']], [True])
@@ -330,7 +369,7 @@ class SetupTests(unittest.TestCase):
             self.assertNotEqual(guarded['expectedScope'], channel['expectedScope'])
             add_message(self.state, mid, TIME)
             database(self.root, self.state, sequence=30)
-            read = source.acquire({k:v for k,v in guarded.items() if k != 'label'})
+            read = source.acquire(watch_request(guarded))
             self.assertEqual(read['resolvedThread'], TIME)
             self.assertEqual(self.resolve(CHANNEL)['expectedScope'], channel['expectedScope'])
             self.assertEqual(self.resolve(link, scope='conversation')['expectedScope'], guarded['expectedScope'])
@@ -341,7 +380,7 @@ class SetupTests(unittest.TestCase):
             waiting = self.resolve(f'{channel}:{REPLY}', scope='replies')
             add_message(self.state, REPLY, TIME, channel)
             database(self.root, self.state, sequence=25)
-            self.assertEqual(source.acquire({k:v for k,v in waiting.items() if k != 'label'})['resolvedThread'],TIME)
+            self.assertEqual(source.acquire(watch_request(waiting))['resolvedThread'],TIME)
         with mock.patch.object(setup.sys, 'platform', 'darwin'), mock.patch.object(source, 'volume_uuid', return_value='b'*32):
             self.resolve('scope-'+waiting['expectedScope'])
             self.state['messages'][channel].clear()
@@ -371,7 +410,7 @@ class SetupTests(unittest.TestCase):
                 self.assertEqual(fresh['volumeIdentity'], {'kind': 'volume'})
                 for active in (fresh, migrated):
                     handle = 'scope-' + active['expectedScope']
-                    req = {k: v for k, v in active.items() if k != 'label'}
+                    req = watch_request(active)
                     snap = source.acquire(req)
                     before = ledger.reconcile(dict(snapshot=snap, observedAt=1700000000000), self.home / 'ledger')
                     original_stat = os.fstat
@@ -445,9 +484,7 @@ class SetupTests(unittest.TestCase):
         pin = self.resolve(REPLY)
         handle = 'scope-' + pin['expectedScope']
         def observe():
-            request = self.resolve(handle)
-            request.pop('label')
-            return source.acquire(request)
+            return source.acquire(watch_request(self.resolve(handle)))
         def reconcile(snap, **kwargs):
             return ledger.reconcile(dict(snapshot=snap, observedAt=1700000000000, **kwargs), self.home / 'ledger')
         cursor = reconcile(observe())['cursor']

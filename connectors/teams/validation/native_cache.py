@@ -293,7 +293,7 @@ class VisibleHtml(HTMLParser):
             self.parts.append(data)
 
 
-def preview(node):
+def preview(node, *, prefer_subject=False):
     props = node.get('properties', {})
     kind = node.get('messageType')
     if (type(props) is not dict or kind not in (None, 'Text', 'RichText/Html')
@@ -301,7 +301,12 @@ def preview(node):
             or any(node.get(f) for f in ('deleted','redacted','isDeleted','isRedacted','tombstone','hidden','isHidden'))
             or any(props.get(f) for f in ('deletetime','redacted','deleted','hidden','isHidden'))):
         return None
-    content = node['content']
+    content = node.get('content')
+    if type(content) is not str:
+        return None
+    subject = props.get('subject') or node.get('subject')
+    if prefer_subject and type(subject) is str and subject.strip():
+        content, kind = subject, None
     if kind == 'RichText/Html' or (kind is None and re.search(r'<[!/?a-zA-Z]', content)):
         parser = VisibleHtml()
         try:
@@ -313,6 +318,13 @@ def preview(node):
             return None
         content = ''.join(parser.parts)
     return finish_excerpt(content) or None
+
+
+def thread_title(rows, root):
+    parent, node = rows.get(root, (None, None))
+    if parent is None and node is not None:
+        return (preview(node, prefer_subject=True) or '')[:80].rstrip()
+    return ''
 
 
 def original_time(value):

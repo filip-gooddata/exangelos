@@ -109,7 +109,9 @@ const data = (model: Model, state: Ready, open: ReadonlyArray<Subscription.Subsc
     const retry = group.subscriptions.map((sub) => Facts.retryingWake(detailById.get(sub.id))).find((wake) => wake !== undefined)
     sessions.push({
       id: key,
-      label: target ? Facts.sessionTitle(target, titles) : "Pull-only",
+      label: target
+        ? group.subscriptions.reduce((title, watch) => Facts.watchText(watch, title), Facts.sessionTitle(target, titles))
+        : "Pull-only",
       ...(target ? { target } : { pull: true }),
       ...(retry ? { retry } : {}),
       extra: retry ? 75 : 0
@@ -133,7 +135,7 @@ const data = (model: Model, state: Ready, open: ReadonlyArray<Subscription.Subsc
     return {
       id: name,
       label: name,
-      extra: stationAlerts.length * 85,
+      extra: stationAlerts.length * 85 + (status !== undefined && Facts.temporaryOutage(status) ? 40 : 0),
       ...(status ? { status } : {}),
       alerts: stationAlerts
     }
@@ -275,7 +277,13 @@ const connectorNode = (
           ? go({ _tag: "Subscription", id: alert.subscription })
           : go({ _tag: "Connector", name: item.connector }))
       ])
-    })
+    }),
+    node.status !== undefined && node.status.trust !== "inert" && node.status.configuration._tag === "Rejected" && Facts.temporaryOutage(node.status)
+      ? h.div([h.Class("graph-alert graph-alert-attn graph-outage"), h.Title(node.status.configuration.reason)], [
+        h.strong([], ["Temporarily unavailable"]),
+        h.span([], ["Retrying automatically"])
+      ])
+      : null
   ])
 }
 
@@ -283,8 +291,10 @@ const watchRow = (h: H, model: Model, route: Graph.Route, watch: Watch, context:
   const { subscription } = watch
   const suspended = Facts.suspendedOn(subscription, context.statuses)
   const fact = Facts.rowFact(model.now, subscription, suspended, context.titles)
+  const descriptor = Facts.watchDescriptor(subscription)
+  const target = subscription.wakeTarget
   const endpoint = context.selection?.kind === "connector"
-    ? subscription.wakeTarget ? Facts.sessionTitle(subscription.wakeTarget, context.titles) : "Pull-only"
+    ? target ? Facts.watchText(subscription, Facts.sessionTitle(target, context.titles)) : "Pull-only"
     : subscription.connector
   return h.keyed("button")(watch.id, [
     h.Type("button"),
@@ -296,8 +306,10 @@ const watchRow = (h: H, model: Model, route: Graph.Route, watch: Watch, context:
     h.OnClick(go({ _tag: "Subscription", id: subscription.id }))
   ], [
     h.span([h.Class("graph-watch-marker"), h.AriaHidden(true)], []),
-    h.span([h.Class("graph-watch-title")], [Facts.rowLabel(subscription)]),
-    h.span([h.Class("graph-watch-subject")], [Facts.subjectText(subscription)]),
+    h.span([h.Class(descriptor.conversation ? "graph-watch-title graph-conversation" : "graph-watch-title")], [descriptor.title]),
+    descriptor.subtitle && descriptor.subtitle !== descriptor.title
+      ? h.span([h.Class("graph-watch-subject")], [descriptor.subtitle])
+      : null,
     h.span([h.Class("graph-watch-facts")], [
       h.span([h.Title(endpoint ?? "")], [endpoint ?? ""]),
       fact ? h.span([h.Class(suspended ? "graph-bad" : "")], [fact]) : null,
@@ -309,7 +321,7 @@ const watchRow = (h: H, model: Model, route: Graph.Route, watch: Watch, context:
         : null
     ]),
     h.span([h.Class("graph-watch-context"), h.Id(id("watch-context", watch.id))], [
-      Facts.rowLabel(subscription), h.br([]), Facts.rowHover(model.now, subscription), h.br([]), subscription.intent
+      ...Facts.watchContext(model.now, subscription, context.titles).map(line => h.span([], [line]))
     ])
   ])
 }

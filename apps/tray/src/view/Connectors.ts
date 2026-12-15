@@ -22,15 +22,17 @@ const connectorStatuses = {
   misconfigured: { label: "Misconfigured", order: 0, tone: "bad" },
   inert: { label: "Needs enabling", order: 1, tone: "attn" },
   failing: { label: "Failing", order: 2, tone: "bad" },
-  restarting: { label: "Restarting", order: 3, tone: "attn" },
-  stopped: { label: "Stopped", order: 4, tone: "off" },
-  active: { label: "Active", order: 5, tone: "ok" }
+  outage: { label: "Temporarily unavailable", order: 3, tone: "attn" },
+  restarting: { label: "Restarting", order: 4, tone: "attn" },
+  stopped: { label: "Stopped", order: 5, tone: "off" },
+  active: { label: "Active", order: 6, tone: "ok" }
 } as const
 
 type Status = keyof typeof connectorStatuses
 
 const statusOf = (connector: Connector.Connector): Status => {
   if (connector.process === "failing") return "failing"
+  if (Facts.temporaryOutage(connector)) return connector.trust === "inert" ? "inert" : "outage"
   if (
     connector.configuration._tag === "Rejected" ||
     (connector.configuration._tag === "Missing" && Facts.configurationFields(connector).some((field) => field.required))
@@ -55,6 +57,8 @@ const rowReason = (connector: Connector.Connector, status: Status): string | und
         : `Rejected by the source · configured by ${Facts.actorName(connector.configuredBy)}`
     case "inert":
       return "Open to enable"
+    case "outage":
+      return "Retrying automatically"
     default:
       return undefined
   }
@@ -278,6 +282,9 @@ const detailNotice = (h: H, model: Model, connector: Connector.Connector, status
     return connectorNotice(h, "attn", "Enabling runs this code on your Mac.", "Review the origin and SHA-256 digest below.")
   }
   if (status === "failing") return connectorNotice(h, "bad", "The connector process failed.")
+  if (status === "outage" && connector.configuration._tag === "Rejected") {
+    return connectorNotice(h, "attn", "The source is temporarily unavailable. Retrying automatically.", connector.configuration.reason)
+  }
   if (connector.configuration._tag === "Rejected") {
     return connectorNotice(h, "bad", "Rejected by the source", connector.configuration.reason)
   }

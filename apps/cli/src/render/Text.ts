@@ -171,7 +171,7 @@ const configurationText = (configuration: Connector.Configuration): string => {
     case "Set":
       return "configured"
     case "Rejected":
-      return `rejected: ${configuration.reason}`
+      return `${configuration.retryable ? "retrying" : "rejected"}: ${configuration.reason}`
   }
 }
 

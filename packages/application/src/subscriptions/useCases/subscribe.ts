@@ -60,6 +60,7 @@ export const subscribe = (
           parameters: described.parameters,
           subject: described.subject,
           label: described.label,
+          ...(described.threadRootId === undefined ? {} : { threadRootId: described.threadRootId }),
           intent,
           wakeTarget,
           ...(request.eventTypes === undefined ? {} : { eventTypes: request.eventTypes }),

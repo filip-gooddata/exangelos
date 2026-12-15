@@ -320,7 +320,7 @@ Each change to a subscription or connector records its actor: the session the CL
 - The daemon runs one process per connector. The wire is Effect RPC over the process's stdin and stdout, using one of Effect's own serialisations with framing suitable for pipes (NDJSON; Effect has removed its MessagePack format).
 - The connector protocol RPC group has five methods:
   - Handshake. Returns the connector's protocol version and its catalogue.
-  - Configure. Receives the configuration with its secrets. Answers accepted, or rejected with a reason.
+  - Configure. Receives the configuration with its secrets. Answers accepted, or rejected with a reason. A temporary failure may include `retryable: true` and an optional `retryAfterSeconds`. The daemon retries the saved configuration with exponential backoff, respecting the requested minimum delay. Temporary failures suspend watches without a credential alert. Recovery reopens them from their cursors.
   - Describe. Receives parameters. Answers the normalised parameters, the subject and a label, or why they are invalid.
   - Watch. A streaming method. Receives parameters, the selected event types, the cursor and the wake window. A changed wake window reopens every Watch stream from its cursor, and a connector that receives no wake window uses 5 s. Streams events (type, occurred at, summary, payload, optional link, dedupe key) and cursors, and may end with a reason.
     - The request also carries the subscription's creation time, the same on every call including after a restart, and `acceptsPending: true`. A daemon before these fields sends neither.

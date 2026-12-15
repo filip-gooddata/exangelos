@@ -40,6 +40,7 @@ const change = (actor: Session.Actor, request: UpdateRequest) =>
       subscription.connector,
       { parameters: request.parameters ?? subscription.parameters, main: Option.none() }
     )
+    const conversation = subscription.connector === "teams" || subscription.connector === "slack"
     const changes = yield* (yield* SubscriptionRepository).changes(subscription.id)
     const lastStart = changes.findLast((change) =>
       change.kind === "create" || change.kind === "resume" || change.kind === "renew"
@@ -52,7 +53,9 @@ const change = (actor: Session.Actor, request: UpdateRequest) =>
         ...(request.maxEvents === undefined ? {} : { maxEvents: request.maxEvents }),
         ...(request.until === undefined ? {} : { until: request.until }),
         ...(request.outageWakes === undefined ? {} : { outageWakes: request.outageWakes }),
-        ...(request.parameters === undefined ? {} : { parameters: described.parameters, label: described.label })
+        ...(conversation || request.parameters !== undefined ? { label: described.label } : {}),
+        ...(conversation && described.threadRootId !== undefined ? { threadRootId: described.threadRootId } : {}),
+        ...(request.parameters === undefined ? {} : { parameters: described.parameters })
       },
       { reportedSubject: described.subject, lastStart, now: yield* DateTime.now, limits: yield* currentLimits }
     ))

@@ -88,6 +88,17 @@ describe("panel state", () => {
       expect(sent).toEqual([true])
     }).pipe(Effect.scoped))
 
+  it.effect("leaves a source outage the daemon retries out of what needs you", () =>
+    Effect.gen(function*() {
+      const { panel, sent } = yield* start(loaded([subscription()], [
+        connector({ configuration: { _tag: "Rejected", reason: "Jira is unavailable (503)", retryable: true } })
+      ]))
+      const state = yield* panel.current
+      if (state._tag !== "Ready") return expect.fail(state._tag)
+      expect(Result.getOrThrow(state.needsYou)).toEqual([])
+      expect(sent).toEqual([false])
+    }).pipe(Effect.scoped))
+
   it.effect("tells the host only when the needs-you list turns empty or non-empty", () =>
     Effect.gen(function*() {
       const { next, sent } = yield* start(failing)

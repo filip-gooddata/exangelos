@@ -61,6 +61,19 @@ const refusal = (site: JiraSite, error: JiraError): string => {
   }
 }
 
+/** A refusal that may pass on its own, so configuring again later can succeed with the same values. */
+const transient = (error: JiraError): boolean =>
+  error._tag === "RateLimited" || (error._tag === "HttpFailure" && error.transient === true)
+
+const rejected = (site: JiraSite, error: JiraError): Connector.ConfigurationRejected =>
+  new Connector.ConfigurationRejected({
+    reason: refusal(site, error),
+    ...(transient(error) ? { retryable: true } : {}),
+    ...(error._tag === "RateLimited" && error.retryAfterSeconds !== undefined
+      ? { retryAfterSeconds: error.retryAfterSeconds }
+      : {})
+  })
+
 export const connector = Connector.make({
   events: Events.all,
   parameters,
@@ -75,7 +88,7 @@ export const connector = Connector.make({
           Effect.mapError(({ reason }) => new Connector.ConfigurationRejected({ reason })),
           Effect.flatMap((site) =>
             client.checkSite(site).pipe(
-              Effect.mapError((error) => new Connector.ConfigurationRejected({ reason: refusal(site, error) })),
+              Effect.mapError((error) => rejected(site, error)),
               Effect.flatMap((routed) =>
                 Ref.set(
                   configured,
