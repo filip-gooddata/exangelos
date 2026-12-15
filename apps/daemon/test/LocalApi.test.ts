@@ -177,6 +177,78 @@ describe("Local API", () => {
       expect(rebound).toContain("host_not_allowed")
     }).pipe(Effect.scoped), 60_000)
 
+  it.live("answers the desktop app as t3code://app when it sends no Origin, and only while that origin is allowed", () =>
+    Effect.gen(function*() {
+      const dir = yield* home
+      const port = yield* freePort
+      yield* configure(dir, { localApiPort: port })
+      const running = yield* start(dir)
+      const token = yield* tokenOf(dir)
+      yield* installTemplate(running.client, dir)
+      yield* subscribe(yield* running.as(ours), ours)
+      const allowOrigin = (response: string) => /^access-control-allow-origin: (.*)$/im.exec(response)?.[1]?.trim()
+      const raw = (method: string, path: string, headers: ReadonlyArray<string>) =>
+        rawRequest(port, [`${method} ${path} HTTP/1.1`, `Host: 127.0.0.1:${port}`, ...headers, "Connection: close"])
+
+      const preflight = yield* raw("OPTIONS", streaming(ours), [
+        "Access-Control-Request-Method: GET",
+        "Access-Control-Request-Headers: authorization"
+      ])
+      expect(preflight).toMatch(/^HTTP\/1\.1 204/)
+      expect(allowOrigin(preflight)).toBe("t3code://app")
+      expect(preflight).toMatch(/^access-control-allow-methods: GET\r$/im)
+      expect(preflight).toMatch(/^access-control-allow-headers: Authorization\r$/im)
+      expect(preflight).not.toContain("*")
+
+      const listed = yield* raw("GET", listing(ours), [`Authorization: Bearer ${token}`])
+      expect(listed).toMatch(/^HTTP\/1\.1 200/)
+      expect(allowOrigin(listed)).toBe("t3code://app")
+
+      const stream = yield* Effect.promise(() => fetch(url(port, streaming(ours)), { headers: bearer(token) }))
+      expect(stream.status).toBe(200)
+      expect(stream.headers.get("content-type")).toContain("text/event-stream")
+      expect(stream.headers.get("access-control-allow-origin")).toBe("t3code://app")
+      const frames = sseFrames(stream)
+      expect(yield* Effect.promise(() => frames.next())).toContain("event: subscriptions")
+      yield* Effect.promise(() => frames.cancel())
+
+      const missing = yield* raw("GET", listing(ours), [])
+      expect(missing).toMatch(/^HTTP\/1\.1 401/)
+      expect(allowOrigin(missing)).toBe("t3code://app")
+      const wrong = yield* raw("GET", listing(ours), [`Authorization: Bearer ${token}x`])
+      expect(wrong).toMatch(/^HTTP\/1\.1 401/)
+      expect(allowOrigin(wrong)).toBe("t3code://app")
+
+      const head = yield* raw("HEAD", listing(ours), [`Authorization: Bearer ${token}`])
+      expect(head).toMatch(/^HTTP\/1\.1 405/)
+      const notPreflight = yield* raw("OPTIONS", listing(ours), ["Access-Control-Request-Method: POST"])
+      expect(notPreflight).toMatch(/^HTTP\/1\.1 401/)
+      const literalNull = yield* raw("GET", listing(ours), [`Authorization: Bearer ${token}`, "Origin: null"])
+      expect(literalNull).toMatch(/^HTTP\/1\.1 403/)
+      expect(allowOrigin(literalNull)).toBeUndefined()
+      const rebound = yield* rawRequest(port, [
+        `OPTIONS ${listing(ours)} HTTP/1.1`,
+        "Host: rebind.example",
+        "Access-Control-Request-Method: GET",
+        "Connection: close"
+      ])
+      expect(rebound).toMatch(/^HTTP\/1\.1 403/)
+      expect(allowOrigin(rebound)).toBeUndefined()
+
+      yield* running.stop
+      yield* configure(dir, { localApiPort: port, localApiOrigins: ["http://localhost:5173"] })
+      yield* start(dir)
+      const browserOnly = yield* eventually(
+        raw("GET", listing(ours), [`Authorization: Bearer ${token}`]).pipe(
+          Effect.filterOrFail((response) => /^HTTP\/1\.1 200/.test(response))
+        )
+      )
+      expect(allowOrigin(browserOnly)).toBeUndefined()
+      const refusedPreflight = yield* raw("OPTIONS", listing(ours), ["Access-Control-Request-Method: GET"])
+      expect(refusedPreflight).toMatch(/^HTTP\/1\.1 401/)
+      expect(allowOrigin(refusedPreflight)).toBeUndefined()
+    }).pipe(Effect.scoped), 90_000)
+
   it.live("takes its allowed origins from the setting, replacing the defaults", () =>
     Effect.gen(function*() {
       const dir = yield* home

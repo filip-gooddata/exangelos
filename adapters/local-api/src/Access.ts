@@ -45,12 +45,14 @@ const refuse = (
   headers: Readonly<Record<string, string>>
 ): Decision => ({ _tag: "Refuse", status, code, headers })
 
+export const desktopOrigin = "t3code://app"
+
 export const decide = (policy: Policy, request: Incoming): Decision => {
   if (!hostAllowed(request.host, policy.port)) return refuse(403, "host_not_allowed", { vary: "Origin" })
-  const origin = request.origin
-  if (origin !== undefined && !policy.origins.includes(origin)) {
+  if (request.origin !== undefined && !policy.origins.includes(request.origin)) {
     return refuse(403, "origin_not_allowed", { vary: "Origin" })
   }
+  const origin = request.origin ?? (policy.origins.includes(desktopOrigin) ? desktopOrigin : undefined)
   const cors: Readonly<Record<string, string>> = origin === undefined
     ? { vary: "Origin" }
     : { vary: "Origin", "access-control-allow-origin": origin }
