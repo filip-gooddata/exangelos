@@ -214,7 +214,6 @@ const changes = (targets: ReadonlyArray<Session.Target>, stopping: Effect.Effect
       Stream.groupedWithin(1024, burst)
     )
     const due = SubscriptionRef.changes(deadline).pipe(
-      Stream.changes,
       Stream.switchMap(Option.match({
         onNone: () => Stream.never,
         onSome: (at) => Stream.fromEffect(Effect.gen(function*() {

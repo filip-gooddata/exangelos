@@ -294,43 +294,55 @@ describe("Local API targets, expiry and connector problems", () => {
       expect(expired).toMatchObject([{ id: watched.id, state: { _tag: "Active" }, health: { status: "expired" } }])
     }).pipe(Effect.scoped), 60_000)
 
-  it.live("rearms expiry after the clock moves backward", () =>
-    Effect.gen(function*() {
-      const dir = yield* home
-      const port = yield* freePort
-      yield* configure(dir, { localApiPort: port })
-      const running = yield* start(dir, { subscriptionLoops: false })
-      const token = yield* tokenOf(dir)
-      yield* installTemplate(running.client, dir)
-      const until = DateTime.addDuration(yield* DateTime.now, Duration.seconds(4))
-      const watched = yield* running.client.Subscribe({
-        connector: template,
-        parameters: { ticks: 0 },
-        intent: "Wait for a tick",
-        target: { _tag: "Session", session: workflow },
-        similarOk: made.map((id) => Ids.SubscriptionId.make(id)),
-        until
-      })
-      made.push(watched.id)
-      const stream = yield* openStream(port, token, targetParam(workflow))
-      expect(stream.status).toBe(200)
-      const initial = yield* stream.nextSnapshot
-      expect(initial).toMatchObject([{ id: watched.id, health: { status: "watching" } }])
-      const realNow = Date.now
-      try {
-        Date.now = () => realNow() - 3_000
-        const expired = yield* Effect.gen(function*() {
-          while (true) {
-            const rows = yield* stream.nextSnapshot
-            if (rows[0]?.health.status === "expired") return rows
+  for (const timing of ["before", "after"] as const) {
+    it.live(`rearms expiry when the clock moves backward ${timing} the deadline check`, () =>
+      Effect.gen(function*() {
+        const dir = yield* home
+        const port = yield* freePort
+        yield* configure(dir, { localApiPort: port })
+        const running = yield* start(dir, { subscriptionLoops: false })
+        const token = yield* tokenOf(dir)
+        yield* installTemplate(running.client, dir)
+        const until = DateTime.addDuration(yield* DateTime.now, Duration.seconds(4))
+        const watched = yield* running.client.Subscribe({
+          connector: template,
+          parameters: { ticks: 0 },
+          intent: "Wait for a tick",
+          target: { _tag: "Session", session: workflow },
+          similarOk: made.map((id) => Ids.SubscriptionId.make(id)),
+          until
+        })
+        made.push(watched.id)
+        const stream = yield* openStream(port, token, targetParam(workflow))
+        expect(stream.status).toBe(200)
+        const initial = yield* stream.nextSnapshot
+        expect(initial).toMatchObject([{ id: watched.id, health: { status: "watching" } }])
+        const realNow = Date.now
+        try {
+          const at = DateTime.toEpochMillis(until)
+          let rolledBack = timing === "before"
+          Date.now = () => {
+            const real = realNow()
+            if (!rolledBack && real >= at) {
+              rolledBack = true
+              return real
+            }
+            return rolledBack ? real - 2_000 : real
           }
-        }).pipe(Effect.timeout(Duration.seconds(15)))
-        expect(DateTime.isGreaterThanOrEqualTo(yield* DateTime.now, until)).toBe(true)
-        expect(expired).toMatchObject([{ id: watched.id, state: { _tag: "Active" }, health: { status: "expired" } }])
-      } finally {
-        Date.now = realNow
-      }
-    }).pipe(Effect.scoped), 60_000)
+          const expired = yield* Effect.gen(function*() {
+            while (true) {
+              const rows = yield* stream.nextSnapshot
+              if (rows[0]?.health.status === "expired") return rows
+            }
+          }).pipe(Effect.timeout(Duration.seconds(15)))
+          expect(DateTime.isGreaterThanOrEqualTo(yield* DateTime.now, until)).toBe(true)
+          expect(rolledBack).toBe(true)
+          expect(expired).toMatchObject([{ id: watched.id, state: { _tag: "Active" }, health: { status: "expired" } }])
+        } finally {
+          Date.now = realNow
+        }
+      }).pipe(Effect.scoped), 60_000)
+  }
 
   it.live("names a rejected configuration in fixed words without the rejection's text", () =>
     Effect.gen(function*() {
