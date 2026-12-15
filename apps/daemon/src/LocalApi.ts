@@ -59,9 +59,22 @@ const snapshot = (session: Session.Session) =>
       if (typeof value !== "object" || value === null) return value
       return Object.fromEntries(Object.entries(value).map(([key, item]) => [clean(key), metadata(item)]))
     }
+    const actor = (value: Session.Actor) => value._tag === "Session"
+      ? { ...value, session: { ...value.session, sessionId: clean(value.session.sessionId) } }
+      : value
     const subscriptions = listed.map((subscription) => {
       const row = encodeListed(subscription) as Schema.JsonObject
       const state = subscription.state
+      const safeState = () => {
+        if (state._tag === "Cancelled") return { ...state, actor: actor(state.actor) }
+        if (state._tag === "Paused" && state.reason._tag === "Actor") {
+          return { ...state, reason: { ...state.reason, actor: actor(state.reason.actor) } }
+        }
+        if (state._tag === "Ended" && state.reason._tag !== "MaxEvents") {
+          return { ...state, reason: { ...state.reason, reason: clean(state.reason.reason) } }
+        }
+        return row.state
+      }
       return {
         ...row,
         parameters: metadata(row.parameters),
@@ -71,9 +84,7 @@ const snapshot = (session: Session.Session) =>
         renamed: subscription.renamed === undefined ? undefined : clean(subscription.renamed),
         waiting: subscription.waiting === undefined ? undefined : clean(subscription.waiting),
         cursor: subscription.cursor === undefined ? undefined : clean(subscription.cursor),
-        state: state._tag === "Ended" && state.reason._tag !== "MaxEvents"
-          ? { ...state, reason: { ...state.reason, reason: clean(state.reason.reason) } }
-          : row.state,
+        state: safeState(),
         displayName: nameOf(subscription),
         icon: supervisor.icon(subscription.connector)
       }

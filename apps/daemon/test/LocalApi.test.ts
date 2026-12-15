@@ -343,9 +343,14 @@ describe("Local API", () => {
         intent: "Watch an unnamed fixture chat", target: { _tag: "Session", session: ours }, similarOk: []
       })
       const request = (path: string) => Effect.promise(() => fetch(url(port, path), { headers: bearer(token) }))
+      const other = yield* running.as({ harness: "t3", sessionId: secret })
+      yield* other.Pause({ id: subscriptions[1]!.id })
       const names = ["#fixture updates [redacted]", "Fixture x[redacted]y chat", "NEW-42", "Pull request fixture/project#17"]
       const checkNames = (body: Snapshot) => {
-        expect(body.subscriptions[0]).toMatchObject({ wakeTarget: ours })
+        expect(body.subscriptions.find(({ id }) => id === subscriptions[1]!.id)).toMatchObject({
+          wakeTarget: ours,
+          state: { _tag: "Paused", reason: { _tag: "Actor", actor: { _tag: "Session", session: { harness: "t3", sessionId: "[redacted]" } } } }
+        })
         expect(JSON.stringify(body)).not.toContain("xt3y")
         for (const [index, subscription] of subscriptions.entries()) {
           expect(body.subscriptions.find(({ id }) => id === subscription.id)).toMatchObject({
