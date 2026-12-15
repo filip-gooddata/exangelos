@@ -1,0 +1,125 @@
+README.md
+  s_1b3f9e40bafa15::t_4c8c0cc86c9a14 43,61-62
+adapters/local-api/src/Access.ts
+  s_921c042fba3429::t_6fe2a58489c748 7-11,16,24-27,31,59-92,95,120
+adapters/local-api/src/Server.ts
+  s_1b149f58ef1df6::t_b10021a486e4d7 10,28-35,38,51-59,62-63,66-78,91
+adapters/local-api/src/Token.ts
+  s_a615d9d37f94bd::t_5a583edd45afd2 37-48,53,79,81,88-92,98,102,105,108,115
+adapters/local-api/src/testing.ts
+  s_921c042fba3429::t_e9d99b1c50c27b 4-8,10-14,17-19,21
+adapters/local-api/test/Access.test.ts
+  s_037aed81801052::t_e619bdd7181664 19,22-23,76-77,124-196
+adapters/local-api/test/Token.test.ts
+  s_037aed81801052::t_82f0a10c5de7ef 74-91
+apps/cli/src/commands/Management.ts
+  s_23496d1d40dfeb::t_62ee0351e96203 244-248,301,315-318,321-326,330-331,335-350,353
+apps/cli/src/render/Text.ts
+  s_921c042fba3429::t_37d14ec4101a2b 253-259,268-282,285-292
+apps/cli/test/harness.ts
+  s_921c042fba3429::t_02780c91587300 162,212
+apps/cli/test/localApi.test.ts
+  s_921c042fba3429::t_fba0c84bfdc700 94-128
+apps/daemon/src/LocalApi.ts
+  s_921c042fba3429::t_760259fe8c51cf 3,6,11-12,16,18,22-23,25-32,35-50,53,57,76-116,119-124,134,158-161,164-179,187,191,195,198-200,209-256,258-314,317-318,320,323-327,330,340-346,348-357
+apps/daemon/test/LocalApi.test.ts
+  s_30570590110113::t_93a893b8e36418 55-57,128
+apps/daemon/test/LocalApiControl.test.ts
+  s_921c042fba3429::t_d90b40cd9ce3f4 1-305
+docs/spec.md
+  s_1b3f9e40bafa15::t_7c49ae3247e748 307-309
+packages/application/src/subscriptions/Errors.ts
+  s_921c042fba3429::t_9983377e33ee11 11-16
+packages/application/src/subscriptions/useCases/control.ts
+  s_921c042fba3429::t_0f0fc3a04fbdb4 2-3,6,16-30,34,41,63-112
+packages/application/src/subscriptions/useCases/index.ts
+  s_921c042fba3429::t_d21fb35e9acfe5 2-3
+packages/application/test/subscriptions/useCases/controlChecked.test.ts
+  s_19d9d6503ca4a3::t_e1a259d5f9eb6d 1-147
+packages/domain/src/Settings.ts
+  s_540ad150cb51c4::t_fe6c33314a9c60 30-32,40-43
+packages/domain/src/Subscription.ts
+  s_921c042fba3429::t_c9e8a7570cbfe4 94-142
+packages/domain/test/SubscriptionControl.test.ts
+  s_921c042fba3429::t_681acdf414e706 1-49
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "86ac88805a1b024ada70fa811edfbb9bf707c8a7",
+  "prompts": {},
+  "sessions": {
+    "s_037aed81801052": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "000df83a-e8ca-4ff6-8e55-99fb05f204b8",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    },
+    "s_19d9d6503ca4a3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4f879aa5-35f2-481c-8a40-3f4b49040ec8",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    },
+    "s_1b149f58ef1df6": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27974-2670-7c61-ac90-196d296f99da",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    },
+    "s_1b3f9e40bafa15": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "64097562-e11d-4839-b114-d79906937151",
+        "model": "unknown"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    },
+    "s_23496d1d40dfeb": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b0d1d64f-1962-4dbe-9608-9836fab16184",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    },
+    "s_30570590110113": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27988-2f20-7412-8349-82dda902a8ff",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    },
+    "s_540ad150cb51c4": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27974-50bf-7692-b1d0-f7d0f1824fff",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    },
+    "s_921c042fba3429": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "4e259e5e-13b2-426a-b911-21c05b1d17bc",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    },
+    "s_a615d9d37f94bd": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27930-6dda-7a22-a01c-431cc1aa8982",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    }
+  }
+}
