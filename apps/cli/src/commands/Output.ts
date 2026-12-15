@@ -116,6 +116,7 @@ export const failureMessage = (failure: Failure, subscription?: string): string 
     case "ConfigurationInvalid":
       return `The configuration does not fit the connector's catalogue: ${failure.reason}. Run \`${command} connectors <connector>\` to see its fields.`
     case "ConfigurationRejected":
+      if (failure.retryable) return `Configuration saved. Retrying automatically: ${failure.reason}`
       return `The connector rejected the configuration: ${failure.reason}. Check the values, then run \`${command} connector configure\` again.`
   }
 }

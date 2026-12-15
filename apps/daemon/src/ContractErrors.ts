@@ -81,7 +81,7 @@ export const configurationInvalid = (e: ConfigurationInvalid) =>
   Effect.fail(new Contract.ConfigurationInvalid({ reason: e.reason }))
 
 export const configurationRejected = (e: ConfigurationRejected) =>
-  Effect.fail(new Contract.ConfigurationRejected({ reason: e.reason }))
+  Effect.fail(new Contract.ConfigurationRejected({ reason: e.reason, ...(e.retryable ? { retryable: true } : {}) }))
 
 export const similarSubscriptions = (e: Refusal.SimilarSubscriptions) =>
   Effect.gen(function*() {

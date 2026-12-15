@@ -87,6 +87,7 @@ export class ConfigurationInvalid extends Schema.TaggedError<ConfigurationInvali
 }) {}
 
 export class ConfigurationRejected extends Schema.TaggedError<ConfigurationRejected>()("ConfigurationRejected", {
+  retryable: Schema.optionalKey(Schema.Boolean),
   reason: Schema.String
 }) {}
 

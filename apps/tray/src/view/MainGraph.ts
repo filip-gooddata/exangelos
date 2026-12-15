@@ -133,7 +133,7 @@ const data = (model: Model, state: Ready, open: ReadonlyArray<Subscription.Subsc
     return {
       id: name,
       label: name,
-      extra: stationAlerts.length * 85,
+      extra: stationAlerts.length * 85 + (status !== undefined && Facts.temporaryOutage(status) ? 40 : 0),
       ...(status ? { status } : {}),
       alerts: stationAlerts
     }
@@ -275,7 +275,13 @@ const connectorNode = (
           ? go({ _tag: "Subscription", id: alert.subscription })
           : go({ _tag: "Connector", name: item.connector }))
       ])
-    })
+    }),
+    node.status !== undefined && node.status.trust !== "inert" && node.status.configuration._tag === "Rejected" && Facts.temporaryOutage(node.status)
+      ? h.div([h.Class("graph-alert graph-alert-attn graph-outage"), h.Title(node.status.configuration.reason)], [
+        h.strong([], ["Temporarily unavailable"]),
+        h.span([], ["Retrying automatically"])
+      ])
+      : null
   ])
 }
 

@@ -52,6 +52,35 @@ describe("connector screens", () => {
     )
   })
 
+  it("shows a source outage the daemon retries as temporary, without a credential prompt", () => {
+    const outage = makeConnector("flaky", {
+      configuration: { _tag: "Rejected", reason: "Jira is unavailable (503)", retryable: true },
+      configuredBy: { _tag: "You" }
+    })
+    const notice = Scene.selector(".connector-notice")
+    Scene.scene(
+      config,
+      Scene.given(model([outage, makeConnector("restarting", { process: "restarting" })])),
+      Scene.expect(list).toHaveText(/flaky.*restarting/s),
+      Scene.expect(statusOf("flaky")).toHaveText("Temporarily unavailable"),
+      Scene.expect(reasonOf("flaky")).toHaveText("Retrying automatically"),
+      Scene.expect(Scene.text(/Rejected|Misconfigured/)).toBeAbsent()
+    )
+    Scene.scene(
+      config,
+      Scene.given(model([outage], { _tag: "Connector", name: outage.name })),
+      Scene.expect(notice).toHaveText(/The source is temporarily unavailable\. Retrying automatically\..*Jira is unavailable \(503\)/s),
+      Scene.expect(notice).toHaveAttr("role", "status"),
+      Scene.expect(Scene.text(/Rejected|Misconfigured|credentials/)).toBeAbsent()
+    )
+    Scene.scene(
+      config,
+      Scene.given(model([outage], { _tag: "Main" })),
+      Scene.expect(Scene.selector(".graph-outage")).toHaveText(/Temporarily unavailable.*Retrying automatically/s),
+      Scene.expect(Scene.text(/Credentials rejected|Enter credentials/)).toBeAbsent()
+    )
+  })
+
   it("opens the archive form from the empty list and keeps Import disabled until the path is entered", () => {
     Scene.scene(
       config,

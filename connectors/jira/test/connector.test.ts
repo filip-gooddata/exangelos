@@ -24,7 +24,7 @@ const changelog = [
 ]
 const comments = [comment(20001, "2026-11-12T09:10:00.000+0000", "On it")]
 
-const jira = (answer: (call: StubCall) => StubAnswer) => {
+const jira = (answer: (call: StubCall) => StubAnswer | "unreachable") => {
   const tested = connector.layer.pipe(Layer.provide(jiraWith(answer)))
   return ConnectorTest.makeClient({ layer: tested })
 }
@@ -151,7 +151,47 @@ describe("Jira connector", () => {
       })
       const result = yield* client.Configure({ values })
       expect(result).toMatchObject({ _tag: "Rejected", reason: expect.stringContaining("rejected the email and API token") })
+      expect(result).not.toHaveProperty("retryable", true)
       expect(JSON.stringify(result)).not.toContain(token)
+    }).pipe(Effect.scoped))
+
+  it.effect.each(["/rest/api/3/serverInfo", "/_edge/tenant_info"])("retries an interrupted body at %s", (path) =>
+    Effect.gen(function*() {
+      const rawBody = new ReadableStream<Uint8Array>({ start: (controller) => controller.error(new Error("reset")) })
+      const client = yield* jira((call) => call.path === path ? { status: 200, rawBody } : scoped(call))
+      expect(yield* client.Configure({ values })).toMatchObject({ _tag: "Rejected", retryable: true })
+    }).pipe(Effect.scoped))
+
+  it.effect("keeps a complete invalid JSON response distinct from an interrupted read", () =>
+    Effect.gen(function*() {
+      const client = yield* jira(() => ({ status: 200, rawBody: "not JSON" }))
+      const result = yield* client.Configure({ values })
+      expect(result).toMatchObject({ _tag: "Rejected", reason: expect.stringContaining("not JSON") })
+      expect(result).not.toHaveProperty("retryable", true)
+    }).pipe(Effect.scoped))
+
+  it.effect("passes Jira's retry delay to the supervisor", () =>
+    Effect.gen(function*() {
+      const client = yield* jira(() => ({ status: 429, headers: { "retry-after": "70" } }))
+      expect(yield* client.Configure({ values })).toMatchObject({ retryable: true, retryAfterSeconds: 70 })
+    }).pipe(Effect.scoped))
+
+  it.effect.each([
+    { case: "the site is unreachable", answer: site, at: "/rest/api/3/serverInfo", reply: "unreachable" as const },
+    { case: "Jira rate limits the site check", answer: site, at: "/rest/api/3/serverInfo", reply: { status: 429 } },
+    { case: "the credential check answers 503", answer: site, at: "/rest/api/3/myself", reply: { status: 503 } },
+    { case: "the cloud id answers 502", answer: scoped, at: "/_edge/tenant_info", reply: { status: 502 } },
+    {
+      case: "the gateway check answers 500",
+      answer: scoped,
+      at: `${gateway}/rest/api/3/serverInfo`,
+      reply: { status: 500 }
+    },
+    { case: "the gateway is unreachable", answer: scoped, at: `${gateway}/rest/api/3/serverInfo`, reply: "unreachable" as const }
+  ])("marks a rejection retryable when $case", ({ answer, at, reply }) =>
+    Effect.gen(function*() {
+      const client = yield* jira((call) => call.path === at ? reply : answer(call))
+      expect(yield* client.Configure({ values })).toMatchObject({ _tag: "Rejected", retryable: true })
     }).pipe(Effect.scoped))
 
   it.effect.each([
@@ -239,7 +279,9 @@ describe("Jira connector", () => {
       expect(failure).toEqual(
         expect.objectContaining({ _tag: "CredentialsRejected", reason: "Jira rejected the email and API token (HTTP 403)." })
       )
-      expect(yield* client.Configure({ values })).toMatchObject({ _tag: "Rejected", reason: expect.stringContaining("HTTP 403") })
+      const refused = yield* client.Configure({ values })
+      expect(refused).toMatchObject({ _tag: "Rejected", reason: expect.stringContaining("HTTP 403") })
+      expect(refused).not.toHaveProperty("retryable", true)
     }).pipe(Effect.scoped))
 
   it.effect("names a missing scope when the gateway accepts the token but refuses the issue read", () =>
@@ -254,14 +296,15 @@ describe("Jira connector", () => {
     }).pipe(Effect.scoped))
 
   it.effect.each([
-    { answer: { status: 503 }, reason: "HTTP 503" },
-    { answer: { status: 404 }, reason: "HTTP 404" },
-    { answer: { status: 200, body: { tenant: "none" } }, reason: "unexpected shape" }
-  ])("does not call a credential rejected when the site cannot tell its cloud id ($reason)", ({ answer, reason }) =>
+    { answer: { status: 503 }, reason: "HTTP 503", retryable: true },
+    { answer: { status: 404 }, reason: "HTTP 404", retryable: false },
+    { answer: { status: 200, body: { tenant: "none" } }, reason: "unexpected shape", retryable: false }
+  ])("does not call a credential rejected when the site cannot tell its cloud id ($reason)", ({ answer, reason, retryable }) =>
     Effect.gen(function*() {
       const client = yield* jira((call) => call.path === "/_edge/tenant_info" ? answer : scoped(call))
       const result = yield* client.Configure({ values })
       expect(result).toMatchObject({ _tag: "Rejected", reason: expect.stringContaining(reason) })
+      expect(result._tag === "Rejected" && result.retryable === true).toBe(retryable)
       expect(JSON.stringify(result)).not.toContain("rejected the email")
     }).pipe(Effect.scoped))
 
@@ -515,6 +558,6 @@ describe("Jira connector", () => {
     const manifest = Schema.decodeUnknownSync(Manifest.Manifest)(
       JSON.parse(readFileSync(new URL("../connector.json", import.meta.url), "utf8"))
     )
-    expect(manifest).toEqual({ name: "jira", version: "0.2.1", entry: { _tag: "Bundle", path: "dist/main.js" }, icon: "icon.svg" })
+    expect(manifest).toEqual({ name: "jira", version: "0.2.2", entry: { _tag: "Bundle", path: "dist/main.js" }, icon: "icon.svg" })
   })
 })

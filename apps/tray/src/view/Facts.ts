@@ -338,6 +338,10 @@ export const processText = (process: Connector.ProcessState): string => capitali
 export const configurationFields = (connector: Connector.Connector): ReadonlyArray<Catalogue.ConfigurationField> =>
   connector.catalogue?.configuration ?? []
 
+/** The source refused the configuration for a reason that passes, so the daemon retries it without you. */
+export const temporaryOutage = (connector: Connector.Connector): boolean =>
+  connector.configuration._tag === "Rejected" && connector.configuration.retryable === true
+
 export const configurationText = (connector: Connector.Connector): string => {
   if (configurationFields(connector).length === 0 && connector.configuration._tag !== "Rejected") return "None needed"
   switch (connector.configuration._tag) {
@@ -346,7 +350,7 @@ export const configurationText = (connector: Connector.Connector): string => {
     case "Set":
       return "Set"
     case "Rejected":
-      return "Rejected by the source"
+      return temporaryOutage(connector) ? "Source temporarily unavailable" : "Rejected by the source"
   }
 }
 
@@ -534,6 +538,7 @@ export const refusalText = (refusal: Refusal): string => {
     case "ConfigurationInvalid":
       return `The configuration is not valid: ${refusal.reason}`
     case "ConfigurationRejected":
+      if (refusal.retryable) return `Configuration saved. Retrying automatically: ${refusal.reason}`
       return `The source rejected this configuration: ${refusal.reason}`
     case "HumanRequired":
       return "Only you can do this, from the tray app or the CLI, not an agent."

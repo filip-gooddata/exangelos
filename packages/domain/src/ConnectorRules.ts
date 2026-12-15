@@ -9,6 +9,7 @@ export const problem = (connector: Connector): Option.Option<string> => {
   if (connector.trust === "inert") return Option.some("it waits to be enabled")
   if (connector.configuration._tag === "Missing") return Option.some("its configuration is missing")
   if (connector.configuration._tag === "Rejected") {
+    if (connector.configuration.retryable) return Option.some(`retrying configuration: ${connector.configuration.reason}`)
     return Option.some(`its configuration was rejected: ${connector.configuration.reason}`)
   }
   if (connector.process === "failing") return Option.some("it keeps failing")
@@ -67,7 +68,8 @@ export const alerts = (before: Option.Option<Connector>, after: Connector): Read
   if (after.process === "failing" && was?.process !== "failing") {
     result.push({ _tag: "Failing", connector: after.name, reason: "it keeps failing" })
   }
-  if (after.configuration._tag === "Rejected" && was?.configuration._tag !== "Rejected") {
+  if (after.configuration._tag === "Rejected" && !after.configuration.retryable &&
+    (was?.configuration._tag !== "Rejected" || was.configuration.retryable)) {
     result.push({ _tag: "CredentialsRejected", connector: after.name, reason: after.configuration.reason })
   }
   return result
