@@ -344,27 +344,29 @@ describe("Local API targets, expiry and connector problems", () => {
       }).pipe(Effect.scoped), 60_000)
   }
 
-  it.live("names a rejected configuration in fixed words without the rejection's text", () =>
-    Effect.gen(function*() {
-      const dir = yield* home
-      const port = yield* freePort
-      yield* configure(dir, { localApiPort: port })
-      const running = yield* start(dir)
-      const token = yield* tokenOf(dir)
-      const source = yield* bundledConnector(
-        Path.resolve(import.meta.dirname, "fixtures/rejectingConnector.ts"),
-        Path.join(dir, "sources"),
-        "template"
-      )
-      yield* install(running.client, source, { token: "fixture-secret-sentinel", interval: "0" })
-      yield* Effect.flip(running.client.ConfigureConnector({ name: template, values: { interval: "fixture-tenant-sentinel" } }))
-      const health = yield* eventually(Effect.gen(function*() {
-        const answer = yield* getJson(port, "/v1/health", token)
-        const found = answer.body.connectors.find((connector: { name: string }) => connector.name === template)
-        return found?.available === false ? found : yield* Effect.fail("still available" as const)
-      }))
-      expect(health).toMatchObject({ name: "template", available: false, problem: "its configuration was rejected" })
-    }).pipe(Effect.scoped), 60_000)
+  for (const [interval, problem] of [["fixture-tenant-sentinel", "its configuration was rejected"], ["retry", "retrying configuration"]] as const) {
+    it.live(`reports "${problem}" without the rejection text`, () =>
+      Effect.gen(function*() {
+        const dir = yield* home
+        const port = yield* freePort
+        yield* configure(dir, { localApiPort: port })
+        const running = yield* start(dir)
+        const token = yield* tokenOf(dir)
+        const source = yield* bundledConnector(
+          Path.resolve(import.meta.dirname, "fixtures/rejectingConnector.ts"),
+          Path.join(dir, "sources"),
+          "template"
+        )
+        yield* install(running.client, source, { token: "fixture-secret-sentinel", interval: "0" })
+        yield* Effect.flip(running.client.ConfigureConnector({ name: template, values: { interval } }))
+        const health = yield* eventually(Effect.gen(function*() {
+          const answer = yield* getJson(port, "/v1/health", token)
+          const found = answer.body.connectors.find((connector: { name: string }) => connector.name === template)
+          return found?.available === false ? found : yield* Effect.fail("still available" as const)
+        }))
+        expect(health).toMatchObject({ name: "template", available: false, problem })
+      }).pipe(Effect.scoped), 60_000)
+  }
 })
 
 describe("Local API controls", () => {

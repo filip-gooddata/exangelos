@@ -315,6 +315,40 @@ describe("Local API", () => {
       expect(yield* ended.pipe(Effect.timeout(Duration.seconds(10)))).toBeUndefined()
     }).pipe(Effect.scoped), 90_000)
 
+  it.live("streams a refreshed conversation label without changing the lifecycle revision", () =>
+    Effect.gen(function*() {
+      const dir = yield* home
+      const port = yield* freePort
+      yield* configure(dir, { localApiPort: port })
+      const running = yield* start(dir)
+      const token = yield* tokenOf(dir)
+      const owner = yield* running.as(ours)
+      const fixture = Path.join(import.meta.dirname, "fixtures/localApiProbe.ts")
+      const source = yield* bundledConnector(fixture, Path.join(dir, "sources"), "teams")
+      const connector = yield* install(running.client, source, { token: "fixture-token", cachePath: "/fixture" })
+      const label = "Replies in #fixture (root 1)"
+      yield* owner.Subscribe({
+        connector: connector.name, parameters: { subject: `teams:${"c".repeat(64)}`, label },
+        intent: "Watch fixture", target: { _tag: "Session", session: ours }, similarOk: []
+      })
+      const request = (path: string) => Effect.promise(() => fetch(url(port, path), { headers: bearer(token) }))
+      const frames = sseFrames(yield* request(streaming(ours)))
+      yield* Effect.addFinalizer(() => Effect.promise(() => frames.cancel()))
+      const next = Effect.promise(async () => {
+        let frame = await frames.next()
+        while (frame?.startsWith(":")) frame = await frames.next()
+        return parseFrame(frame)
+      }).pipe(Effect.timeout("85 seconds"))
+      const first = (yield* next).subscriptions[0]!
+      expect(first.displayName).toBe(label)
+      const updated = "#fixture · Alice: hello"
+      yield* Effect.promise(() => Fs.writeFile(Path.join(dir, "teams-label"), updated))
+      const refreshed = yield* next
+      expect(refreshed.subscriptions[0]).toMatchObject({ id: first.id, displayName: updated, revision: first.revision })
+      const list = yield* request(listing(ours))
+      expect(yield* Effect.promise(() => list.json())).toEqual(refreshed)
+    }).pipe(Effect.scoped), 120_000)
+
   it.live("serves safe labels and streams artwork from the tray cache as it arrives and is removed", () =>
     Effect.gen(function*() {
       const dir = yield* home
@@ -331,7 +365,7 @@ describe("Local API", () => {
         { name: "slack", subject: `slack:${hash}`, label: `#fixture\nupdates\u202e ${secret}` },
         { name: "teams", subject: `teams:${hash}`, label: "Fixture xt3y chat" },
         { name: "jira", subject: "issue:OLD-42", label: "OLD-42", renamed: "issue:NEW-42" },
-        { name: "github-pr", subject: "fixture/project#17", label: "Pull request fixture/project#17" }
+        { name: "github-pr", subject: "fixture/project#17", label: "Pull request fixture/project#17", threadRootId: secret }
       ]
       const subscriptions = yield* Effect.forEach(setups, ({ name, ...parameters }) =>
         Effect.gen(function*() {
@@ -354,6 +388,7 @@ describe("Local API", () => {
           wakeTarget: ours,
           state: { _tag: "Paused", reason: { _tag: "Actor", actor: { _tag: "Session", session: { harness: "t3", sessionId: "[redacted]" } } } }
         })
+        expect(body.subscriptions.find(({ id }) => id === subscriptions[3]!.id)).toMatchObject({ threadRootId: "[redacted]" })
         expect(JSON.stringify(body)).not.toContain("xt3y")
         for (const [index, subscription] of subscriptions.entries()) {
           expect(body.subscriptions.find(({ id }) => id === subscription.id)).toMatchObject({

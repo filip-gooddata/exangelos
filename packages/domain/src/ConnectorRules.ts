@@ -5,15 +5,19 @@ import type { Configuration, Origin, Connector, Trust } from "./Connector.ts"
 
 export const isAvailable = (connector: Connector): boolean => Option.isNone(problem(connector))
 
-export const problem = (connector: Connector): Option.Option<string> => {
+export const problem = (connector: Connector): Option.Option<string> => describeProblem(connector, true)
+
+export const publicProblem = (connector: Connector): Option.Option<string> => describeProblem(connector, false)
+
+const describeProblem = (connector: Connector, detailed: boolean): Option.Option<string> => {
   if (connector.trust === "inert") return Option.some("it waits to be enabled")
   if (connector.configuration._tag === "Missing") return Option.some("its configuration is missing")
   if (connector.configuration._tag === "Rejected") {
-    if (connector.configuration.retryable) return Option.some(`retrying configuration: ${connector.configuration.reason}`)
-    return Option.some(`its configuration was rejected: ${connector.configuration.reason}`)
+    const message = connector.configuration.retryable ? "retrying configuration" : "its configuration was rejected"
+    return Option.some(detailed ? `${message}: ${connector.configuration.reason}` : message)
   }
   if (connector.process === "failing") return Option.some("it keeps failing")
-  if (connector.process !== "running") return Option.some(`its process is ${connector.process}`)
+  if (connector.process !== "running") return Option.some(detailed ? `its process is ${connector.process}` : "its process is not running")
   return Option.none()
 }
 

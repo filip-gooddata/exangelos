@@ -82,7 +82,7 @@ export class ConnectorSupervisor extends Context.Service<ConnectorSupervisor, {
   readonly status: (connector: Connector.Connector) => Connector.Status
   /** The same cached artwork as `status`, without the connector's other metadata. */
   readonly icon: (name: Ids.ConnectorName) => Connector.Icon | undefined
-  readonly listenForIconChanges: Effect.Effect<Effect.Effect<void>, never, Scope.Scope>
+  readonly listenForDisplayChanges: Effect.Effect<Effect.Effect<void>, never, Scope.Scope>
   readonly watch: (subscription: Ids.SubscriptionId) => Effect.Effect<void>
   readonly unwatch: (subscription: Ids.SubscriptionId) => Effect.Effect<void>
   readonly rewatch: (subscription: Ids.SubscriptionId) => Effect.Effect<void>
@@ -165,14 +165,15 @@ export const layerConnectorSupervisor: Layer.Layer<
     Option.map(Option.fromUndefinedOr(observationFailures.get(id)), ({ category, reason, since }) => ({ category, reason, since }))
   /** The logo each connector's latest process served. A new process replaces it; a removal drops it. */
   const icons = new Map<Ids.ConnectorName, Connector.Icon>()
-  const iconChanges = yield* PubSub.sliding<void>(1)
+  const displayChanges = yield* PubSub.sliding<void>(1)
+  const displayChanged = Effect.asVoid(PubSub.publish(displayChanges, undefined))
   const icon = (name: Ids.ConnectorName) => icons.get(name)
   const setIcon = (name: Ids.ConnectorName, next: Connector.Icon | undefined) => Effect.suspend(() => {
     const previous = icon(name)
     if (previous?.mediaType === next?.mediaType && previous?.data === next?.data) return Effect.void
     if (next === undefined) icons.delete(name)
     else icons.set(name, next)
-    return Effect.asVoid(PubSub.publish(iconChanges, undefined))
+    return displayChanged
   }).pipe(Effect.uninterruptible)
   const status = (connector: Connector.Connector): Connector.Status => {
     const artwork = icon(connector.name)
@@ -344,7 +345,7 @@ export const layerConnectorSupervisor: Layer.Layer<
     Effect.gen(function*() {
       yield* FiberMap.remove(labelLookups, name)
       for (const [id, entry] of watchLabels) {
-        if (entry.connector === name) watchLabels.delete(id)
+        if (entry.connector === name && watchLabels.delete(id)) yield* displayChanged
       }
       yield* Effect.forEach(yield* subscriptionsOf(name), (subscription) => FiberMap.remove(streams, subscription.id), { discard: true })
     })
@@ -367,7 +368,7 @@ export const layerConnectorSupervisor: Layer.Layer<
         while (true) {
           const visible = new Set(pending.map(({ id }) => id))
           for (const [id, entry] of watchLabels) {
-            if (entry.connector === name && !visible.has(id)) watchLabels.delete(id)
+            if (entry.connector === name && !visible.has(id) && watchLabels.delete(id)) yield* displayChanged
           }
           for (const id of retries.keys()) {
             if (!visible.has(id)) retries.delete(id)
@@ -388,14 +389,17 @@ export const layerConnectorSupervisor: Layer.Layer<
             retries.set(id, { due: minute + Duration.toMinutes(delay), step })
             yield* process.describe(parameters).pipe(
               Effect.timeout("30 seconds"),
-              Effect.tap((answer) => Effect.sync(() => {
-                if (answer._tag !== "Described" || answer.subject !== subject || !answer.label.trim()) return
+              Effect.tap((answer) => Effect.suspend(() => {
+                if (answer._tag !== "Described" || answer.subject !== subject || !answer.label.trim()) return Effect.void
                 const current = {
                   label: answer.label,
                   ...(answer.threadRootId === undefined ? {} : { threadRootId: answer.threadRootId })
                 }
                 watchLabels.set(id, { connector: name, stored: label, current })
-              })),
+                return same && cached.current.label === current.label && cached.current.threadRootId === current.threadRootId
+                  ? Effect.void
+                  : displayChanged
+              }).pipe(Effect.uninterruptible)),
               Effect.ignore
             )
           }), { concurrency: 2, discard: true })
@@ -920,7 +924,7 @@ export const layerConnectorSupervisor: Layer.Layer<
     ready,
     status,
     icon,
-    listenForIconChanges: Effect.map(PubSub.subscribe(iconChanges), (subscription) => PubSub.take(subscription)),
+    listenForDisplayChanges: Effect.map(PubSub.subscribe(displayChanges), (subscription) => PubSub.take(subscription)),
     watch: openStream,
     unwatch,
     rewatch,

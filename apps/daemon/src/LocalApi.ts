@@ -166,6 +166,7 @@ const rows = (listed: ReadonlyArray<Subscription.Listed>, now: DateTime.Utc) =>
         intent: clean(subscription.intent),
         renamed: subscription.renamed === undefined ? undefined : clean(subscription.renamed),
         waiting: subscription.waiting === undefined ? undefined : clean(subscription.waiting),
+        threadRootId: subscription.threadRootId === undefined ? undefined : clean(subscription.threadRootId),
         cursor: subscription.cursor === undefined ? undefined : clean(subscription.cursor),
         state: safeState(),
         displayName: nameOf(subscription),
@@ -206,10 +207,10 @@ const burst = Duration.millis(100)
 const changes = (targets: ReadonlyArray<Session.Target>, stopping: Effect.Effect<void>) =>
   Stream.unwrap(Effect.gen(function*() {
     const listening = yield* (yield* SubscriptionSignals).listenAll
-    const nextIconChange = yield* (yield* ConnectorSupervisor.ConnectorSupervisor).listenForIconChanges
+    const nextDisplayChange = yield* (yield* ConnectorSupervisor.ConnectorSupervisor).listenForDisplayChanges
     const first = yield* snapshot(targets)
     const deadline = yield* SubscriptionRef.make(first.deadline)
-    const changed = Stream.merge(Stream.fromEffectRepeat(listening.next), Stream.fromEffectRepeat(nextIconChange)).pipe(
+    const changed = Stream.merge(Stream.fromEffectRepeat(listening.next), Stream.fromEffectRepeat(nextDisplayChange)).pipe(
       Stream.buffer({ capacity: 1, strategy: "sliding" }),
       Stream.groupedWithin(1024, burst)
     )
@@ -244,15 +245,6 @@ export interface Options {
   readonly control: boolean
 }
 
-const problemOf = (connector: Connector.Connector): Option.Option<string> => {
-  if (ConnectorRules.isAvailable(connector)) return Option.none()
-  if (connector.trust === "inert") return Option.some("it waits to be enabled")
-  if (connector.configuration._tag === "Missing") return Option.some("its configuration is missing")
-  if (connector.configuration._tag === "Rejected") return Option.some("its configuration was rejected")
-  if (connector.process === "failing") return Option.some("it keeps failing")
-  return Option.some("its process is not running")
-}
-
 const health = (options: Options) =>
   Effect.gen(function*() {
     const connectors = yield* (yield* ConnectorRepository.ConnectorRepository).list
@@ -266,7 +258,7 @@ const health = (options: Options) =>
         ...(options.control ? ["subscriptions.control"] : [])
       ],
       connectors: connectors.map((connector) => {
-        const problem = problemOf(connector)
+        const problem = ConnectorRules.publicProblem(connector)
         return {
           name: connector.name,
           available: Option.isNone(problem),

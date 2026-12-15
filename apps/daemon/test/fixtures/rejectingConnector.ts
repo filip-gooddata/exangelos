@@ -14,7 +14,7 @@ const connector = Connector.make({
     configure: (values) =>
       values.interval === "0"
         ? Effect.void
-        : Effect.fail(new Connector.ConfigurationRejected({ reason: `Invalid interval ${values.interval}; token ${values.token}` })),
+        : Effect.fail(new Connector.ConfigurationRejected({ ...(values.interval === "retry" ? { retryable: true, retryAfterSeconds: 3600 } : {}), reason: `Invalid interval ${values.interval}; token ${values.token}` })),
     describe: ({ ticks }) => Effect.succeed({ subject: `ticks:${ticks}`, label: `${ticks} ticks` }),
     watch: () => Stream.never
   })

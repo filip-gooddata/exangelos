@@ -12,7 +12,8 @@ const connector = Connector.make({
   parameters: Catalogue.parameters({ main: "subject", schema: Schema.Struct({
     subject: Schema.String,
     label: Schema.String,
-    renamed: Schema.optionalKey(Schema.String)
+    renamed: Schema.optionalKey(Schema.String),
+    threadRootId: Schema.optionalKey(Schema.String)
   }) }),
   configuration: [
     Catalogue.secret("token", { label: "Fixture token" }),
@@ -20,7 +21,11 @@ const connector = Connector.make({
   ],
   handlers: Effect.succeed({
     configure: () => Effect.void,
-    describe: ({ subject, label }) => Effect.succeed({ subject, label }),
+    describe: ({ subject, label, threadRootId }) => Effect.promise(async () => ({
+      subject,
+      label: await Fs.readFile(Path.join(root, name + "-label"), "utf8").catch(() => label),
+      ...(threadRootId === undefined ? {} : { threadRootId })
+    })),
     watch: ({ parameters }) => parameters.renamed === undefined
       ? Stream.never
       : Stream.concat(Stream.make(Connector.renamed(parameters.renamed)), Stream.never),
