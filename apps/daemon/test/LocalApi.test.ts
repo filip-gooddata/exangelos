@@ -326,14 +326,14 @@ describe("Local API", () => {
       const hash = "a".repeat(64)
       const setups = [
         { name: "slack", subject: `slack:${hash}`, label: `#fixture\nupdates\u202e ${secret}` },
-        { name: "teams", subject: `teams:${hash}`, label: "Fixture project chat" },
+        { name: "teams", subject: `teams:${hash}`, label: "Fixture xt3y chat" },
         { name: "jira", subject: "issue:OLD-42", label: "OLD-42", renamed: "issue:NEW-42" },
         { name: "github-pr", subject: "fixture/project#17", label: "Pull request fixture/project#17" }
       ]
       const subscriptions = yield* Effect.forEach(setups, ({ name, ...parameters }) =>
         Effect.gen(function*() {
           const source = yield* bundledConnector(fixture, Path.join(dir, "sources"), name)
-          const connector = yield* install(running.client, source, { token: secret, cachePath })
+          const connector = yield* install(running.client, source, { token: name === "teams" ? "t3" : secret, cachePath })
           return yield* owner.Subscribe({
             connector: connector.name, parameters, intent: "Watch fixture", target: { _tag: "Session", session: ours }, similarOk: []
           })
@@ -343,8 +343,10 @@ describe("Local API", () => {
         intent: "Watch an unnamed fixture chat", target: { _tag: "Session", session: ours }, similarOk: []
       })
       const request = (path: string) => Effect.promise(() => fetch(url(port, path), { headers: bearer(token) }))
-      const names = ["#fixture updates [redacted]", "Fixture project chat", "NEW-42", "Pull request fixture/project#17"]
+      const names = ["#fixture updates [redacted]", "Fixture x[redacted]y chat", "NEW-42", "Pull request fixture/project#17"]
       const checkNames = (body: Snapshot) => {
+        expect(body.subscriptions[0]).toMatchObject({ wakeTarget: ours })
+        expect(JSON.stringify(body)).not.toContain("xt3y")
         for (const [index, subscription] of subscriptions.entries()) {
           expect(body.subscriptions.find(({ id }) => id === subscription.id)).toMatchObject({
             subject: setups[index]!.subject,

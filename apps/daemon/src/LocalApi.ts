@@ -51,20 +51,34 @@ const snapshot = (session: Session.Session) =>
   Effect.gen(function*() {
     const supervisor = yield* ConnectorSupervisor.ConnectorSupervisor
     const listed = yield* Subscriptions.list({ _tag: "Session", session }, { all: false })
-    const artwork = new Set<object>()
-    const subscriptions = listed.map((subscription) => {
-      const displayName = nameOf(subscription)
-      const icon = supervisor.icon(subscription.connector)
-      if (icon !== undefined) artwork.add(icon)
-      return { ...(encodeListed(subscription) as Schema.JsonObject), displayName, icon }
-    })
     const secrets = Secrets.values()
-    return JSON.stringify({ subscriptions }, function(this: object, _key, value: unknown) {
-      // Redact known secrets echoed in stored metadata while leaving validated artwork intact.
-      return typeof value === "string" && !artwork.has(this)
-        ? Redact.redactText(value, secrets)
-        : value
+    const clean = (text: string) => Redact.redactAnywhere(text, secrets)
+    const metadata = (value: unknown): unknown => {
+      if (typeof value === "string") return clean(value)
+      if (Array.isArray(value)) return value.map(metadata)
+      if (typeof value !== "object" || value === null) return value
+      return Object.fromEntries(Object.entries(value).map(([key, item]) => [clean(key), metadata(item)]))
+    }
+    const subscriptions = listed.map((subscription) => {
+      const row = encodeListed(subscription) as Schema.JsonObject
+      const state = subscription.state
+      return {
+        ...row,
+        parameters: metadata(row.parameters),
+        label: clean(subscription.label),
+        subject: clean(subscription.subject),
+        intent: clean(subscription.intent),
+        renamed: subscription.renamed === undefined ? undefined : clean(subscription.renamed),
+        waiting: subscription.waiting === undefined ? undefined : clean(subscription.waiting),
+        cursor: subscription.cursor === undefined ? undefined : clean(subscription.cursor),
+        state: state._tag === "Ended" && state.reason._tag !== "MaxEvents"
+          ? { ...state, reason: { ...state.reason, reason: clean(state.reason.reason) } }
+          : row.state,
+        displayName: nameOf(subscription),
+        icon: supervisor.icon(subscription.connector)
+      }
     })
+    return JSON.stringify({ subscriptions })
   })
 
 const frame = (json: string) => `event: subscriptions\ndata: ${json}\n\n`
