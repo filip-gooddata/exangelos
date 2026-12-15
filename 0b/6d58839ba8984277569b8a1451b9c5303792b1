@@ -1,0 +1,29 @@
+connectors/teams/README.md
+  s_d1d47f281a6ee0::t_2a0ce11bd72e61 39
+connectors/teams/connector.json
+  s_d1d47f281a6ee0::t_42cffcd2948f1e 3
+connectors/teams/runtime/ledger.py
+  s_d1d47f281a6ee0::t_888161c34ee6f0 183-184,193-199
+connectors/teams/runtime/test_ledger.py
+  s_d1d47f281a6ee0::t_10ddc7d587cbf0 169-175,182-190
+connectors/teams/scripts/validate-release.py
+  s_d1d47f281a6ee0::t_23a5b3eb179b37 104-105
+connectors/teams/test/ReleaseValidation.ts
+  s_d1d47f281a6ee0::t_6a1cb5f44292af 248,261-270
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "0b6d58839ba8984277569b8a1451b9c5303792b1",
+  "prompts": {},
+  "sessions": {
+    "s_d1d47f281a6ee0": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25b93-3d37-7c41-ba87-134518c02b72",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    }
+  }
+}
