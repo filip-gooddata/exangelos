@@ -1,10 +1,6 @@
 import { Effect, Layer, Option, Redacted } from "effect"
 import { Keychain } from "@exangelos/keychain"
 
-/**
- * A system store in memory, keyed by service and account like the real ones. `initial` is what any read token
- * entry holds until written; `initialControl` the same for control token entries.
- */
 export const memoryKeychain = (initial?: string, discardWrites = false, initialControl?: string) => {
   const values = new Map<string, Redacted.Redacted<string>>()
   const keyOf = ({ service, account }: Keychain.Entry) => `${service}\u0000${account}`

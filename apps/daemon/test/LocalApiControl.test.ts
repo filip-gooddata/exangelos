@@ -2,10 +2,10 @@ import * as Fs from "node:fs/promises"
 import * as Path from "node:path"
 import { BunServices } from "@effect/platform-bun"
 import { describe, expect, it } from "@effect/vitest"
-import { Effect, Layer, Option } from "effect"
+import { DateTime, Duration, Effect, Layer, Option } from "effect"
 import { Ids, type Session, type Subscription } from "@exangelos/domain"
 import { Token } from "@exangelos/local-api"
-import { credentials, eventually, home, installTemplate, start } from "./support.ts"
+import { bundledConnector, credentials, eventually, home, install, installTemplate, start } from "./support.ts"
 
 const template = Ids.ConnectorName.make("template")
 const thread: Session.Session = { harness: "t3", sessionId: "control-thread" }
@@ -44,7 +44,6 @@ interface Row {
 
 const made: Array<string> = []
 
-/** Subscribes to the same eventless subject each time, saying the earlier ones are fine. */
 const subscribeTo = (
   client: { readonly Subscribe: (payload: any) => Effect.Effect<Subscription.Subscription, any> },
   target: Session.Target | undefined,
@@ -93,6 +92,34 @@ const post = (
   })
 
 const expectation = (row: Row) => ({ expectedRevision: row.revision, expectedTarget: row.wakeTarget ?? null })
+
+const openStream = (port: number, token: string, query: string) =>
+  Effect.gen(function*() {
+    const controller = new AbortController()
+    yield* Effect.addFinalizer(() => Effect.sync(() => controller.abort()))
+    const response = yield* Effect.promise(() =>
+      fetch(url(port, `/v1/subscriptions/stream?${query}`), { headers: bearer(token), signal: controller.signal })
+    )
+    const reader = response.body!.getReader()
+    const decoder = new TextDecoder()
+    let buffer = ""
+    const nextSnapshot = Effect.promise(async () => {
+      while (true) {
+        const end = buffer.indexOf("\n\n")
+        if (end < 0) {
+          const chunk = await reader.read()
+          if (chunk.done) throw new Error("the stream closed")
+          buffer += decoder.decode(chunk.value, { stream: true })
+          continue
+        }
+        const frame = buffer.slice(0, end)
+        buffer = buffer.slice(end + 2)
+        const data = frame.split("\n").find((line) => line.startsWith("data: "))
+        if (data !== undefined) return JSON.parse(data.slice("data: ".length)).subscriptions as ReadonlyArray<Row>
+      }
+    })
+    return { status: response.status, nextSnapshot }
+  })
 
 describe("Local API scoped reads and health", () => {
   it.live("serves exact workflow targets next to the v1 session form, with health, revision and actions", () =>
@@ -188,6 +215,108 @@ describe("Local API scoped reads and health", () => {
     }).pipe(Effect.scoped), 90_000)
 })
 
+describe("Local API targets, expiry and connector problems", () => {
+  it.live("refuses a named harness that is not configured on both routes, and serves a configured one and workflow runs", () =>
+    Effect.gen(function*() {
+      const dir = yield* home
+      const port = yield* freePort
+      yield* configure(dir, { localApiPort: port, harnesses: { mine: { command: ["/bin/true", "{session}"] } } })
+      yield* start(dir)
+      const token = yield* tokenOf(dir)
+      const streamStatus = (query: string) =>
+        Effect.promise(async () => {
+          const response = await fetch(url(port, `/v1/subscriptions/stream?${query}`), { headers: bearer(token) })
+          await response.body?.cancel()
+          return response.status
+        })
+      for (const query of ["target=unconfigured:thread", `target=mine:thread&target=unconfigured:thread`]) {
+        const refused = yield* getJson(port, `/v1/subscriptions?${query}`, token)
+        expect(refused, query).toMatchObject({ status: 400, body: { error: "invalid_request" } })
+        expect(yield* streamStatus(query), query).toBe(400)
+      }
+      for (const query of ["target=mine:thread", targetParam(workflow)]) {
+        expect(yield* getJson(port, `/v1/subscriptions?${query}`, token), query).toEqual({ status: 200, body: { subscriptions: [] } })
+        expect(yield* streamStatus(query), query).toBe(200)
+      }
+    }).pipe(Effect.scoped), 60_000)
+
+  it.live("reports a watch past its expiry as expired by daemon time before any sweep", () =>
+    Effect.gen(function*() {
+      const dir = yield* home
+      const port = yield* freePort
+      yield* configure(dir, { localApiPort: port })
+      const running = yield* start(dir, { subscriptionLoops: false })
+      const token = yield* tokenOf(dir)
+      yield* installTemplate(running.client, dir)
+      const watched = yield* running.client.Subscribe({
+        connector: template,
+        parameters: { ticks: 0 },
+        intent: "Wait for a tick",
+        target: { _tag: "Session", session: workflow },
+        similarOk: [],
+        until: DateTime.makeUnsafe("2026-01-01T00:00:00.000Z")
+      })
+      made.push(watched.id)
+      const [row] = yield* rowsFor(port, token, [workflow])
+      expect(row).toMatchObject({ id: watched.id, state: { _tag: "Active" }, health: { status: "expired" } })
+    }).pipe(Effect.scoped), 60_000)
+
+  it.live("sends a new snapshot when a streamed watch reaches its expiry with nothing else happening", () =>
+    Effect.gen(function*() {
+      const dir = yield* home
+      const port = yield* freePort
+      yield* configure(dir, { localApiPort: port })
+      const running = yield* start(dir, { subscriptionLoops: false })
+      const token = yield* tokenOf(dir)
+      yield* installTemplate(running.client, dir)
+      const until = DateTime.addDuration(yield* DateTime.now, Duration.seconds(4))
+      const watched = yield* running.client.Subscribe({
+        connector: template,
+        parameters: { ticks: 0 },
+        intent: "Wait for a tick",
+        target: { _tag: "Session", session: workflow },
+        similarOk: made.map((id) => Ids.SubscriptionId.make(id)),
+        until
+      })
+      made.push(watched.id)
+      const stream = yield* openStream(port, token, targetParam(workflow))
+      expect(stream.status).toBe(200)
+      const statuses: Array<string | undefined> = []
+      const expired = yield* Effect.gen(function*() {
+        while (true) {
+          const rows = yield* stream.nextSnapshot
+          statuses.push(rows[0]?.health.status)
+          if (rows[0]?.health.status === "expired") return rows
+        }
+      }).pipe(Effect.timeout(Duration.seconds(15)))
+      expect(DateTime.isGreaterThanOrEqualTo(yield* DateTime.now, until)).toBe(true)
+      expect(statuses).toContain("watching")
+      expect(expired).toMatchObject([{ id: watched.id, state: { _tag: "Active" }, health: { status: "expired" } }])
+    }).pipe(Effect.scoped), 60_000)
+
+  it.live("names a rejected configuration in fixed words without the rejection's text", () =>
+    Effect.gen(function*() {
+      const dir = yield* home
+      const port = yield* freePort
+      yield* configure(dir, { localApiPort: port })
+      const running = yield* start(dir)
+      const token = yield* tokenOf(dir)
+      const source = yield* bundledConnector(
+        Path.resolve(import.meta.dirname, "fixtures/rejectingConnector.ts"),
+        Path.join(dir, "sources"),
+        "template"
+      )
+      yield* install(running.client, source, { token: "fixture-secret-sentinel", interval: "0" })
+      yield* Effect.flip(running.client.ConfigureConnector({ name: template, values: { interval: "fixture-tenant-sentinel" } }))
+      const health = yield* eventually(Effect.gen(function*() {
+        const answer = yield* getJson(port, "/v1/health", token)
+        const found = answer.body.connectors.find((connector: { name: string }) => connector.name === template)
+        return found?.available === false ? found : yield* Effect.fail("still available" as const)
+      }))
+      expect(health).toMatchObject({ name: "template", available: false, problem: "its configuration was rejected" })
+    }).pipe(Effect.scoped), 60_000)
+})
+
 describe("Local API controls", () => {
   it.live("pauses, resumes and cancels as you with the control token, checking revision and target", () =>
     Effect.gen(function*() {
@@ -280,6 +409,27 @@ describe("Local API controls", () => {
       expect((yield* rowsFor(port, token, [sibling])).map((row) => [row.id, row.state._tag])).toEqual([[other.id, "Active"]])
     }).pipe(Effect.scoped), 90_000)
 
+  it.live("refuses an unknown action as a bad request only after the control token and origin pass", () =>
+    Effect.gen(function*() {
+      const dir = yield* home
+      const port = yield* freePort
+      yield* configure(dir, { localApiPort: port, localApiControl: true })
+      const running = yield* start(dir)
+      const control = yield* tokenOf(dir, "control")
+      const token = yield* tokenOf(dir)
+      yield* installTemplate(running.client, dir)
+      const watched = yield* subscribeTo(running.client, workflow, 0)
+      const [row] = yield* rowsFor(port, token, [workflow])
+      const path = `/v1/subscriptions/${watched.id}/unknown`
+      expect(yield* post(port, path, { token: control, origin: desktop, body: expectation(row!) }))
+        .toMatchObject({ status: 400, body: { error: "invalid_request" } })
+      expect(yield* post(port, path, { token, origin: desktop, body: expectation(row!) }))
+        .toMatchObject({ status: 401, body: { error: "unauthorized" } })
+      expect(yield* post(port, path, { token: control, body: expectation(row!) }))
+        .toMatchObject({ status: 403, body: { error: "origin_required" } })
+      expect((yield* rowsFor(port, token, [workflow]))[0]!.revision).toBe(row!.revision)
+    }).pipe(Effect.scoped), 60_000)
+
   it.live("answers a control preflight only for the allowed origin", () =>
     Effect.gen(function*() {
       const dir = yield* home
@@ -301,5 +451,13 @@ describe("Local API controls", () => {
       expect(yield* preflight(desktop)).toEqual({ status: 204, methods: "POST" })
       expect((yield* preflight(undefined)).status).toBe(403)
       expect((yield* preflight("http://localhost:5173")).status).toBe(403)
+      const unknownAction = yield* Effect.promise(() =>
+        fetch(url(port, "/v1/subscriptions/sub_abc/renew"), {
+          method: "OPTIONS",
+          headers: { "access-control-request-method": "POST", origin: desktop }
+        })
+      )
+      expect(unknownAction.status).not.toBe(204)
+      expect(unknownAction.headers.get("access-control-allow-methods")).toBeNull()
     }).pipe(Effect.scoped), 60_000)
 })

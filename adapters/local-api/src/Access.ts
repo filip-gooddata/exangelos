@@ -4,7 +4,6 @@ export interface Policy {
   readonly port: number
   readonly origins: ReadonlyArray<string>
   readonly token: string
-  /** Present only while controls are on: the separate token and the origins that may pause, resume or cancel. */
   readonly control?: {
     readonly token: string
     readonly origins: ReadonlyArray<string>
@@ -23,7 +22,6 @@ export interface Incoming {
 
 export type Refusal = "host_not_allowed" | "origin_required" | "origin_not_allowed" | "unauthorized" | "method_not_allowed"
 
-/** What a proceeding request may do: read with the read token, or control with the control token. */
 export type Grant = "read" | "control"
 
 export type Decision =
@@ -56,17 +54,16 @@ const refuse = (
 
 export const desktopOrigin = "t3code://app"
 
-/** The paths of the control routes: POST /v1/subscriptions/<id>/pause, resume or cancel. */
 export const controlPath = /^\/v1\/subscriptions\/[^/]+\/(?:pause|resume|cancel)$/
 
-const isControl = (policy: Policy, request: Incoming): boolean =>
-  policy.control !== undefined && request.path !== undefined && controlPath.test(request.path) &&
-  (request.method === "POST" || (request.method === "OPTIONS" && request.requestedMethod === "POST"))
+const controlShaped = /^\/v1\/subscriptions\/[^/]+\/[^/]+$/
 
-/**
- * A control needs its own token and an Origin the control origins list. A missing Origin is refused rather
- * than taken as the desktop app's, so a write never rests on an absent header.
- */
+const isControl = (request: Incoming): boolean => {
+  if (request.path === undefined) return false
+  if (request.method === "POST") return controlShaped.test(request.path)
+  return request.method === "OPTIONS" && request.requestedMethod === "POST" && controlPath.test(request.path)
+}
+
 const decideControl = (control: NonNullable<Policy["control"]>, request: Incoming): Decision => {
   if (request.origin === undefined) return refuse(403, "origin_required", { vary: "Origin" })
   if (!control.origins.includes(request.origin)) return refuse(403, "origin_not_allowed", { vary: "Origin" })
@@ -92,7 +89,7 @@ const decideControl = (control: NonNullable<Policy["control"]>, request: Incomin
 
 export const decide = (policy: Policy, request: Incoming): Decision => {
   if (!hostAllowed(request.host, policy.port)) return refuse(403, "host_not_allowed", { vary: "Origin" })
-  if (policy.control !== undefined && isControl(policy, request)) return decideControl(policy.control, request)
+  if (policy.control !== undefined && isControl(request)) return decideControl(policy.control, request)
   if (request.origin !== undefined && !policy.origins.includes(request.origin)) {
     return refuse(403, "origin_not_allowed", { vary: "Origin" })
   }

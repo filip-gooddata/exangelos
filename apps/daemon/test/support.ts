@@ -53,7 +53,7 @@ export interface Running {
 
 export const start = (
   dir: string,
-  options: Partial<Choices> & { readonly officialConnectors?: ReadonlyArray<unknown>; readonly releaseUrl?: string; readonly credentials?: typeof credentials } = {}
+  options: Partial<Choices> & { readonly officialConnectors?: ReadonlyArray<unknown>; readonly releaseUrl?: string; readonly subscriptionLoops?: boolean; readonly credentials?: typeof credentials } = {}
 ): Effect.Effect<Running, never, Scope.Scope> =>
   Effect.gen(function*() {
     const paths = Paths.layer.pipe(

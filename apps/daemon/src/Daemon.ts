@@ -55,6 +55,7 @@ export interface Options extends Choices {
   readonly officialKeys?: ReadonlyArray<unknown> | undefined
   readonly runtime?: StdioConnectorRuntime.Options | undefined
   readonly version?: string | undefined
+  readonly subscriptionLoops?: boolean | undefined
 }
 
 const unavailable = (failure: ServiceManager.ServiceFailed) =>
@@ -209,7 +210,7 @@ const halves = Layer.effectContext(
 const loops = Layer.effectDiscard(Effect.forkScoped(runSubscriptionDaemon))
 
 const services = (options: Options) =>
-  loops.pipe(
+  (options.subscriptionLoops === false ? Layer.empty : loops).pipe(
     Layer.provideMerge(halves),
     Layer.provideMerge(Layer.mergeAll(layerSubscriptionLocks, layerSubscriptionSignals, layerRemovedConnectors)),
     Layer.provideMerge(ports(options))

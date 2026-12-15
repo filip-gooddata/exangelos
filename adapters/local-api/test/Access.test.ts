@@ -165,8 +165,15 @@ describe("local API access", () => {
         status: 405,
         code: "method_not_allowed"
       })
-      expect(decide(controlled, post({ path: "/v1/subscriptions/sub_abc/renew" }))).toMatchObject({ status: 401 })
       expect(decide(controlled, request())).toMatchObject({ _tag: "Proceed", grant: "read" })
+    })
+
+    it("holds a POST to an unknown action under the control policy, so the route can refuse it as a bad request", () => {
+      const renew = post({ path: "/v1/subscriptions/sub_abc/renew" })
+      expect(decide(controlled, renew)).toEqual({ _tag: "Proceed", headers: desktop, grant: "control" })
+      expect(decide(controlled, { ...renew, authorization: `Bearer ${policy.token}` })).toMatchObject({ status: 401, code: "unauthorized" })
+      expect(decide(controlled, { ...renew, origin: undefined })).toMatchObject({ status: 403, code: "origin_required" })
+      expect(decide(controlled, post({ path: "/v1/subscriptions/stream" }))).toMatchObject({ status: 401 })
     })
 
     it("answers a POST as before while controls are off", () => {
@@ -192,6 +199,7 @@ describe("local API access", () => {
       expect(decide(controlled, { ...preflight, origin: undefined })).toMatchObject({ status: 403, code: "origin_required" })
       expect(decide(controlled, { ...preflight, origin: "https://evil.example" })).toMatchObject({ status: 403 })
       expect(decide(policy, preflight)).toMatchObject({ status: 401 })
+      expect(decide(controlled, { ...preflight, path: "/v1/subscriptions/sub_abc/renew" })).toMatchObject({ status: 401 })
     })
   })
 })

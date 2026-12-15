@@ -2,6 +2,7 @@ import {
   ConnectorAccess,
   ConnectorRepository,
   ConnectorSupervisor,
+  Harnesses,
   SettingsStore,
   SubscriptionNotFound,
   SubscriptionRepository,
@@ -13,7 +14,7 @@ import type { Connector } from "@exangelos/domain"
 import { Server, Token } from "@exangelos/local-api"
 import { Redact, Secrets } from "@exangelos/logging"
 import { Paths } from "@exangelos/paths"
-import { Cause, DateTime, Duration, Effect, Layer, Option, Schema, Stream } from "effect"
+import { Cause, DateTime, Duration, Effect, Layer, Option, Schema, Stream, SubscriptionRef } from "effect"
 import { HttpServerResponse } from "effect/http"
 import { version } from "./Build.ts"
 
@@ -22,13 +23,8 @@ const decodeSession = Schema.decodeUnknownOption(Session.Session)
 const decodeTarget = Schema.decodeUnknownOption(Session.Target)
 const decodeId = Schema.decodeUnknownOption(Ids.SubscriptionId)
 
-/** The most `target` parameters one read takes. */
 const targetLimit = 32
 
-/**
- * The wake targets a read asks for: one built-in session as `harness` and `session` (API v1), or one or more
- * exact targets as `target=<harness>:<session>`, such as a workflow run's `t3-workflow:<run>/<workflow>/<channel>`.
- */
 const targetsOf = (url: URL): Option.Option<ReadonlyArray<Session.Target>> => {
   const harness = url.searchParams.getAll("harness")
   const session = url.searchParams.getAll("session")
@@ -54,7 +50,13 @@ const invalidTargets = () =>
   Server.errorResponse(
     400,
     "invalid_request",
-    `Give harness (t3, claude-code or codex) and session, each once and not empty, or 1 to ${targetLimit} target parameters as <harness>:<session>.`
+    `Give harness (t3, claude-code or codex) and session, each once and not empty, or 1 to ${targetLimit} target parameters as <harness>:<session> with a built-in, workflow or configured harness.`
+  )
+
+const allKnown = (targets: ReadonlyArray<Session.Target>) =>
+  Effect.forEach(targets, Harnesses.requireKnown, { discard: true }).pipe(
+    Effect.as(true),
+    Effect.catchTag("UnknownHarness", () => Effect.succeed(false))
   )
 
 const opaqueConversation = /^(?:(?:slack|teams):|scope-)?[a-f0-9]{64}$/i
@@ -77,11 +79,23 @@ const iso = (time: DateTime.Utc) => DateTime.formatIso(time)
 
 const byOf = (actor: Session.Actor) => actor._tag === "You" ? "human" : "session"
 
-/**
- * Whether the subscription is being watched right now, from its state, its connector and its source. Only
- * `watching` means an active subscription whose connector is available and whose source reads.
- */
-const healthOf = (subscription: Subscription.Listed, connector: Option.Option<Connector.Connector>) => {
+const isOpen = (subscription: Subscription.Listed) =>
+  subscription.state._tag === "Active" || subscription.state._tag === "Paused"
+
+const isOverdue = (subscription: Subscription.Listed, now: DateTime.Utc) =>
+  isOpen(subscription) && DateTime.isGreaterThanOrEqualTo(now, subscription.expiresAt)
+
+const nextDeadline = (listed: ReadonlyArray<Subscription.Listed>, now: DateTime.Utc) =>
+  listed.reduce<Option.Option<DateTime.Utc>>(
+    (soonest, subscription) =>
+      !isOpen(subscription) || isOverdue(subscription, now) || Option.exists(soonest, (at) => DateTime.isLessThanOrEqualTo(at, subscription.expiresAt))
+        ? soonest
+        : Option.some(subscription.expiresAt),
+    Option.none()
+  )
+
+const healthOf = (subscription: Subscription.Listed, connector: Option.Option<Connector.Connector>, now: DateTime.Utc) => {
+  if (isOverdue(subscription, now)) return { status: "expired" }
   const state = subscription.state
   switch (state._tag) {
     case "Active": {
@@ -113,7 +127,7 @@ const cleaner = () => {
   return (text: string) => Redact.redactAnywhere(text, secrets)
 }
 
-const rows = (listed: ReadonlyArray<Subscription.Listed>) =>
+const rows = (listed: ReadonlyArray<Subscription.Listed>, now: DateTime.Utc) =>
   Effect.gen(function*() {
     const supervisor = yield* ConnectorSupervisor.ConnectorSupervisor
     const connectors = yield* ConnectorRepository.ConnectorRepository
@@ -156,7 +170,7 @@ const rows = (listed: ReadonlyArray<Subscription.Listed>) =>
         state: safeState(),
         displayName: nameOf(subscription),
         icon: supervisor.icon(subscription.connector),
-        health: healthOf(subscription, found.get(subscription.connector) ?? Option.none()),
+        health: healthOf(subscription, found.get(subscription.connector) ?? Option.none(), now),
         revision: Subscription.revision(subscription),
         actions: Subscription.controlActions(subscription)
       }
@@ -171,12 +185,17 @@ const listedFor = (targets: ReadonlyArray<Session.Target>) =>
     }))
 
 const snapshot = (targets: ReadonlyArray<Session.Target>) =>
-  Effect.map(Effect.flatMap(listedFor(targets), rows), (subscriptions) => JSON.stringify({ subscriptions }))
+  Effect.gen(function*() {
+    const listed = yield* listedFor(targets)
+    const now = yield* DateTime.now
+    const subscriptions = yield* rows(listed, now)
+    return { json: JSON.stringify({ subscriptions }), deadline: nextDeadline(listed, now) }
+  })
 
 const rowOf = (id: Ids.SubscriptionId) =>
   Effect.gen(function*() {
     const listed = (yield* Subscriptions.list({ _tag: "You" }, { all: true })).filter((subscription) => subscription.id === id)
-    return (yield* rows(listed))[0]
+    return (yield* rows(listed, yield* DateTime.now))[0]
   })
 
 const frame = (json: string) => `event: subscriptions\ndata: ${json}\n\n`
@@ -189,12 +208,22 @@ const changes = (targets: ReadonlyArray<Session.Target>, stopping: Effect.Effect
     const listening = yield* (yield* SubscriptionSignals).listenAll
     const nextIconChange = yield* (yield* ConnectorSupervisor.ConnectorSupervisor).listenForIconChanges
     const first = yield* snapshot(targets)
-    const later = Stream.merge(Stream.fromEffectRepeat(listening.next), Stream.fromEffectRepeat(nextIconChange)).pipe(
+    const deadline = yield* SubscriptionRef.make(first.deadline)
+    const changed = Stream.merge(Stream.fromEffectRepeat(listening.next), Stream.fromEffectRepeat(nextIconChange)).pipe(
       Stream.buffer({ capacity: 1, strategy: "sliding" }),
-      Stream.groupedWithin(1024, burst),
-      Stream.mapEffect(() => snapshot(targets))
+      Stream.groupedWithin(1024, burst)
     )
-    const lists = Stream.concat(Stream.make(first), later).pipe(Stream.changes, Stream.map(frame))
+    const due = SubscriptionRef.changes(deadline).pipe(
+      Stream.changes,
+      Stream.switchMap(Option.match({
+        onNone: () => Stream.never,
+        onSome: (at) => Stream.fromEffect(Effect.flatMap(DateTime.now, (now) => Effect.sleep(Duration.max(DateTime.distance(now, at), Duration.zero))))
+      }))
+    )
+    const later = Stream.merge(changed, due).pipe(
+      Stream.mapEffect(() => Effect.tap(snapshot(targets), (next) => SubscriptionRef.set(deadline, next.deadline)))
+    )
+    const lists = Stream.concat(Stream.make(first), later).pipe(Stream.map((next) => next.json), Stream.changes, Stream.map(frame))
     const note = Effect.annotateLogs({
       targets: targets.map((target) => `${target.harness}:${target.sessionId}`).join(" ")
     })
@@ -206,14 +235,21 @@ const changes = (targets: ReadonlyArray<Session.Target>, stopping: Effect.Effect
     )
   }))
 
-/** Options the routes take from the daemon's settings when it starts. */
 export interface Options {
   readonly control: boolean
 }
 
+const problemOf = (connector: Connector.Connector): Option.Option<string> => {
+  if (ConnectorRules.isAvailable(connector)) return Option.none()
+  if (connector.trust === "inert") return Option.some("it waits to be enabled")
+  if (connector.configuration._tag === "Missing") return Option.some("its configuration is missing")
+  if (connector.configuration._tag === "Rejected") return Option.some("its configuration was rejected")
+  if (connector.process === "failing") return Option.some("it keeps failing")
+  return Option.some("its process is not running")
+}
+
 const health = (options: Options) =>
   Effect.gen(function*() {
-    const clean = cleaner()
     const connectors = yield* (yield* ConnectorRepository.ConnectorRepository).list
     return {
       api: 2,
@@ -225,11 +261,11 @@ const health = (options: Options) =>
         ...(options.control ? ["subscriptions.control"] : [])
       ],
       connectors: connectors.map((connector) => {
-        const problem = ConnectorRules.problem(connector)
+        const problem = problemOf(connector)
         return {
           name: connector.name,
           available: Option.isNone(problem),
-          ...(Option.isSome(problem) ? { problem: clean(problem.value) } : {}),
+          ...(Option.isSome(problem) ? { problem: problem.value } : {}),
           ...(connector.unavailableSince === undefined ? {} : { unavailableSince: iso(connector.unavailableSince) })
         }
       })
@@ -244,7 +280,6 @@ const decodeControlBody = Schema.decodeUnknownOption(Schema.fromJsonString(Contr
 
 const controlRoute = /^\/v1\/subscriptions\/([^/]+)\/(pause|resume|cancel)$/
 
-/** The largest control body taken, in bytes. */
 const controlBodyLimit = 4096
 
 const json = (body: unknown, status = 200) => HttpServerResponse.jsonUnsafe(body, { status })
@@ -252,7 +287,6 @@ const json = (body: unknown, status = 200) => HttpServerResponse.jsonUnsafe(body
 const conflict = (id: Ids.SubscriptionId, error: string, message: string, extra: Record<string, unknown> = {}) =>
   Effect.map(rowOf(id), (subscription) => json({ error, message, ...extra, subscription }, 409))
 
-/** Pauses, resumes or cancels one subscription as you, only if it still has the target and revision the client read. */
 const control = (url: URL, request: Server.Allowed) =>
   Effect.gen(function*() {
     const match = controlRoute.exec(url.pathname)
@@ -315,9 +349,9 @@ export const routes = (options: Options) => (url: URL, stopping: Effect.Effect<v
     const route = url.pathname === "/v1/subscriptions" ? "list" : url.pathname === "/v1/subscriptions/stream" ? "stream" : undefined
     if (route === undefined) return Server.errorResponse(404, "not_found", "There is no such path.")
     const targets = targetsOf(url)
-    if (Option.isNone(targets)) return invalidTargets()
+    if (Option.isNone(targets) || !(yield* allKnown(targets.value))) return invalidTargets()
     if (route === "list") {
-      return HttpServerResponse.text(yield* snapshot(targets.value), { contentType: "application/json" })
+      return HttpServerResponse.text((yield* snapshot(targets.value)).json, { contentType: "application/json" })
     }
     const context = yield* Effect.context<
       | ConnectorAccess.ConnectorAccess

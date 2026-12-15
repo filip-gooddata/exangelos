@@ -34,10 +34,6 @@ const legacy = (path: string) =>
     return isToken(text) ? Option.some(text) : Option.none<string>()
   }).pipe(Effect.mapError(failed(path)))
 
-/**
- * Which credential: the read token serves GET, the control token only pause, resume and cancel. They are
- * separate entries in the system store, so making a control token never changes or upgrades the read token.
- */
 export type Kind = "read" | "control"
 
 const services: Readonly<Record<Kind, string>> = {
@@ -85,10 +81,6 @@ export const read = (path: string, kind: Kind = "read") =>
     return yield* lookup(yield* Keychain.Keychain, key, path)
   })
 
-/**
- * Returns the stored token of this kind, making one when there is none. Only the read token migrates a
- * private token file from before the system store; the control token never existed as a file.
- */
 export const ensure = (path: string, kind: Kind = "read") =>
   Effect.gen(function*() {
     const fs = yield* FileSystem.FileSystem

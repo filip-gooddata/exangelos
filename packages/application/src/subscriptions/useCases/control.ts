@@ -63,7 +63,6 @@ export const cancel = (actor: Session.Actor, request: ById) =>
     return yield* record(actor, "cancel", Option.some(subscription), yield* cancelStep(subscription, actor))
   }))
 
-/** What a checked control expects the subscription to be: its wake target (none when pull-only) and revision. */
 export interface Expectation {
   readonly target: Option.Option<Session.Target>
   readonly revision: string
@@ -76,10 +75,6 @@ export interface Controlled {
 
 const steps = { pause: pauseStep, resume: resumeStep, cancel: cancelStep } as const
 
-/**
- * Pauses, resumes or cancels under the subscription's lock only if its wake target and revision are still the
- * ones the caller saw. A control that is already in effect returns the subscription without a change.
- */
 export const controlChecked = (
   actor: Session.Actor,
   request: ById & {

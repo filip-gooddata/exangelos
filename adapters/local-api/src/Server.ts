@@ -48,12 +48,10 @@ const parse = (request: HttpServerRequest.HttpServerRequest) =>
     Effect.orElseSucceed(() => undefined)
   )
 
-/** The request as routes see it once access allowed it. */
 export interface Allowed {
   readonly method: string
   readonly grant: Access.Grant
   readonly contentType: string | undefined
-  /** The body as text, or none when it is longer than the limit. */
   readonly text: (limit: number) => Effect.Effect<Option.Option<string>>
 }
 

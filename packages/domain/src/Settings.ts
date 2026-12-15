@@ -27,7 +27,6 @@ export const LocalApiOrigin = Schema.String.check(
 
 export const defaultLocalApiOrigins: ReadonlyArray<string> = ["t3code://app", "http://localhost:5173"]
 
-/** The origins that may pause, resume or cancel through the local API: the desktop app's bridge unless set. */
 export const defaultLocalApiControlOrigins: ReadonlyArray<string> = ["t3code://app"]
 
 export const Settings = Schema.Struct({
@@ -38,7 +37,6 @@ export const Settings = Schema.Struct({
   logLevel: Schema.optionalKey(LogLevel),
   localApiPort: Schema.optionalKey(LocalApiPort),
   localApiOrigins: Schema.optionalKey(Schema.Array(LocalApiOrigin)),
-  /** Whether the local API takes pause, resume and cancel with its own control token. Absent means no. */
   localApiControl: Schema.optionalKey(Schema.Boolean),
   localApiControlOrigins: Schema.optionalKey(Schema.Array(LocalApiOrigin))
 })
