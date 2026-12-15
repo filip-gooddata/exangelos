@@ -1,15 +1,23 @@
 import { Effect, Layer, Option, Redacted } from "effect"
 import { Keychain } from "@exangelos/keychain"
 
-export const memoryKeychain = (initial?: string, discardWrites = false) => {
+/**
+ * A system store in memory, keyed by service and account like the real ones. `initial` is what any read token
+ * entry holds until written; `initialControl` the same for control token entries.
+ */
+export const memoryKeychain = (initial?: string, discardWrites = false, initialControl?: string) => {
   const values = new Map<string, Redacted.Redacted<string>>()
+  const keyOf = ({ service, account }: Keychain.Entry) => `${service}\u0000${account}`
+  const fallback = ({ service }: Keychain.Entry) => {
+    const value = service === "exangelos.local-api.control" ? initialControl : initial
+    return value === undefined ? undefined : Redacted.make(value)
+  }
   return Layer.succeed(Keychain.Keychain, {
     store: "macOS Keychain",
-    get: ({ account }) => Effect.sync(() =>
-      Option.fromUndefinedOr(values.get(account) ?? (initial === undefined ? undefined : Redacted.make(initial)))),
-    set: ({ account }, secret) => Effect.sync(() => {
-      if (!discardWrites) values.set(account, secret)
+    get: (entry) => Effect.sync(() => Option.fromUndefinedOr(values.get(keyOf(entry)) ?? fallback(entry))),
+    set: (entry, secret) => Effect.sync(() => {
+      if (!discardWrites) values.set(keyOf(entry), secret)
     }),
-    delete: ({ account }) => Effect.sync(() => { values.delete(account) })
+    delete: (entry) => Effect.sync(() => { values.delete(keyOf(entry)) })
   })
 }

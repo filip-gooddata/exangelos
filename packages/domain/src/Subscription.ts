@@ -91,3 +91,52 @@ export const Change = Schema.Struct({
   detail: Schema.optionalKey(Schema.String)
 })
 export type Change = typeof Change.Type
+
+const RevisionFields = Schema.toCodecJson(Schema.Struct({
+  state: State,
+  stateSince: Schema.DateTimeUtc,
+  expiresAt: Schema.DateTimeUtc,
+  wakeTarget: Schema.optionalKey(Target)
+}))
+const encodeRevisionFields = Schema.encodeSync(RevisionFields)
+
+const fnv1a64 = (text: string): string => {
+  let hash = 0xcbf29ce484222325n
+  for (let index = 0; index < text.length; index++) {
+    hash ^= BigInt(text.charCodeAt(index))
+    hash = (hash * 0x100000001b3n) & 0xffffffffffffffffn
+  }
+  return hash.toString(16).padStart(16, "0")
+}
+
+/**
+ * An opaque tag of the subscription's lifecycle: it changes with its state, expiry or wake target, and not
+ * with events or acks. A client sends it back with a control to say which version it acted on.
+ */
+export const revision = (subscription: Subscription): string => {
+  const { state, stateSince, expiresAt, wakeTarget } = subscription
+  const fields = encodeRevisionFields(wakeTarget === undefined
+    ? { state, stateSince, expiresAt }
+    : { state, stateSince, expiresAt, wakeTarget })
+  return `r1-${fnv1a64(`${subscription.id}\n${JSON.stringify(fields)}`)}`
+}
+
+export type ControlAction = "pause" | "resume" | "cancel"
+
+/** The lifecycle controls the daemon would accept for the subscription in its current state. */
+export const controlActions = (subscription: Subscription): ReadonlyArray<ControlAction> => {
+  switch (subscription.state._tag) {
+    case "Active":
+      return ["pause", "cancel"]
+    case "Paused":
+    case "Expired":
+      return ["resume", "cancel"]
+    case "Ended":
+    case "Cancelled":
+      return []
+  }
+}
+
+/** Whether the subscription is already where the control would take it. */
+export const controlReached = (subscription: Subscription, action: ControlAction): boolean =>
+  subscription.state._tag === ({ pause: "Paused", resume: "Active", cancel: "Cancelled" } as const)[action]

@@ -241,6 +241,11 @@ const unsettable: Readonly<Record<string, { readonly reset: string; readonly par
   localApiOrigins: {
     reset: "default",
     parse: (value) => value.split(",").map((origin) => origin.trim()).filter((origin) => origin !== "")
+  },
+  localApiControl: { reset: "off", parse: (value) => value === "true" ? true : value === "false" ? false : value },
+  localApiControlOrigins: {
+    reset: "default",
+    parse: (value) => value.split(",").map((origin) => origin.trim()).filter((origin) => origin !== "")
   }
 }
 
@@ -293,7 +298,7 @@ const settingsSet = Command.make(
         const settings = yield* Schema.decodeUnknownEffect(SettingsJson)(encoded).pipe(
           Effect.mapError(() =>
             new Input.InputInvalid({
-              message: "A value does not fit its setting. Durations take a form like \"24 hours\", counts a whole number, eventAlerts true or false, logLevel one of error, warn, info, debug, trace, localApiPort a port from 1 to 65535 or off, localApiOrigins origins such as http://localhost:5173 separated by commas, or default."
+              message: "A value does not fit its setting. Durations take a form like \"24 hours\", counts a whole number, eventAlerts true or false, logLevel one of error, warn, info, debug, trace, localApiPort a port from 1 to 65535 or off, localApiOrigins and localApiControlOrigins origins such as http://localhost:5173 separated by commas, or default, localApiControl true or off."
             })
           )
         )
@@ -307,23 +312,45 @@ const LocalApiAccess = Schema.Struct({
   enabled: Schema.Boolean,
   url: Schema.optionalKey(Schema.String),
   origins: Schema.optionalKey(Schema.Array(Schema.String)),
-  token: Schema.optionalKey(Schema.String)
+  token: Schema.optionalKey(Schema.String),
+  controlEnabled: Schema.optionalKey(Schema.Boolean),
+  controlOrigins: Schema.optionalKey(Schema.Array(Schema.String)),
+  controlToken: Schema.optionalKey(Schema.String)
 })
 
-const localApi = Command.make("local-api", {}, () =>
+const localApi = Command.make("local-api", {
+  control: Flag.Boolean("control").pipe(
+    Flag.withDefault(false),
+    Flag.withDescription("Show the control token instead of the read token: it pauses, resumes and cancels, so keep it in the desktop app only")
+  )
+}, ({ control }) =>
   Effect.gen(function*() {
     const client = yield* Connection
     const paths = yield* Paths.Paths
-    const work = Effect.gen(function*() {
-      const settings = yield* client.GetSettings()
-      if (settings.localApiPort === undefined) return { enabled: false } as const
-      const token = yield* Token.read(paths.localApiTokenFile).pipe(
+    const stored = (kind: Token.Kind) =>
+      Token.read(paths.localApiTokenFile, kind).pipe(
         Effect.provide(Token.system(process.platform)),
         Effect.orElseSucceed(() => Option.none<string>())
       )
+    const work = Effect.gen(function*() {
+      const settings = yield* client.GetSettings()
+      if (settings.localApiPort === undefined) return { enabled: false } as const
+      const url = `http://127.0.0.1:${settings.localApiPort}`
+      if (control) {
+        const controlEnabled = settings.localApiControl === true
+        const token = controlEnabled ? yield* stored("control") : Option.none<string>()
+        return {
+          enabled: true,
+          url,
+          controlEnabled,
+          ...(controlEnabled ? { controlOrigins: settings.localApiControlOrigins ?? Settings.defaultLocalApiControlOrigins } : {}),
+          ...Option.match(token, { onNone: () => ({}), onSome: (value) => ({ controlToken: value }) })
+        } as const
+      }
+      const token = yield* stored("read")
       return {
         enabled: true,
-        url: `http://127.0.0.1:${settings.localApiPort}`,
+        url,
         origins: settings.localApiOrigins ?? Settings.defaultLocalApiOrigins,
         ...Option.match(token, { onNone: () => ({}), onSome: (value) => ({ token: value }) })
       } as const

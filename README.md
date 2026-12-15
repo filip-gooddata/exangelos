@@ -40,7 +40,7 @@ exangelos settings set logLevel=info    # back to the default
 
 ## Local API
 
-A browser app on your machine, such as a custom T3 Code frontend, cannot open the daemon's unix socket. The local API serves it one session's subscriptions over HTTP, read-only. It is off until you set a port, and it listens on `127.0.0.1` only.
+A browser app on your machine, such as a custom T3 Code frontend, cannot open the daemon's unix socket. The local API serves it one session's subscriptions over HTTP, read-only unless you turn on controls. It is off until you set a port, and it listens on `127.0.0.1` only.
 
 ```sh
 exangelos settings set localApiPort=8123   # the daemon reads this when it starts
@@ -58,5 +58,7 @@ curl -H "Authorization: Bearer $TOKEN" 'http://127.0.0.1:8123/v1/subscriptions?h
 - The daemon keeps the token in macOS Keychain or Linux Secret Service under `exangelos.local-api.token`, with a separate account per data directory. On first startup it imports a private `local-api-token` file and verifies the credential before removing the file. If the system store is unavailable, the HTTP listener stays off and the socket remains available. To rotate the token, remove the credential from the system store and restart the daemon.
 - The `Host` header must be `127.0.0.1:<port>` or `localhost:<port>`. A request with an `Origin` header must come from an allowed origin; one without it, such as curl, only needs the token. Any other origin gets 403 and no CORS headers. An allowed origin gets `Access-Control-Allow-Origin` with its own value, never `*`.
 - The allowed origins are `t3code://app` and `http://localhost:5173`. The T3 Code desktop app sends no `Origin` header, so while `t3code://app` is allowed, a request without one is answered as `t3code://app`. `exangelos settings set localApiOrigins=http://localhost:3000,t3code://app` replaces that list; `localApiOrigins=default` restores it. `localApiPort=off` turns the API off again. Restart the daemon after any of these.
+- `GET /v1/subscriptions?target=t3-workflow:<run>/<workflow>/<channel>` reads the subscriptions of exact wake targets, such as a T3 workflow run's channel; repeat `target` up to 32 times, mixing sessions and runs. Rows also carry `health` (only `watching` means actually watched), `revision` and `actions`. `GET /v1/health` lists the API version, capabilities and connector availability.
+- Controls are off by default. `exangelos settings set localApiControl=true` and a restart make a separate control token, shown by `exangelos settings local-api --control`. With it, `POST /v1/subscriptions/<id>/pause|resume|cancel` from an origin in `localApiControlOrigins` (default `t3code://app`) applies the change as you, after checking the `expectedRevision` and `expectedTarget` in the JSON body. The read token cannot control, and the control token cannot read. See `docs/spec.md` for the answers.
 - If the port is taken, the daemon logs an error and keeps serving its socket without the API.
 - The token is one credential for the whole user: it reads the subscriptions of any session, not only one. Anything that holds it, or that takes the port while the daemon is not listening and receives a request carrying it, can read them. Give the token only to the app you set up, and pick a port other software does not use.

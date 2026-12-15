@@ -52,6 +52,9 @@ interface Snapshot {
     readonly subject: string
     readonly displayName?: string
     readonly icon?: Connector.Icon
+    readonly health?: unknown
+    readonly revision?: string
+    readonly actions?: ReadonlyArray<string>
   }>
 }
 
@@ -122,7 +125,7 @@ describe("Local API", () => {
           expect(response.status).toBe(200)
           expect(response.headers.get("content-type")).toContain("application/json")
           const received = yield* Effect.promise(() => response.json() as Promise<Snapshot>)
-          const rows = received.subscriptions.map(({ displayName, icon, ...subscription }) => subscription)
+          const rows = received.subscriptions.map(({ displayName, icon, health, revision, actions, ...subscription }) => subscription)
           const expected = encodeListed(yield* reader.List({ all: false }))
           return JSON.stringify(rows) === JSON.stringify(expected) ? received : yield* Effect.fail("lists differ" as const)
         })

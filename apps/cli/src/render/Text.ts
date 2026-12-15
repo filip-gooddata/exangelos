@@ -250,6 +250,13 @@ export const settings = (value: Settings.Settings): string =>
     ["logLevel", value.logLevel ?? "info"],
     ["localApiPort", value.localApiPort === undefined ? undefined : String(value.localApiPort)],
     ["localApiOrigins", value.localApiPort === undefined ? undefined : (value.localApiOrigins ?? Settings.defaultLocalApiOrigins).join(", ")],
+    ["localApiControl", value.localApiPort === undefined || value.localApiControl !== true ? undefined : "true"],
+    [
+      "localApiControlOrigins",
+      value.localApiPort === undefined || value.localApiControl !== true
+        ? undefined
+        : (value.localApiControlOrigins ?? Settings.defaultLocalApiControlOrigins).join(", ")
+    ],
     ...Object.entries(value.harnesses).map(([name, harness]) => [`harnesses.${name}`, commandText(harness.command)] as const)
   ]).join("\n")
 
@@ -258,15 +265,31 @@ export const localApi = (access: {
   readonly url?: string | undefined
   readonly origins?: ReadonlyArray<string> | undefined
   readonly token?: string | undefined
-}): string =>
-  !access.enabled
-    ? `The local API is off. Turn it on with \`${command} settings set localApiPort=<port>\`, then restart the daemon.`
-    : [
-      ...fields([["URL", access.url], ["Token", access.token], ["Origins", access.origins?.join(", ")]]),
-      ...(access.token === undefined
-        ? ["", "The daemon makes the token when it starts with localApiPort set. Restart the daemon, then run this again."]
+  readonly controlEnabled?: boolean | undefined
+  readonly controlOrigins?: ReadonlyArray<string> | undefined
+  readonly controlToken?: string | undefined
+}): string => {
+  if (!access.enabled) {
+    return `The local API is off. Turn it on with \`${command} settings set localApiPort=<port>\`, then restart the daemon.`
+  }
+  if (access.controlEnabled === false) {
+    return `Controls are off. Turn them on with \`${command} settings set localApiControl=true\`, then restart the daemon.`
+  }
+  if (access.controlEnabled === true) {
+    return [
+      ...fields([["URL", access.url], ["Control token", access.controlToken], ["Control origins", access.controlOrigins?.join(", ")]]),
+      ...(access.controlToken === undefined
+        ? ["", "The daemon makes the control token when it starts with localApiControl on. Restart the daemon, then run this again."]
         : [])
     ].join("\n")
+  }
+  return [
+    ...fields([["URL", access.url], ["Token", access.token], ["Origins", access.origins?.join(", ")]]),
+    ...(access.token === undefined
+      ? ["", "The daemon makes the token when it starts with localApiPort set. Restart the daemon, then run this again."]
+      : [])
+  ].join("\n")
+}
 
 export const commandText = (command: ReadonlyArray<string>): string =>
   command.map((arg) => /^[^\s"'\\]+$/.test(arg) ? arg : JSON.stringify(arg)).join(" ")

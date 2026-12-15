@@ -34,12 +34,23 @@ const legacy = (path: string) =>
     return isToken(text) ? Option.some(text) : Option.none<string>()
   }).pipe(Effect.mapError(failed(path)))
 
-const entry = (path: string) =>
+/**
+ * Which credential: the read token serves GET, the control token only pause, resume and cancel. They are
+ * separate entries in the system store, so making a control token never changes or upgrades the read token.
+ */
+export type Kind = "read" | "control"
+
+const services: Readonly<Record<Kind, string>> = {
+  read: "exangelos.local-api.token",
+  control: "exangelos.local-api.control"
+}
+
+const entry = (path: string, kind: Kind) =>
   Effect.gen(function*() {
     const directory = (yield* Path.Path).dirname(path)
     const canonical = yield* (yield* FileSystem.FileSystem).realPath(directory)
     return {
-      service: "exangelos.local-api.token",
+      service: services[kind],
       account: createHash("sha256").update(canonical).digest("hex")
     } satisfies Keychain.Entry
   })
@@ -65,38 +76,42 @@ const lookup = (store: Keychain.Keychain["Service"], key: Keychain.Entry, path: 
     return saved
   })
 
-export const read = (path: string) =>
+export const read = (path: string, kind: Kind = "read") =>
   Effect.gen(function*() {
-    const key = yield* entry(path).pipe(
+    const key = yield* entry(path, kind).pipe(
       Effect.catchIf((error) => error.reason._tag === "NotFound", () => Effect.undefined)
     )
     if (key === undefined) return Option.none<string>()
     return yield* lookup(yield* Keychain.Keychain, key, path)
   })
 
-export const ensure = (path: string) =>
+/**
+ * Returns the stored token of this kind, making one when there is none. Only the read token migrates a
+ * private token file from before the system store; the control token never existed as a file.
+ */
+export const ensure = (path: string, kind: Kind = "read") =>
   Effect.gen(function*() {
     const fs = yield* FileSystem.FileSystem
     const directory = (yield* Path.Path).dirname(path)
     yield* fs.makeDirectory(directory, { recursive: true, mode: 0o700 })
     yield* fs.chmod(directory, 0o700)
-    if (!(yield* Lock.held(`${path}.lock`, 100))) {
+    if (!(yield* Lock.held(kind === "read" ? `${path}.lock` : `${path}.${kind}.lock`, 100))) {
       return yield* new LocalApiTokenFailed({ path, reason: "token lock busy" })
     }
     const store = yield* Keychain.Keychain
-    const key = yield* entry(path)
+    const key = yield* entry(path, kind)
     const existing = yield* lookup(store, key, path)
     if (Option.isSome(existing)) {
-      yield* fs.remove(path, { force: true })
+      if (kind === "read") yield* fs.remove(path, { force: true })
       return existing.value
     }
-    const old = yield* legacy(path)
+    const old = kind === "read" ? yield* legacy(path) : Option.none<string>()
     const token = Option.isSome(old) ? old.value : yield* generate
     yield* store.set(key, Redacted.make(token))
     const saved = yield* lookup(store, key, path)
     if (Option.isNone(saved) || saved.value !== token) {
       return yield* new LocalApiTokenFailed({ path, reason: "could not verify the stored credential" })
     }
-    yield* fs.remove(path, { force: true })
+    if (kind === "read") yield* fs.remove(path, { force: true })
     return token
   }).pipe(Effect.scoped, Effect.mapError(failed(path)))

@@ -71,4 +71,22 @@ describe("local API token", () => {
       expect(Option.getOrUndefined(yield* read(file))).toBe(tokens[0])
       expect((yield* Effect.promise(() => Fs.readdir(dir))).sort()).toEqual(["token.lock"])
     }).pipe(Effect.scoped, Effect.provide(platform())))
+
+  it.effect("keeps the control token apart from the read token and never writes or migrates a file for it", () =>
+    Effect.gen(function*() {
+      const dir = yield* scratch
+      const file = Path.join(dir, "token")
+      const legacyToken = Buffer.alloc(32, 5).toString("base64url")
+      yield* Effect.promise(() => Fs.writeFile(file, legacyToken, { mode: 0o600 }))
+      expect(Option.isNone(yield* read(file, "control"))).toBe(true)
+      const control = yield* ensure(file, "control")
+      expect(control).toMatch(/^[A-Za-z0-9_-]{43}$/)
+      expect(control).not.toBe(legacyToken)
+      expect(yield* Effect.promise(() => Fs.readFile(file, "utf8"))).toBe(legacyToken)
+      const readToken = yield* ensure(file)
+      expect(readToken).toBe(legacyToken)
+      expect(yield* ensure(file, "control")).toBe(control)
+      expect(Option.getOrUndefined(yield* read(file, "control"))).toBe(control)
+      expect(Option.getOrUndefined(yield* read(file))).toBe(readToken)
+    }).pipe(Effect.scoped, Effect.provide(platform())))
 })

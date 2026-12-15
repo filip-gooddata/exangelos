@@ -7,6 +7,7 @@ export const loopback = "127.0.0.1"
 
 const messages: Readonly<Record<Access.Refusal, string>> = {
   host_not_allowed: "The Host header is not the loopback address this API listens on.",
+  origin_required: "A control request must send an Origin header.",
   origin_not_allowed: "This origin is not allowed.",
   unauthorized: "Send the token as an Authorization: Bearer header.",
   method_not_allowed: "Only GET is served."
@@ -24,8 +25,17 @@ export const errorResponse = (
 const header = (request: HttpServerRequest.HttpServerRequest, name: string) =>
   Option.getOrUndefined(Headers.get(request.headers, name))
 
+const pathOf = (target: string): string | undefined => {
+  try {
+    return new URL(target, `http://${loopback}`).pathname
+  } catch {
+    return undefined
+  }
+}
+
 const incoming = (request: HttpServerRequest.HttpServerRequest): Access.Incoming => ({
   method: request.method,
+  path: pathOf(request.url),
   host: header(request, "host"),
   origin: header(request, "origin"),
   authorization: header(request, "authorization"),
@@ -38,10 +48,33 @@ const parse = (request: HttpServerRequest.HttpServerRequest) =>
     Effect.orElseSucceed(() => undefined)
   )
 
+/** The request as routes see it once access allowed it. */
+export interface Allowed {
+  readonly method: string
+  readonly grant: Access.Grant
+  readonly contentType: string | undefined
+  /** The body as text, or none when it is longer than the limit. */
+  readonly text: (limit: number) => Effect.Effect<Option.Option<string>>
+}
+
 export type Routes<R> = (
   url: URL,
-  stopping: Effect.Effect<void>
+  stopping: Effect.Effect<void>,
+  request: Allowed
 ) => Effect.Effect<HttpServerResponse.HttpServerResponse, never, R>
+
+const allowed = (request: HttpServerRequest.HttpServerRequest, grant: Access.Grant): Allowed => ({
+  method: request.method,
+  grant,
+  contentType: header(request, "content-type"),
+  text: (limit) =>
+    Effect.gen(function*() {
+      const declared = Number(header(request, "content-length") ?? "0")
+      if (!Number.isFinite(declared) || declared > limit) return Option.none<string>()
+      const text = yield* request.text.pipe(Effect.orElseSucceed(() => ""))
+      return Buffer.byteLength(text) > limit ? Option.none<string>() : Option.some(text)
+    })
+})
 
 const respond = <R>(policy: Access.Policy, routes: Routes<R>, stopping: Effect.Effect<void>) =>
   Effect.gen(function*() {
@@ -55,7 +88,7 @@ const respond = <R>(policy: Access.Policy, routes: Routes<R>, stopping: Effect.E
       case "Proceed": {
         const url = yield* parse(request)
         if (url === undefined) return errorResponse(400, "invalid_request", "The request target is not valid.", decision.headers)
-        const response = yield* routes(url, stopping)
+        const response = yield* routes(url, stopping, allowed(request, decision.grant ?? "read"))
         return HttpServerResponse.setHeaders(response, { ...baseHeaders, ...decision.headers })
       }
     }

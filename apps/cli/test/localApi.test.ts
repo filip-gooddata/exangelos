@@ -91,4 +91,39 @@ describe("local API settings", () => {
     const listing = await run(["settings"], { handlers })
     expect(listing.stdout).not.toContain(token)
   })
+
+  it("turns controls on and off, and shows the control token only with --control", async () => {
+    const on = await run(["settings", "set", "localApiPort=8123", "localApiControl=true"], { handlers })
+    expect(on.exit._tag).toBe("Success")
+    expect(stored.current).toMatchObject({ localApiPort: 8123, localApiControl: true })
+    expect(on.stdout).toContain("localApiControlOrigins:")
+
+    const token = Buffer.alloc(32, 7).toString("base64url")
+    const control = Buffer.alloc(32, 9).toString("base64url")
+    const tokens = { handlers, localApiToken: token, localApiControlToken: control }
+    const read = await run(["settings", "local-api", "--json"], tokens)
+    expect(JSON.parse(read.stdout)).toEqual({
+      enabled: true,
+      url: "http://127.0.0.1:8123",
+      origins: ["t3code://app", "http://localhost:5173"],
+      token
+    })
+    const shown = await run(["settings", "local-api", "--control", "--json"], tokens)
+    expect(JSON.parse(shown.stdout)).toEqual({
+      enabled: true,
+      url: "http://127.0.0.1:8123",
+      controlEnabled: true,
+      controlOrigins: ["t3code://app"],
+      controlToken: control
+    })
+    expect((await run(["settings", "local-api", "--control"], tokens)).stdout).not.toContain(token)
+
+    const off = await run(["settings", "set", "localApiControl=off"], { handlers })
+    expect(off.exit._tag).toBe("Success")
+    expect(stored.current).not.toHaveProperty("localApiControl")
+    const offShown = await run(["settings", "local-api", "--control"], tokens)
+    expect(offShown.stdout).toContain("settings set localApiControl=true")
+    expect(offShown.stdout).not.toContain(control)
+    expect((await run(["settings", "set", "localApiControl=maybe"], { handlers })).exit._tag).toBe("Failure")
+  })
 })

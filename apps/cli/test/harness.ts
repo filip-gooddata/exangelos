@@ -159,6 +159,7 @@ export const run = (
       readonly serve?: boolean
     }
     readonly localApiToken?: string
+    readonly localApiControlToken?: string
     readonly commandOutput?: string
     readonly patience?: Duration.Duration
     readonly daemonAlive?: Effect.Effect<boolean>
@@ -208,7 +209,7 @@ export const run = (
       Stdio.layerTest({}),
       Layer.succeed(Terminal.Terminal, terminal),
       Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, spawner(options.commandOutput ?? "", ran)),
-      memoryKeychain(options.localApiToken),
+      memoryKeychain(options.localApiToken, false, options.localApiControlToken),
       Connection.layer(client),
       Paths.layer
     )

@@ -16,10 +16,11 @@ const request = (change: Partial<Incoming> = {}): Incoming => ({
 describe("local API access", () => {
   it("lets a request without an Origin through on a valid token, and sets no allow-origin header unless t3code://app is allowed", () => {
     const browserOnly: Policy = { ...policy, origins: ["http://localhost:5173"] }
-    expect(decide(browserOnly, request())).toEqual({ _tag: "Proceed", headers: { vary: "Origin" } })
+    expect(decide(browserOnly, request())).toEqual({ _tag: "Proceed", headers: { vary: "Origin" }, grant: "read" })
     expect(decide(policy, request())).toEqual({
       _tag: "Proceed",
-      headers: { vary: "Origin", "access-control-allow-origin": "t3code://app" }
+      headers: { vary: "Origin", "access-control-allow-origin": "t3code://app" },
+      grant: "read"
     })
   })
 
@@ -72,7 +73,8 @@ describe("local API access", () => {
   it("echoes only an allowed origin, never a wildcard", () => {
     expect(decide(policy, request({ origin: "t3code://app" }))).toEqual({
       _tag: "Proceed",
-      headers: { vary: "Origin", "access-control-allow-origin": "t3code://app" }
+      headers: { vary: "Origin", "access-control-allow-origin": "t3code://app" },
+      grant: "read"
     })
     for (const origin of ["https://evil.example", "http://localhost:5173/", "http://localhost:5174", "null", "*"]) {
       expect(decide(policy, request({ origin }))).toMatchObject({ _tag: "Refuse", status: 403, code: "origin_not_allowed", headers: { vary: "Origin" } })
@@ -118,5 +120,78 @@ describe("local API access", () => {
       code: "unauthorized"
     })
     expect(decide(policy, request({ method: "OPTIONS" }))).toMatchObject({ status: 405, code: "method_not_allowed" })
+  })
+
+  describe("controls", () => {
+    const controlToken = "c".repeat(43)
+    const controlled: Policy = { ...policy, control: { token: controlToken, origins: ["t3code://app"] } }
+    const post = (change: Partial<Incoming> = {}): Incoming =>
+      request({
+        method: "POST",
+        path: "/v1/subscriptions/sub_abc/pause",
+        origin: "t3code://app",
+        authorization: `Bearer ${controlToken}`,
+        ...change
+      })
+    const desktop = { vary: "Origin", "access-control-allow-origin": "t3code://app" }
+
+    it("lets a control through only with the control token and an allowed Origin", () => {
+      expect(decide(controlled, post())).toEqual({ _tag: "Proceed", headers: desktop, grant: "control" })
+      for (const path of ["/v1/subscriptions/sub_abc/resume", "/v1/subscriptions/sub_abc/cancel"]) {
+        expect(decide(controlled, post({ path }))).toMatchObject({ _tag: "Proceed", grant: "control" })
+      }
+      expect(decide(controlled, post({ authorization: `Bearer ${policy.token}` }))).toEqual({
+        _tag: "Refuse",
+        status: 401,
+        code: "unauthorized",
+        headers: { ...desktop, "www-authenticate": "Bearer" }
+      })
+      expect(decide(controlled, post({ authorization: undefined }))).toMatchObject({ status: 401 })
+      expect(decide(controlled, post({ origin: undefined }))).toEqual({
+        _tag: "Refuse",
+        status: 403,
+        code: "origin_required",
+        headers: { vary: "Origin" }
+      })
+      expect(decide(controlled, post({ origin: "http://localhost:5173" }))).toMatchObject({ status: 403, code: "origin_not_allowed" })
+      expect(decide(controlled, post({ host: "evil.example:8123" }))).toMatchObject({ status: 403, code: "host_not_allowed" })
+    })
+
+    it("never lets the control token read, nor a POST elsewhere", () => {
+      expect(decide(controlled, request({ authorization: `Bearer ${controlToken}` }))).toMatchObject({ status: 401 })
+      expect(decide(controlled, post({ method: "GET" }))).toMatchObject({ status: 401 })
+      expect(decide(controlled, post({ path: "/v1/subscriptions" }))).toMatchObject({ status: 401 })
+      expect(decide(controlled, post({ path: "/v1/subscriptions", authorization: `Bearer ${policy.token}` }))).toMatchObject({
+        status: 405,
+        code: "method_not_allowed"
+      })
+      expect(decide(controlled, post({ path: "/v1/subscriptions/sub_abc/renew" }))).toMatchObject({ status: 401 })
+      expect(decide(controlled, request())).toMatchObject({ _tag: "Proceed", grant: "read" })
+    })
+
+    it("answers a POST as before while controls are off", () => {
+      expect(decide(policy, post({ authorization: `Bearer ${policy.token}` }))).toMatchObject({
+        status: 405,
+        code: "method_not_allowed",
+        headers: { allow: "GET" }
+      })
+      expect(decide(policy, post())).toMatchObject({ status: 401 })
+    })
+
+    it("answers a POST preflight only for an explicit allowed Origin on a control path", () => {
+      const preflight = post({ method: "OPTIONS", authorization: undefined, requestedMethod: "POST" })
+      expect(decide(controlled, preflight)).toEqual({
+        _tag: "Preflight",
+        headers: {
+          ...desktop,
+          "access-control-allow-methods": "POST",
+          "access-control-allow-headers": "Authorization, Content-Type",
+          "access-control-max-age": "600"
+        }
+      })
+      expect(decide(controlled, { ...preflight, origin: undefined })).toMatchObject({ status: 403, code: "origin_required" })
+      expect(decide(controlled, { ...preflight, origin: "https://evil.example" })).toMatchObject({ status: 403 })
+      expect(decide(policy, preflight)).toMatchObject({ status: 401 })
+    })
   })
 })
