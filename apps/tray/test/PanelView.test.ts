@@ -1,4 +1,5 @@
 import { describe, expect, it } from "@effect/vitest"
+import { DaemonContract } from "@exangelos/contracts"
 import { Ids, Limits, Settings } from "@exangelos/domain"
 import { Duration, Effect, Result } from "effect"
 import { Scene } from "foldkit/test"
@@ -13,6 +14,21 @@ const ready = initial(Fixtures.quiet, Fixtures.now)
 const id = Ids.SubscriptionId.make("sub_7f3k")
 
 describe("panel update", () => {
+  it.effect("clears the saved draft and leaves retry feedback to live connector status", () =>
+    Effect.gen(function*() {
+      const save = makeUpdate(() => Effect.fail(new DaemonContract.ConfigurationRejected({ reason: "offline", retryable: true })))
+      const request = Request.ConfigureConnector({ name: Ids.ConnectorName.make("jira"), values: { token: "value" } })
+      const editing = save(ready, Message.EditedConfiguration({ key: "token", value: "value" })).model
+      const saving = save(editing, Message.Requested({ request }))
+      const command = saving.commands?.[0]
+      if (!command) throw new Error("Missing save command")
+      const result = yield* command.effect
+      const saved = save(saving.model, result).model
+      expect(saved.configuration).toEqual({})
+      expect(saved.busy).toBe(false)
+      expect(saved.notice).toBeNull()
+    }))
+
   it("asks before cancelling and runs the request once you confirm", () => {
     const asked = update(ready, Message.Requested({ request: Request.Cancel({ id }) }))
     expect(asked.model.confirming?._tag).toBe("Cancel")

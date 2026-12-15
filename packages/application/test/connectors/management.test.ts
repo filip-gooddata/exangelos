@@ -164,7 +164,7 @@ describe("configure", () => {
     yield* enableConnector(you, name("acme"), imported.digest)
     yield* settle
     yield* configureConnector(you, name("acme"), { host: "github.com", token: "good" })
-    yield* activeSubscription("acme", "sub_one")
+    yield* activeSubscription("acme", "sub_one", "before-outage")
     yield* (yield* ConnectorAccess.ConnectorAccess).watch("sub_one" as never)
     yield* settle
     response = { _tag: "Rejected", reason: "offline for good", retryable: true }
@@ -187,6 +187,7 @@ describe("configure", () => {
       yield* settle
       expect((yield* connectorOf("acme")).configuration).toEqual({ _tag: "Set" })
       expect(yield* runtime.openStreams(name("acme"))).toBe(1)
+      expect((yield* runtime.watches(name("acme"))).at(-1)?.cursor).toBe("before-outage")
       expect(yield* runtime.configured(name("acme"))).toHaveLength(4)
     })))
 

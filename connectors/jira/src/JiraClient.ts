@@ -133,6 +133,15 @@ const retryAfterSeconds = (response: HttpClientResponse.HttpClientResponse): num
     }
   })
 
+const readJson = (response: HttpClientResponse.HttpClientResponse, invalid: string) =>
+  response.text.pipe(
+    Effect.mapError(() => new HttpFailure({ reason: "Could not read the response from Jira.", transient: true })),
+    Effect.flatMap((text) => Effect.try({
+      try: (): unknown => JSON.parse(text),
+      catch: () => new DecodeFailure({ reason: invalid })
+    }))
+  )
+
 const transportFailure = (error: HttpClientError.HttpClientError): HttpFailure => {
   const reason = `No answer from Jira (${error.reason._tag}).`
   return new HttpFailure(error.reason._tag === "TransportError" ? { reason, transient: true } : { reason })
@@ -189,9 +198,7 @@ export const layer = Layer.effect(
             ...(status >= 500 ? { transient: true } : {})
           })
         }
-        const body = yield* response.json.pipe(
-          Effect.mapError(() => new DecodeFailure({ reason: `Jira sent a body that is not JSON for ${path}.` }))
-        )
+        const body = yield* readJson(response, `Jira sent a body that is not JSON for ${path}.`)
         return yield* Schema.decodeUnknownEffect(schema)(body).pipe(
           Effect.mapError(() => new DecodeFailure({ reason: `Jira answered ${path} with an unexpected shape.` }))
         )
@@ -287,9 +294,7 @@ export const layer = Layer.effect(
             ...(response.status >= 500 ? { transient: true } : {})
           })
         }
-        const body = yield* response.json.pipe(
-          Effect.mapError(() => new DecodeFailure({ reason: "The site sent a cloud id body that is not JSON." }))
-        )
+        const body = yield* readJson(response, "The site sent a cloud id body that is not JSON.")
         const info = yield* Schema.decodeUnknownEffect(TenantInfoWire)(body).pipe(
           Effect.mapError(() => new DecodeFailure({ reason: "The site answered /_edge/tenant_info with an unexpected shape." }))
         )

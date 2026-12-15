@@ -155,6 +155,21 @@ describe("Jira connector", () => {
       expect(JSON.stringify(result)).not.toContain(token)
     }).pipe(Effect.scoped))
 
+  it.effect.each(["/rest/api/3/serverInfo", "/_edge/tenant_info"])("retries an interrupted body at %s", (path) =>
+    Effect.gen(function*() {
+      const rawBody = new ReadableStream<Uint8Array>({ start: (controller) => controller.error(new Error("reset")) })
+      const client = yield* jira((call) => call.path === path ? { status: 200, rawBody } : scoped(call))
+      expect(yield* client.Configure({ values })).toMatchObject({ _tag: "Rejected", retryable: true })
+    }).pipe(Effect.scoped))
+
+  it.effect("keeps a complete invalid JSON response distinct from an interrupted read", () =>
+    Effect.gen(function*() {
+      const client = yield* jira(() => ({ status: 200, rawBody: "not JSON" }))
+      const result = yield* client.Configure({ values })
+      expect(result).toMatchObject({ _tag: "Rejected", reason: expect.stringContaining("not JSON") })
+      expect(result).not.toHaveProperty("retryable", true)
+    }).pipe(Effect.scoped))
+
   it.effect("passes Jira's retry delay to the supervisor", () =>
     Effect.gen(function*() {
       const client = yield* jira(() => ({ status: 429, headers: { "retry-after": "70" } }))

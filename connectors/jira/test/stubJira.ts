@@ -7,6 +7,7 @@ import type { HttpClientRequest } from "effect/http"
 export interface StubAnswer {
   readonly status: number
   readonly body?: unknown
+  readonly rawBody?: string | ReadableStream<Uint8Array>
   readonly headers?: Record<string, string>
 }
 
@@ -34,7 +35,7 @@ export const stubJira = (answer: (call: StubCall) => StubAnswer | "unreachable")
       }
       const init = reply.headers === undefined ? { status: reply.status } : { status: reply.status, headers: reply.headers }
       return Effect.succeed(
-        HttpClientResponse.fromWeb(request, new Response(JSON.stringify(reply.body ?? {}), init))
+        HttpClientResponse.fromWeb(request, new Response(reply.rawBody ?? JSON.stringify(reply.body ?? {}), init))
       )
     })
   )
