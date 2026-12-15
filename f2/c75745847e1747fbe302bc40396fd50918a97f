@@ -1,0 +1,29 @@
+README.md
+  s_d943c841fb87d4::t_366856ee685d9d 55-56
+apps/daemon/src/LocalApi.ts
+  s_d943c841fb87d4::t_e3296fe903675c 3,16,34-49,51-68,78,80,105
+apps/daemon/test/LocalApi.test.ts
+  s_d943c841fb87d4::t_1ed226115deb77 7,10,48-63,124-127,130-132,302,307,313-385
+apps/daemon/test/fixtures/localApiProbe.ts
+  s_d943c841fb87d4::t_8c46a3ef01b6c1 1-43
+docs/spec.md
+  s_d943c841fb87d4::t_2e9ddff1583434 307-308
+packages/application/src/connectors/ConnectorSupervisor.ts
+  s_d943c841fb87d4::t_4a014076c40613 1,79-81,162-170,172-173,494,737,825-826
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f2c75745847e1747fbe302bc40396fd50918a97f",
+  "prompts": {},
+  "sessions": {
+    "s_d943c841fb87d4": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a278e4-c8dc-7283-b9bf-a0a295ffbfa7",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    }
+  }
+}
