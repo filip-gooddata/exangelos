@@ -27,7 +27,7 @@ export class Configure extends Rpc.make("Configure", {
 }) {}
 
 export const DescribeAnswer = Schema.TaggedUnion({
-  Described: { parameters: Catalogue.Parameters, subject: Schema.NonEmptyString, label: Schema.String },
+  Described: { parameters: Catalogue.Parameters, subject: Schema.NonEmptyString, label: Schema.String, threadRootId: Schema.optionalKey(Schema.NonEmptyString) },
   Invalid: { reason: Schema.String }
 })
 export type DescribeAnswer = typeof DescribeAnswer.Type

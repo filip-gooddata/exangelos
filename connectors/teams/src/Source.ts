@@ -7,6 +7,7 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process"
 import { decodeSnapshot, Token, type Snapshot, type ObservationGap } from "./Reconcile.ts"
 
 const Resolved = Schema.Struct({
+  threadRootId: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^[0-9]{1,20}$/))),
   scope: Token, label: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256))
 })
 export class SourceUnavailable extends Schema.TaggedError<SourceUnavailable>()("SourceUnavailable", {
@@ -17,7 +18,7 @@ export interface SnapshotMemo {
 }
 
 export interface Source<R = never> {
-  readonly resolve: (request: { selection: string; scope?: string; cachePath?: string; account?: string }) =>
+  readonly resolve: (request: { selection: string; includeMessagePreview?: boolean; scope?: string; cachePath?: string; account?: string }) =>
     Effect.Effect<typeof Resolved.Type, SourceUnavailable, R>
   readonly read: (request: { scope: string; includeMessagePreview: boolean; cachePath?: string; account?: string }, canRetry?: Effect.Effect<boolean>, memo?: SnapshotMemo) =>
     Effect.Effect<typeof Snapshot.Type, ObservationGap | SourceUnavailable, R>

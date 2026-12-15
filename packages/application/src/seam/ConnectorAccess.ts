@@ -7,6 +7,7 @@ export const Described = Schema.Struct({
   catalogue: Catalogue.Catalogue,
   parameters: Catalogue.Parameters,
   subject: Schema.NonEmptyString,
+  threadRootId: Schema.optionalKey(Schema.NonEmptyString),
   label: Schema.String
 })
 export type Described = typeof Described.Type
@@ -46,6 +47,7 @@ export class ConnectorAccess extends Context.Service<ConnectorAccess, {
    * an item being ingested, so never call it while holding the subscription's lock.
    */
   readonly rewatch: (subscription: Ids.SubscriptionId) => Effect.Effect<void>
+  readonly watchLabel: (id: Ids.SubscriptionId, stored: string) => Effect.Effect<Pick<Described, "label" | "threadRootId"> | undefined>
   /**
    * Why the subscription's Watch stream keeps failing while its connector runs, from the first
    * failure until an item arrives again or the stream stops. None while it is healthy or unwatched.

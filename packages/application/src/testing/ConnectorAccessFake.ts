@@ -53,6 +53,7 @@ export const layerConnectorAccess: Layer.Layer<ConnectorAccess | ConnectorAccess
         Ref.update(watched, (all) => all.includes(subscription) ? all : [...all, subscription]),
       unwatch: (subscription) => Ref.update(watched, (all) => all.filter((id) => id !== subscription)),
       rewatch: (subscription) => Ref.update(rewatched, (all) => [...all, subscription]),
+      watchLabel: () => Effect.undefined,
       observation: (subscription) => Effect.map(Ref.get(observations), (all) => Option.fromUndefinedOr(all.get(subscription))),
       reading: (subscription) => Effect.map(Ref.get(observations), (all) => !all.has(subscription)),
       update: () => Effect.succeed({ updated: [], failed: [] })

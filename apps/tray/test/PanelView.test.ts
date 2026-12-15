@@ -91,6 +91,38 @@ describe("editedSettings", () => {
 })
 
 describe("panel view", () => {
+  it("hides only the watched root in graph and closed rows, including hover text", () => {
+    const state = Fixtures.quiet
+    if (state._tag !== "Ready") throw new Error("Missing graph fixture")
+    const conversation = {
+      connector: Ids.ConnectorName.make("teams"),
+      threadRootId: "1763221545123",
+      label: "Follow-up for 1763221545123 · Release 1763221545999",
+      intent: "Watch 1763221545123 and check archived message 1763221545999"
+    }
+    const subscriptions = Result.getOrThrow(state.subscriptions).map(watch =>
+      watch.id === "sub_7f3k" || watch.id === "sub_a3lr" ? { ...watch, ...conversation } : watch)
+    const titles = Fixtures.titles.map(target => ({ ...target, title: "Watch Teams thread 1763221545123 for order 1763221545999" }))
+    const endpoint = "Watch Teams thread for order 1763221545999"
+    const title = "Follow-up for this thread · Release 1763221545999"
+    const purpose = "Watch this thread and check archived message 1763221545999"
+    Scene.scene(
+      { update, view },
+      Scene.given(initial({ ...state, subscriptions: Result.succeed(subscriptions), titles: Result.succeed(titles) }, Fixtures.now)),
+      Scene.expect(Scene.role("button", { name: endpoint })).toExist(),
+      Scene.click(Scene.role("button", { name: "teams" })),
+      Scene.expect(Scene.selector("#graph-watch-sub_7f3k .graph-watch-facts span[title]")).toHaveText(endpoint),
+      Scene.expect(Scene.title(endpoint)).toHaveText(endpoint),
+      Scene.expect(Scene.selector("#graph-watch-sub_7f3k .graph-watch-context")).toHaveText(/T3 Code · Watch Teams thread for order 1763221545999/),
+      Scene.expect(Scene.selector("#graph-watch-sub_7f3k .graph-watch-title")).toHaveText(title),
+      Scene.expect(Scene.selector("#graph-watch-sub_7f3k .graph-watch-subject")).toHaveText(purpose),
+      Scene.expect(Scene.selector("#graph-watch-sub_7f3k .graph-watch-context")).toHaveText(/Follow-up for this thread · Release 1763221545999.*Watch this thread and check archived message 1763221545999/),
+      Scene.click(Scene.selector(".closed .disclosure")),
+      Scene.expect(Scene.selector("#closed-watch-sub_a3lr .row-label")).toHaveText(title),
+      Scene.expect(Scene.title(title + "\n" + purpose)).toExist()
+    )
+  })
+
   it("opens a session station to display the watches and keeps the full identity for focus", () => {
     Scene.scene(
       { update, view },
@@ -143,6 +175,8 @@ describe("panel view", () => {
       { update, view },
       Scene.given(initial(Fixtures.manySessions, Fixtures.now)),
       Scene.click(connector),
+      Scene.expect(Scene.selector("#graph-watch-sub_many8x1 .graph-watch-facts")).toHaveText(/b81f3d02…/),
+      Scene.expect(Scene.selector("#graph-watch-sub_many9x0 .graph-watch-facts")).toHaveText(/019a4c2e…/),
       Scene.expect(watch).toExist(),
       Scene.click(group),
       Scene.expect(watch).toExist(),

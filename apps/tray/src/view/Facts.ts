@@ -110,7 +110,7 @@ const pauseReason = (reason: Subscription.PauseReason, subscription: Subscriptio
 }
 
 /** The state fact on a row's third line. */
-export const stateFact = (
+const rawStateFact = (
   now: number,
   subscription: Subscription.Subscription,
   suspended?: Connector.Connector,
@@ -138,6 +138,13 @@ export const stateFact = (
       return `Cancelled ${ago(now, stateSince)} by ${actorName(state.actor, titles)}`
   }
 }
+
+export const stateFact = (
+  now: number,
+  subscription: Subscription.Subscription,
+  suspended?: Connector.Connector,
+  titles: Titles = noTitles
+): string => watchText(subscription, rawStateFact(now, subscription, suspended, titles))
 
 /** The state in whole sentences, for the top of one subscription. */
 export const stateSentence = (
@@ -258,22 +265,94 @@ export const connectorIcon = (connectors: ReadonlyArray<Connector.Status>, name:
   return icon === undefined ? undefined : `data:${icon.mediaType};base64,${icon.data}`
 }
 
-/** What a row is called: the connector's label, else the agent's intent; never the raw subject, which only the tooltip and detail view show. */
 /** The subject as people read it: its current name, then the one it was subscribed under once renamed. */
 export const subjectText = (subscription: Pick<Subscription.Subscription, "subject" | "renamed">): string =>
   subscription.renamed === undefined || subscription.renamed === subscription.subject
     ? subscription.subject
     : `${subscription.renamed} (was ${subscription.subject})`
 
-export const rowLabel = (subscription: Subscription.Subscription): string =>
-  subscription.label === "" ? subscription.intent : subscription.label
+const watchedRoot = ({ threadRootId, label }: Subscription.Subscription) =>
+  threadRootId ?? label.match(/\(root (\d+)\)$|^Thread for message (\d+) in | · (?:thread for message|replies to) (\d+(?:\.\d+)?)$/)
+    ?.slice(1).find(Boolean)
 
-/** What a row's tooltip tells beyond its label: the connector, the raw subject and the expiry. */
-export const rowHover = (now: number, subscription: Subscription.Subscription): string =>
-  [
-    `${subscription.connector}: ${subjectText(subscription)}`,
-    ...(isOpen(subscription) ? [`Expires ${until(now, subscription.expiresAt)}`] : [])
-  ].join("\n")
+const conversationText = (text: string, root: string | undefined) => {
+  const matches = (id: string) => root === undefined || id === root
+  return text.trim()
+    .replace(/https?:\/\/teams\.(?:microsoft\.com|cloud\.microsoft)\/l\/message\/[^\s)>]+/gi, "Teams thread")
+    .replace(/https?:\/\/[\w-]+\.slack\.com\/archives\/[^\s)>]+/gi, "Slack thread")
+    .replace(/\(root\s+(\d{10,}(?:\.\d+)?)\)/gi, (token, id) => matches(id) ? "" : token)
+    .replace(/\b(thread|root|message)(?:[ _-]?(?:id|ts))?[\s:=#]+[`"']?(\d{10,}(?:\.\d+)?|19:[^\s)]+@thread\.[\w]+)\b[`"']?/gi,
+      (token, kind, id) => matches(id) ? kind : token)
+    .replace(/\breplies to (\d{10,}(?:\.\d+)?)\b/gi, (token, id) => matches(id) ? "replies" : token)
+    .replace(/([`"']?)\b(\d+(?:\.\d+)?)\b\1/g, (token, _quote, id) => id === root ? "this thread" : token)
+    .replace(/ +/g, " ")
+    .trim()
+}
+
+export const watchText = (subscription: Subscription.Subscription, text: string): string =>
+  subscription.connector === "teams" || subscription.connector === "slack"
+    ? conversationText(text, watchedRoot(subscription))
+    : text
+
+const conversationLabel = (subscription: Subscription.Subscription) => {
+  const { connector, label } = subscription
+  const root = watchedRoot(subscription)
+  const location = label.trim()
+    .replace(/^Thread for message (\d+) in /, (text, id) => id === root ? "Thread in " : text)
+    .replace(/ \(root (\d+)\)$/, (text, id) => id === root ? "" : text)
+    .replace(/ · (?:thread for message|replies to) (\d+(?:\.\d+)?)$/, (text, id) => id === root ? " · thread" : text)
+  const name = connector === "teams" ? "Teams" : "Slack"
+  const thread = location !== label.trim() || location.endsWith(" · thread") || root !== undefined
+  const place = location.replace(/ · thread$/, "")
+  const split = place.lastIndexOf(" · ")
+  const channel = split < 0 ? place : place.slice(split + 3)
+  const raw = connector === "slack"
+    ? /^(?:Slack )?(?:DM |channel )?[#@]?[CDGUW][A-Z0-9]{6,30}$/
+    : /^(?:(?:Replies|Thread) in )?(?:19:\S+|\d{10,})$/
+  if (!channel || raw.test(channel) || /^(teams|slack):[a-f0-9]+$/i.test(channel)) {
+    return split > 0 ? conversationText(place.slice(0, split), root) : name + (thread ? " thread" : " conversation")
+  }
+  return conversationText(location, root)
+}
+
+export const rowLabel = (subscription: Subscription.Subscription): string => {
+  const { connector, label, intent } = subscription
+  if (connector === "teams" || connector === "slack") return conversationLabel(subscription)
+  return label === "" ? intent : label
+}
+
+export const watchDescriptor = (subscription: Subscription.Subscription) => {
+  const { connector, label, intent } = subscription
+  if (connector === "teams" || connector === "slack") {
+    const location = conversationLabel(subscription)
+    const purpose = watchText(subscription, intent)
+    if (label.includes(" · ") && !/ · (?:thread for message|replies to) \d+(?:\.\d+)?$/.test(label)) {
+      return { title: location, subtitle: purpose, conversation: true }
+    }
+    return { title: purpose || location, subtitle: location, conversation: true }
+  }
+  const title = rowLabel(subscription)
+  const subject = subjectText(subscription)
+  return { title, subtitle: subject === title ? intent : subject, conversation: false }
+}
+
+export const rowHover = (now: number, subscription: Subscription.Subscription): string => {
+  const { title, subtitle, conversation } = watchDescriptor(subscription)
+  const lines = conversation
+    ? [title, subtitle]
+    : [`${subscription.connector}: ${subjectText(subscription)}`]
+  if (isOpen(subscription)) lines.push(`Expires ${until(now, subscription.expiresAt)}`)
+  return [...new Set(lines.filter(Boolean))].join("\n")
+}
+
+export const watchContext = (now: number, subscription: Subscription.Subscription, titles: Titles): ReadonlyArray<string> => {
+  const { title, subtitle, conversation } = watchDescriptor(subscription)
+  const { intent, wakeTarget } = subscription
+  const lines = [title, conversation ? subtitle : intent, wakeTarget ? watchText(subscription, sessionName(wakeTarget, titles)) : "Pull-only"]
+  if (!conversation) lines.push(`${subscription.connector}: ${subjectText(subscription)}`)
+  if (isOpen(subscription)) lines.push(`Expires ${until(now, subscription.expiresAt)}`)
+  return [...new Set(lines.filter(Boolean))]
+}
 
 /** The row's quiet third line: the state when it is not plainly active, an expiry within a day, else nothing. */
 export const rowFact = (

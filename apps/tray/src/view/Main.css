@@ -357,8 +357,15 @@
   font-weight: 600;
 }
 
+.graph-conversation {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .graph-watch-subject {
-  font-family: var(--mono);
   color: var(--text-2);
 }
 
@@ -436,6 +443,8 @@
   stroke-opacity: .46;
 }
 
+.graph-watch-context > span { display: block; }
+
 .graph-watch-context {
   display: none;
   position: absolute;
@@ -444,6 +453,7 @@
   inset-inline: 0;
   width: max-content;
   max-width: 215px;
+  white-space: pre-line;
   padding: 6px 8px;
   color: var(--text);
   background: var(--panel);

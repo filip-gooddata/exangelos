@@ -72,7 +72,7 @@ const issues = Connector.make({
     configure: (values) =>
       values.token === "offline" ? Effect.fail(new Connector.ConfigurationRejected({ reason: "Offline", retryable: true })) :
       values.token === "bad" ? Effect.fail(new Connector.ConfigurationRejected({ reason: "Token refused" })) : Effect.void,
-    describe: (parameters) => Effect.succeed({ subject: parameters.repo, label: `Issues in ${parameters.repo}` }),
+    describe: (parameters) => Effect.succeed({ subject: parameters.repo, label: `Issues in ${parameters.repo}`, threadRootId: "1763221545123" }),
     watch: ({ parameters }) =>
       Stream.make(
         opened.item({
@@ -137,7 +137,7 @@ describe("Connector", () => {
         _tag: "Described",
         parameters: { repo: "acme/app" },
         subject: "acme/app",
-        label: "Issues in acme/app"
+        label: "Issues in acme/app", threadRootId: "1763221545123"
       })
       const invalid = yield* client.Describe({ parameters: { label: "x" } })
       expect(invalid._tag).toBe("Invalid")

@@ -278,6 +278,18 @@ def containing_thread(row, timestamp, workspace, channel):
     return parent or timestamp
 
 
+def thread_title(row, timestamp, workspace, channel):
+    try:
+        if containing_thread(row, timestamp, workspace, channel) != timestamp:
+            return ''
+    except ValueError:
+        return ''
+    if not excerpt_eligible(row) or any(row.get(field, False) is not False for field in ('_hidden_stub', 'no_display', 'hidden')):
+        return ''
+    visible = visible_layout(row) or display_text(row.get('text'), row.get('mrkdwn', True) is True)
+    return finish_excerpt(visible)[:80].rstrip()
+
+
 def safe_name(value):
     return (isinstance(value, str) and value == value.strip() and 0 < len(value) <= 80
             and safe_text(value))

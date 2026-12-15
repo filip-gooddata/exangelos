@@ -94,7 +94,7 @@ export interface Handlers<P, R> {
   readonly describe: (
     parameters: P
   ) => Effect.Effect<
-    { readonly subject: string; readonly label: string; readonly parameters?: P },
+    { readonly subject: string; readonly label: string; readonly threadRootId?: string; readonly parameters?: P },
     ParametersInvalid,
     R
   >
@@ -204,7 +204,8 @@ export const make = <Params extends Parameters<any>, R = never, E = never, RB = 
                       _tag: "Described" as const,
                       parameters: normalised as Wire.Parameters,
                       subject: described.subject,
-                      label: described.label
+                      label: described.label,
+                      ...(described.threadRootId === undefined ? {} : { threadRootId: described.threadRootId })
                     }))
                   )
                 )

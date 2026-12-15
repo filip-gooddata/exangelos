@@ -52,7 +52,7 @@ def reference_binding(directory, secret, epoch, selection, timestamp, parent=Non
     return saved
 
 
-def acquire(request):
+def acquire(request, *, describe_thread=False):
     if not isinstance(request, dict) or set(request) - {'selection', 'key', 'root', 'expectedScope', 'includePreview', 'volumeIdentity'}:
         raise ValueError('request')
     include_preview = request.get('includePreview', False)
@@ -188,7 +188,12 @@ def acquire(request):
             'preview', 'memberSender', 'memberPeer', 'edited', 'fileShare', 'fileUnavailable', 'legacyBody', 'legacySpaceBody')}
         marker['body'] = message.get('legacyBody', message['body'])
         marker_rows.append(marker)
+    title = ''
+    if describe_thread and thread:
+        channel = conversations[0]
+        title = observation.thread_title(containers.get(channel, {}).get(thread), thread, workspace, channel)
     return {'scope': scope, **({'resolvedThread':resolved} if resolved else {}), **({} if visible else {'missing': True}), 'complete': True, 'messages': messages, 'generation': str(generation),
+            **({'threadTitle': title} if title else {}),
             'emptyBody': observation.token(key, 'body', '', None),
             'snapshot': observation.token(key, 'selected-snapshot-v1', scope, marker_rows)}
 

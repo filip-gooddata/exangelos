@@ -27,7 +27,10 @@ const resolve = () => Effect.succeed(resolved)
 it.effect("one explicit cache consent permits independent describes and legacy selections fail closed", () => Effect.gen(function*() {
   const requests: Array<unknown> = []
   const client = yield* ConnectorTest.makeClient(make({
-    resolve: (request) => Effect.sync(() => { requests.push(request); return resolved }),
+    resolve: (request) => Effect.sync(() => {
+      requests.push(request)
+      return request.selection === pin ? { scope, label: "Release · Project room", threadRootId: "1763221545123" } : resolved
+    }),
     read: () => Effect.die("unexpected cache read")
   }))
   const catalogue = (yield* client.Handshake()).catalogue
@@ -47,6 +50,12 @@ it.effect("one explicit cache consent permits independent describes and legacy s
     })
   }
   expect(requests).toEqual([{ selection: "first-chat" }, { selection: "second-chat" }])
+  expect((yield* client.Configure({ values: { ...configuration, messagePreviews: "enabled" } }))._tag).toBe("Accepted")
+  expect(yield* client.Describe({ parameters: { selection: pin } })).toEqual({
+    _tag: "Described", subject: `teams:${scope}`, label: "Release · Project room",
+    threadRootId: "1763221545123", parameters: { selection: pin }
+  })
+  expect(requests.at(-1)).toEqual({ selection: pin, includeMessagePreview: true })
 }).pipe(Effect.provide(ledgerProcess), Effect.scoped))
 
 it.effect("real Python ledger: silent baseline, durable resume, stable replay keys and distinct repeated transitions", () => Effect.gen(function*() {

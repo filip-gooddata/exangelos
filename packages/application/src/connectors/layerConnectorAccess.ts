@@ -305,12 +305,14 @@ export const layerConnectorAccess: Layer.Layer<
           catalogue: process.catalogue,
           parameters: answer.parameters,
           subject: answer.subject,
-          label: answer.label
+          label: answer.label,
+          ...(answer.threadRootId === undefined ? {} : { threadRootId: answer.threadRootId })
         }
       }),
     watch: supervisor.watch,
     unwatch: supervisor.unwatch,
     rewatch: supervisor.rewatch,
+    watchLabel: (id, stored) => Effect.sync(() => supervisor.watchLabel(id, stored)),
     observation: (subscription) => Effect.sync(() => supervisor.observation(subscription)),
     reading: (subscription) => Effect.sync(() => supervisor.reading(subscription)),
     update
