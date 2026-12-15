@@ -31,7 +31,7 @@ export const make = <R>(source: Source<R>) => Connector.make({
   }) }),
   configuration: [
     Catalogue.choice("subscriptionAccess", { label: "Allow reading the persisted Teams cache and sharing conversation labels, message authors, times and links, including cached data after logout", choices: ["disabled", "persisted-cache"], required: false }),
-    Catalogue.choice("messagePreviews", { label: "Share potentially confidential visible message text as short excerpts in agent wakes, event history, desktop alerts and debug payload logs", choices: ["disabled", "enabled"], required: false }),
+    Catalogue.choice("messagePreviews", { label: "Share potentially confidential visible message text in thread subscription labels and as short excerpts in agent wakes, event history, desktop alerts and debug payload logs", choices: ["disabled", "enabled"], required: false }),
     Catalogue.text("account", { label: "Optional cached Teams account, in tenant GUID/user GUID format", required: false }),
     Catalogue.text("cachePath", { label: "Optional absolute Teams IndexedDB cache directory. Leave blank for native macOS discovery", required: false })
   ],
@@ -65,12 +65,19 @@ export const make = <R>(source: Source<R>) => Connector.make({
           return yield* new Connector.ParametersInvalid({ reason: "Use scope=conversation or scope=replies with the original reference" })
         }
         if (!selection.length || selection.length > 4096) return yield* new Connector.ParametersInvalid({ reason: "Supply a Teams conversation ID or message reference" })
-        const resolved = yield* source.resolve({ selection, ...(config.account && { account: config.account }), ...(scope && { scope }), ...(config.cachePath && { cachePath: config.cachePath }) })
+        const resolved = yield* source.resolve({
+          selection, ...(config.account && { account: config.account }), ...(scope && { scope }),
+          ...(config.cachePath && { cachePath: config.cachePath }),
+          ...(config.includeMessagePreview && { includeMessagePreview: true })
+        })
           .pipe(Effect.mapError((error) => new Connector.ParametersInvalid({ reason: error.reason })))
         const saved = `scope-${resolved.scope}`
         if (pin.test(selection) && selection !== saved) return yield* new Connector.ParametersInvalid({ reason: retired })
         if ((yield* Ref.get(configured)) !== config) return yield* new Connector.ParametersInvalid({ reason: authorize })
-        return { subject: `teams:${resolved.scope}`, label: resolved.label, parameters: { selection: saved } }
+        return {
+          subject: `teams:${resolved.scope}`, label: resolved.label, parameters: { selection: saved },
+          ...(resolved.threadRootId && { threadRootId: resolved.threadRootId })
+        }
       }),
       watch: ({ parameters, cursor, wakeWindow, createdAt }) => Stream.unwrap(Effect.gen(function*() {
         const config = yield* Ref.get(configured)

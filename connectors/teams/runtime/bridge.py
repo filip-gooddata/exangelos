@@ -221,7 +221,7 @@ def choices(cache):
     return candidates
 
 
-def resolve(fd, key, reference, paths, account, read_profile):
+def resolve(fd, key, reference, paths, account, read_profile, describe_title):
     chat, mid, replies, tenant, group_hint, parent_hint = reference
     matches = []
     present = []
@@ -252,7 +252,7 @@ def resolve(fd, key, reference, paths, account, read_profile):
             name = name or ('Teams channel' if native.is_channel(chat) else 'Teams chat')
             native.snapshot_rows(key, pin, rows, name, group, False)
             verified_parent = root if mid and (mid in found or (replies and root == mid and rows)) else None
-            candidate = pin, name, group, verified_parent
+            candidate = pin, name, group, verified_parent, rows if describe_title and replies else {}
             matches.append(candidate)
             if mid:
                 seen = mid in found or (replies and root == mid and bool(rows))
@@ -263,7 +263,7 @@ def resolve(fd, key, reference, paths, account, read_profile):
     matches = present or matches
     native.check(matches, 22)
     native.check(len(matches) == 1, 23)
-    pin, name, group, observed = matches[0]
+    pin, name, group, observed, rows = matches[0]
     if mid:
         known = message_parent(fd, key, pin, mid, observed)
         if known:
@@ -271,7 +271,8 @@ def resolve(fd, key, reference, paths, account, read_profile):
             pin.pop('message', None)
             pin.pop('parentHint', None)
             pin['root'] = known if replies else None
-    return pin, name, group
+    title = native.thread_title(rows, pin['root']) if pin['root'] and 'message' not in pin else ''
+    return pin, name, group, title
 
 
 def binding(fd, key, kind, scope, value=None):
@@ -334,7 +335,7 @@ def check_description(status):
     native.check(not status.get('threadMismatch'), 36)
 
 
-def pinned(fd, key, scope, pin, cache, account, consent, read_profile):
+def pinned(fd, key, scope, pin, cache, account, consent, read_profile, *, describe_title=False):
     native.check(not account or account == pin['partition'][:2], 24)
     native.check(cache is None or str(absolute(cache)) == pin['cache'], 24)
     try:
@@ -391,7 +392,10 @@ def pinned(fd, key, scope, pin, cache, account, consent, read_profile):
     else:
         rows = native.messages(records[0], pin['chat'], root_filter=pin['root'])
     missing = not rows and (pin['root'] is not None or not visible_metadata)
-    return name, native.snapshot_rows(key,pin,rows,name,group,consent), {'missing': subject} if missing else {}
+    status = {'missing': subject} if missing else {}
+    if describe_title and pin['root'] and not missing:
+        status['threadTitle'] = native.thread_title(rows, pin['root'])
+    return name, native.snapshot_rows(key,pin,rows,name,group,consent), status
 
 
 
@@ -468,8 +472,12 @@ def run(command, on_progress=None):
         account = account.lower().split('/')
     reference = None
     consent = False
+    title = ''
+    awaiting_group = False
     if command == 'resolve':
-        native.check(set(request) <= {'selection','scope','cachePath','account'},20)
+        native.check(set(request) <= {'selection','scope','cachePath','account','includeMessagePreview'},20)
+        consent = request.get('includeMessagePreview',False)
+        native.check(type(consent) is bool,20)
         value = request.get('selection')
         if type(value) is str and value.startswith('scope-') and HEX.fullmatch(value[6:]):
             scope = value[6:]
@@ -521,9 +529,14 @@ def run(command, on_progress=None):
             return profile_identity(path, outside_state_lock(acquire, path))
 
         if reference:
-            pin, name, verified_group = resolve(fd, key, reference, outside_state_lock(choices, cache), account, read_profile)
+            pin, name, verified_group, title = resolve(fd, key, reference, outside_state_lock(choices, cache), account, read_profile, consent)
             pin['group'] = group_constraint(fd, key, pin, verified_group, reference[4])
             scope, pin = selection_handle(fd, key, pin, reference, cache, account, read_profile)
+            if pin['root']:
+                bound = pin['group'] or binding(fd, key, 'group', scope)
+                awaiting_group = bool(bound and verified_group != bound)
+                if awaiting_group:
+                    title = ''
         else:
             try:
                 pin = read_config(fd,'pin-'+scope+'.json')
@@ -547,19 +560,30 @@ def run(command, on_progress=None):
                     native.check(bound == group_binding(), 33)
                 return profile_identity(path, result)
 
-            name, rows, status = pinned(fd,key,scope,pin,cache,account,consent,read_pinned_profile)
+            name, rows, status = pinned(fd,key,scope,pin,cache,account,consent and command == 'configured-snapshot',
+                                        read_pinned_profile, describe_title=consent and command == 'resolve')
             if capture_digest is not None:
                 status['generation'] = native.token(key, 'snapshot-v1', scope, consent, group_binding(), capture_digest)
             if command == 'resolve':
                 check_description(status)
+                title = status.get('threadTitle','')
+                awaiting_group = status.get('awaitingGroup', False)
         epoch = physical_epoch(fd, key, pin['cache'], observations[pin['cache']], enroll=True)
         native.check(epoch == pin['physical'], 24)
         if command == 'resolve':
-            if 'message' in pin and pin['root']:
+            if title:
+                name = f'{title} · {name}'
+            elif 'message' in pin and pin['root']:
                 name = f"Thread for message {pin['message']} in {name}"
             elif pin['root']:
                 name = f"Replies in {name} (root {pin['root']})"
-            return {'scope':scope,'label':name}
+            result = {'scope':scope,'label':name}
+            if pin['root'] and not awaiting_group:
+                # Deferred pins keep their original message even after the parent is verified.
+                root = binding(fd, key, 'thread', scope) if 'message' in pin else pin['root']
+                if root:
+                    result['threadRootId'] = root
+            return result
         if rows is None:
             return {'unchanged': request['previous']}
         return {'scope':scope,'includeMessagePreview':consent,'messages':rows,

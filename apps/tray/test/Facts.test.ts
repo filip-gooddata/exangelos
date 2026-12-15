@@ -1,6 +1,6 @@
 import { describe, expect, it } from "@effect/vitest"
 import { DaemonContract } from "@exangelos/contracts"
-import type { Subscription } from "@exangelos/domain"
+import { Ids, type Subscription } from "@exangelos/domain"
 import { DateTime } from "effect"
 import * as Facts from "../src/view/Facts.ts"
 import { connector, subscription } from "./fixtures.ts"
@@ -14,6 +14,100 @@ const change = (kind: string, detail?: string): Subscription.Change => ({
 })
 
 describe("Facts", () => {
+  it("leads with the thread title and channel and retains the watch purpose", () => {
+    const watch = subscription({
+      connector: Ids.ConnectorName.make("teams"),
+      label: "Export dialog review · Design",
+      intent: "Wake on replies from the designer"
+    })
+    expect(Facts.watchDescriptor(watch)).toEqual({ title: watch.label, subtitle: watch.intent, conversation: true })
+    expect(Facts.watchContext(0, watch, new Map()).slice(0, 2)).toEqual([watch.label, watch.intent])
+  })
+
+  it("preserves quoted order numbers when no root is known", () => {
+    const watch = subscription({
+      connector: Ids.ConnectorName.make("teams"),
+      label: "Export dialog · Design",
+      intent: "Follow order `1763221545999`"
+    })
+    expect(Facts.watchDescriptor(watch).subtitle).toBe(watch.intent)
+  })
+
+  it.each([
+    "Thread for message 1763221545999 in Design · General",
+    "Export · Design (root 1763221545999)",
+    "Export · replies to 1763221545999"
+  ])("retains unrelated numbers in legacy-looking labels like %s", (label) => {
+    const watch = subscription({ connector: Ids.ConnectorName.make("teams"), label, threadRootId: "1763221545123" })
+    const { title, subtitle } = Facts.watchDescriptor(watch)
+    expect([title, subtitle]).toContain(label)
+    expect(Facts.rowLabel(watch)).toBe(label)
+    expect(Facts.watchContext(0, watch, new Map())).toContain(label)
+    expect(Facts.rowHover(0, watch)).toContain(label)
+  })
+
+  it.each([
+    ["teams", "Replies in Design (root 1763221545123)", "1763221545123"],
+    ["teams", "Replies in Design (root 1763221545123)", "`1763221545123`"],
+    ["teams", "Export dialog · Design", "1763221545123"],
+    ["teams", "Export dialog · Design", "`1763221545123`"],
+    ["slack", "#design · replies to 1763221545.123456", "'1763221545.123456'"],
+    ["slack", "Export dialog · Design", '"1763221545.123456"']
+  ])("recognizes %s root references outside conventional thread phrases", (name, label, token) => {
+    const intent = "Notify me about updates to " + token + " on the export dialog for order `1763221545999`"
+    const watch = subscription({
+      connector: Ids.ConnectorName.make(name), label, intent,
+      ...(label.startsWith("Export") ? { threadRootId: name === "teams" ? "1763221545123" : "1763221545.123456" } : {})
+    })
+    const { title, subtitle } = Facts.watchDescriptor(watch)
+    const closed = { ...watch, state: { _tag: "Cancelled", actor: { _tag: "You" } } } as const
+    const expected = intent.replace(token, "this thread")
+    expect([title, subtitle]).toContain(expected)
+    expect(Facts.watchContext(0, watch, new Map())).toContain(expected)
+    expect(Facts.rowHover(0, closed).split("\n")).toContain(expected)
+    expect(watch.intent).toBe(intent)
+  })
+
+  it.each([
+    ["teams", "Replies in Design (root 1763221545123)", "Teams thread 1763221545123", "Teams thread"],
+    ["teams", "Export dialog · Design", "Teams thread 1763221545123", "Teams thread"],
+    ["slack", "Export dialog · Design", "Slack thread_ts=1763221545.123456", "Slack thread"]
+  ])("omits %s thread references from the displayed purpose only", (name, label, reference, readable) => {
+    const intent = `Wake on replies to ${reference} about OPS-42 and order 1763221545999`
+    const watch = subscription({ connector: Ids.ConnectorName.make(name), label, intent })
+    const { title, subtitle } = Facts.watchDescriptor(watch)
+    const purpose = intent.replace(reference, readable)
+    const closed = { ...watch, state: { _tag: "Cancelled", actor: { _tag: "You" } } } as const
+    for (const text of [[title, subtitle].join(" "), Facts.watchContext(0, watch, new Map()).join(" "), Facts.rowHover(0, closed)]) {
+      expect(text).toContain(purpose)
+      expect(text).not.toContain("17632215451")
+      expect(text).not.toContain("1763221545.")
+    }
+    expect(watch.intent).toBe(intent)
+  })
+
+  it.each([
+    ["slack", "Slack DM W123456", "Slack conversation"],
+    ["slack", "Slack DM D0123456789 · replies to 123.456", "Slack thread"],
+    ["slack", "Slack #C0123456789", "Slack conversation"],
+    ["teams", "Replies in 19:abc@thread.tacv2 (root 12345)", "Teams thread"],
+    ["teams", "Thread for message 12345 in Design", "Thread in Design"],
+    ["teams", "Replies in Design (root 12345)", "Replies in Design"],
+    ["slack", "#design · replies to 123.456", "#design · thread"],
+    ["slack", "#design · thread for message 123.456", "#design · thread"]
+  ])("identifies %s conversations by purpose and location", (name, label, subtitle) => {
+    const watch = subscription({ connector: Ids.ConnectorName.make(name), label, subject: name + ":abcdef", intent: "Review the export dialog" })
+    expect(Facts.watchDescriptor(watch)).toEqual({ title: watch.intent, subtitle, conversation: true })
+    const context = Facts.watchContext(0, watch, new Map())
+    const closed = { ...watch, state: { _tag: "Cancelled", actor: { _tag: "You" } } } as const
+    expect(Facts.rowHover(0, closed)).toBe([watch.intent, subtitle].join("\n"))
+    expect(context).toContain(subtitle)
+    expect(context.join(" ")).not.toContain(label)
+    expect(Facts.rowLabel(watch)).toBe(subtitle)
+    expect(context).not.toContain(watch.subject)
+    expect(Facts.watchDescriptor({ ...watch, intent: "Discuss keyboard navigation" }).title).toBe("Discuss keyboard navigation")
+  })
+
   it("titles changes, including kinds it has no title for yet", () => {
     expect(Facts.changeTitle(change("ack", "through #4"))).toBe("Acknowledged: through #4")
     expect(Facts.changeTitle(change("eventAlerts", "off"))).toBe("Event alerts turned off")

@@ -10,8 +10,9 @@ it.effect("resolves only after consent and discards the raw reference after Desc
   const client = yield* ConnectorTest.makeClient(make({
     setup: (values) => Effect.sync(() => {
       calls.push(values)
-      return { selection: { workspace: "T0000001", owner: "U0000001", conversations: ["C0000001"] },
-        key: "bb".repeat(32), expectedScope, label: "Thread in #fixture" }
+      return { selection: { workspace: "T0000001", owner: "U0000001", conversations: ["C0000001"], thread: "1700000000.000001" },
+        key: "bb".repeat(32), expectedScope, threadRootId: "1700000000.000001",
+        label: values.includeThreadTitle ? "Release · #fixture" : "Thread in #fixture" }
     }),
     read: () => Effect.die("Unexpected acquisition")
   }))
@@ -33,11 +34,18 @@ it.effect("resolves only after consent and discards the raw reference after Desc
   }
   expect(calls).toEqual([])
   expect(yield* describe()).toEqual({ _tag: "Described", subject: `slack:${expectedScope}`,
-    label: "Thread in #fixture", parameters: { selection: `scope-${expectedScope}` } })
+    label: "Thread in #fixture", threadRootId: "1700000000.000001", parameters: { selection: `scope-${expectedScope}` } })
   expect(calls).toEqual([{ ...consent, subject: parameters.selection, scope: "replies" }])
+  expect((yield* configure({ ...consent, messagePreviews: "enabled" }))._tag).toBe("Accepted")
+  const saved = { selection: `scope-${expectedScope}` }
+  expect(yield* client.Describe({ parameters: saved })).toEqual({
+    _tag: "Described", subject: `slack:${expectedScope}`, label: "Release · #fixture",
+    threadRootId: "1700000000.000001", parameters: saved
+  })
+  expect(calls.at(-1)).toEqual({ ...consent, subject: saved.selection, includeThreadTitle: "true" })
   expect((yield* configure({ subscriptionAccess: "disabled" }))._tag).toBe("Accepted")
   expect((yield* describe())._tag).toBe("Invalid")
-  expect(calls).toHaveLength(1)
+  expect(calls).toHaveLength(2)
 }).pipe(Effect.provide(ledgerProcess), Effect.scoped))
 
 it.effect("revoking and re-enabling while a read is pending closes the old watch", () => Effect.gen(function*() {

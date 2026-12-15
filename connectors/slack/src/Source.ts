@@ -25,6 +25,7 @@ export const Request = Schema.Struct({
 const Resolved = Schema.Struct({
   ...Request.fields,
   expectedScope: Token,
+  threadRootId: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^[0-9]{1,20}\.[0-9]{1,10}$/))),
   label: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(256))
 })
 export const MessageContext = Schema.Struct({

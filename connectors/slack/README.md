@@ -142,6 +142,11 @@ update, disabling previews also omits excerpts from unacknowledged backlog lines
 in subsequent wakes and waits. Exangelos 0.1.19 can repeat previously delivered
 summaries until those events are acknowledged.
 
+With previews enabled, a thread subscription label can include up to 80 Unicode
+code points from the visible root message, followed by the conversation name.
+A description uses the conversation and thread reference if the root is
+unavailable or previews are disabled. The host can store subscription labels.
+
 An upgrade preserves the current choice. Existing enabled installations immediately
 share the broader range of visible text for new deliveries. Existing disabled
 or unconfigured installations keep previews off. Changing the setting does

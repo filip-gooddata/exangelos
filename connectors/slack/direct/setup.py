@@ -127,7 +127,7 @@ def previous_epoch_path(directory, secret, portable):
     return directory / ('profile-epoch-' + observation.token(secret, 'profile-epoch-v1', portable) + '.json')
 
 
-def discover(roots, secret, target, scope, directory):
+def discover(roots, secret, target, scope, directory, *, describe_thread=False):
     matches = []
     inventories = {}
     for path in roots.values():
@@ -198,7 +198,7 @@ def discover(roots, secret, target, scope, directory):
     request = dict(selection=selection, key=key, root=str(root), expectedScope=handle)
     if binding:
         request['volumeIdentity'] = binding
-    validate(request)
+    description = validate(request, describe_thread=describe_thread)
     for inspected, expected in inventories.items():
         if expected is None:
             require(not inspected.exists())
@@ -209,10 +209,10 @@ def discover(roots, secret, target, scope, directory):
         with locked(directory):
             require(source.reference_binding(directory, secret, epoch, selection, target.timestamp, parent) == parent)
             require(source.reference_binding(directory, secret, epoch, selection, parent, parent) == parent)
-    return epoch, request, candidate.label
+    return epoch, request, candidate.label, description
 
 
-def reopen(directory, roots, handle, *, pin_only=False):
+def reopen(directory, roots, handle, *, pin_only=False, describe_thread=False):
     path = directory / ('scope-' + handle + '.json')
     try:
         saved = read_json(path)
@@ -245,9 +245,10 @@ def reopen(directory, roots, handle, *, pin_only=False):
         require(source.scope_token(bytes.fromhex(request['key']), request['selection'],
                                    source.directory_epoch(root, request.get('volumeIdentity'))) == handle)
         if not pin_only:
-            validate(request)
+            return validate(request, describe_thread=describe_thread)
+        return '', None
 
-    verify()
+    description = verify()
     if binding is None and sys.platform == 'darwin':
         # Add proof only while both original directory identities still match.
         # The historical device numbers remain inputs to the scope token.
@@ -263,7 +264,7 @@ def reopen(directory, roots, handle, *, pin_only=False):
             raise SetupRejected(24) from None
         if aliases:
             request['volumeIdentity'] = dict(kind='legacy', **aliases)
-            verify()
+            description = verify()
             # The volume-keyed alias keeps equivalent raw references on this subject.
             portable = {part: [pair[0], *epoch[part][1:]] for part, pair in aliases.items()}
             try:
@@ -277,7 +278,7 @@ def reopen(directory, roots, handle, *, pin_only=False):
                 _, canonical = source.subscription_identity(secret, portable, request['selection'])
                 save_json(directory / ('alias-' + canonical + '.json'), handle)
             save_json(path, dict(saved, request=request))
-    return request, label
+    return request, label, description
 
 
 def equivalent_pin(directory, root, secret, request):
@@ -295,7 +296,7 @@ def equivalent_pin(directory, root, secret, request):
         if not (directory / ('scope-' + handle + '.json')).exists():
             return None
     try:
-        existing, _ = reopen(directory, {'selected': root}, handle)
+        existing, _, _ = reopen(directory, {'selected': root}, handle)
     except SetupRejected as error:
         if error.args == (24,):
             return None
@@ -306,7 +307,7 @@ def equivalent_pin(directory, root, secret, request):
 
 def verified_alias(directory, roots, handle, selection):
     require(isinstance(handle, str) and re.fullmatch('[a-f0-9]{64}', handle))
-    candidate, _ = reopen(directory, roots, handle)
+    candidate, _, _ = reopen(directory, roots, handle)
     saved = candidate['selection']
     parent = source.acquire(candidate).get('resolvedThread')
     thread = selection.get('thread')
@@ -322,7 +323,7 @@ def setup(values):
     subject = values.get('subject')
     scope = values.get('scope')
     custom = values.get('cacheRoot', '')
-    if (set(values) - {'subscriptionAccess', 'cacheRoot', 'subject', 'scope', 'pinOnly'}
+    if (set(values) - {'subscriptionAccess', 'cacheRoot', 'subject', 'scope', 'pinOnly', 'includeThreadTitle'}
             or not isinstance(subject, str) or not 1 <= len(subject) <= 4096
             or ('scope' in values and scope not in ('conversation', 'replies'))
             or not isinstance(custom, str) or len(custom) > 4096):
@@ -331,12 +332,16 @@ def setup(values):
     target = None if handle else parse_subject(subject)
     if 'pinOnly' in values and (values['pinOnly'] != 'true' or not handle):
         raise SetupRejected(20)
+    describe_thread = 'includeThreadTitle' in values
+    if describe_thread and (values['includeThreadTitle'] != 'true' or 'pinOnly' in values):
+        raise SetupRejected(20)
     if (handle and scope) or (target and not target.timestamp and scope == 'replies'):
         raise SetupRejected(20)
     roots = locations(custom)
     directory = private_directory()
     if handle:
-        request, label = reopen(directory, roots, handle[1], pin_only='pinOnly' in values)
+        request, label, description = reopen(directory, roots, handle[1], pin_only='pinOnly' in values,
+                                             describe_thread=describe_thread)
     else:
         with locked(directory):
             try:
@@ -348,7 +353,8 @@ def setup(values):
                 with os.fdopen(fd) as stream:
                     secret = json.loads(stream.read(128))
             require(isinstance(secret, str) and re.fullmatch(r'[a-f0-9]{64}', secret))
-        epoch, request, label = discover(roots, bytes.fromhex(secret), target, scope, directory)
+        epoch, request, label, description = discover(roots, bytes.fromhex(secret), target, scope, directory,
+                                                      describe_thread=describe_thread)
         existing = None
         exact_path = directory / ('scope-' + request['expectedScope'] + '.json')
         selection = request['selection']
@@ -386,18 +392,31 @@ def setup(values):
             request = existing
     selection = request['selection']
     require(isinstance(label, str) and len(label) <= 128 and label.isprintable())
-    if 'message' in selection and selection.get('thread'):
+    title, thread_root = description
+    if title:
+        channel = label.removeprefix('Slack ') if label.startswith('Slack #') else label
+        label = f"{title} · {channel}"
+    elif 'message' in selection and selection.get('thread'):
         label = f"{label} · thread for message {selection['message']}"
     elif 'thread' in selection:
         label = f"{label} · replies to {selection['thread']}"
-    return dict(request, label=label)
+    result = dict(request, label=label)
+    if thread_root:
+        result['threadRootId'] = thread_root
+    return result
 
 
-def validate(request):
-    snapshot = source.acquire(request)
+def validate(request, *, describe_thread=False):
+    snapshot = source.acquire(request, describe_thread=describe_thread)
     require(not snapshot.get('threadMismatch'))
     require(len(snapshot['messages']) <= 500)
     require(all(len(message['reactions']) <= 100 for message in snapshot['messages']))
+    selection = request['selection']
+    thread_root = selection.get('thread')
+    if thread_root and 'message' in selection:
+        # A deferred selection initially holds the linked message or an unverified hint.
+        thread_root = snapshot.get('resolvedThread')
+    return snapshot.get('threadTitle', ''), thread_root
 
 
 def main():

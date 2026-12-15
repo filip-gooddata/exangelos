@@ -1,4 +1,4 @@
-import { Cause, Context, DateTime, Deferred, Duration, Effect, Fiber, FiberMap, Layer, Option, Redacted, Ref, Semaphore, Stream } from "effect"
+import { Cause, Context, DateTime, Deferred, Duration, Effect, Fiber, FiberMap, Layer, Option, Redacted, Ref, Schedule, Semaphore, Stream } from "effect"
 import { Catalogue, Ids, Connector, ConnectorRules, Refusal, Settings } from "@exangelos/domain"
 import type { Event } from "@exangelos/domain"
 import { AlertSink } from "../ports/AlertSink.ts"
@@ -22,6 +22,10 @@ export const restartPolicy = {
   failingAfter: 5,
   stableAfter: Duration.minutes(1)
 } as const
+
+const labelRetryStep = Schedule.toStep(Schedule.exponential("1 minute").pipe(
+  Schedule.modifyDelay(({ duration }) => Effect.succeed(Duration.min(duration, Duration.minutes(16))))
+))
 
 /** How long `ready` waits for a starting connector before calling it unavailable. */
 export const startTimeout = Duration.seconds(30)
@@ -79,6 +83,7 @@ export class ConnectorSupervisor extends Context.Service<ConnectorSupervisor, {
   readonly watch: (subscription: Ids.SubscriptionId) => Effect.Effect<void>
   readonly unwatch: (subscription: Ids.SubscriptionId) => Effect.Effect<void>
   readonly rewatch: (subscription: Ids.SubscriptionId) => Effect.Effect<void>
+  readonly watchLabel: (id: Ids.SubscriptionId, stored: string) => { label: string; threadRootId?: string } | undefined
   /** Why the subscription's open Watch stream keeps failing, while it does. */
   readonly observation: (subscription: Ids.SubscriptionId) => Option.Option<Connector.ObservationFailure>
   /** Whether the subscription's open Watch stream delivered an item, with no failure since. */
@@ -316,13 +321,79 @@ export const layerConnectorSupervisor: Layer.Layer<
 
   const subscriptionsOf = (name: Ids.ConnectorName) => subscriptions.list({ connector: name })
 
+  const labelLookups = yield* FiberMap.make<Ids.ConnectorName>()
+  const watchLabels = new Map<Ids.SubscriptionId, {
+    connector: Ids.ConnectorName
+    stored: string
+    current: { label: string; threadRootId?: string }
+  }>()
+
   const closeStreams = (name: Ids.ConnectorName): Effect.Effect<void> =>
-    Effect.flatMap(subscriptionsOf(name), (all) =>
-      Effect.forEach(all, (subscription) => FiberMap.remove(streams, subscription.id), { discard: true }))
+    Effect.gen(function*() {
+      yield* FiberMap.remove(labelLookups, name)
+      for (const [id, entry] of watchLabels) {
+        if (entry.connector === name) watchLabels.delete(id)
+      }
+      yield* Effect.forEach(yield* subscriptionsOf(name), (subscription) => FiberMap.remove(streams, subscription.id), { discard: true })
+    })
 
   const openStreams = (name: Ids.ConnectorName): Effect.Effect<void> =>
-    Effect.flatMap(subscriptions.list({ connector: name, states: ["Active"] }), (active) =>
-      Effect.forEach(active, (subscription) => openStream(subscription.id), { discard: true }))
+    Effect.gen(function*() {
+      const conversations = name === "teams" || name === "slack"
+      const watches = yield* subscriptions.list({ connector: name, states: conversations ? ["Active", "Paused", "Expired"] : ["Active"] })
+      for (const watch of watches) {
+        if (watch.state._tag === "Active") yield* openStream(watch.id)
+      }
+      if (!conversations) return
+      const process = (yield* Ref.get(processes)).get(name)
+      const connector = yield* connectors.find(name)
+      if (!process || Option.isNone(connector) || !ConnectorRules.isAvailable(connector.value)) return
+      const refreshLabels = Effect.gen(function*() {
+        let pending = watches
+        const retries = new Map<Ids.SubscriptionId, { due: number; step: Effect.Success<typeof labelRetryStep> }>()
+        let minute = 0
+        while (true) {
+          const visible = new Set(pending.map(({ id }) => id))
+          for (const [id, entry] of watchLabels) {
+            if (entry.connector === name && !visible.has(id)) watchLabels.delete(id)
+          }
+          for (const id of retries.keys()) {
+            if (!visible.has(id)) retries.delete(id)
+          }
+          yield* Effect.forEach(pending, ({ id, parameters, subject, label }) => Effect.gen(function*() {
+            const cached = watchLabels.get(id)
+            const same = cached?.stored === label
+            const current = same ? cached.current.label : label
+            const fallback = /^(?:Replies in .* \(root \d+\)|Thread for message \d+ in .*)$| · (?:thread for message|replies to) \d+(?:\.\d+)?$/.test(current)
+            if (same && !fallback && (!cached.current.threadRootId || current.includes(" · "))) {
+              retries.delete(id)
+              return
+            }
+            const retry = retries.get(id)
+            if (retry && retry.due > minute) return
+            const step = retry?.step ?? (yield* labelRetryStep)
+            const [, delay] = yield* step(minute * 60_000, undefined).pipe(Effect.orDie)
+            retries.set(id, { due: minute + Duration.toMinutes(delay), step })
+            yield* process.describe(parameters).pipe(
+              Effect.timeout("30 seconds"),
+              Effect.tap((answer) => Effect.sync(() => {
+                if (answer._tag !== "Described" || answer.subject !== subject || !answer.label.trim()) return
+                const current = {
+                  label: answer.label,
+                  ...(answer.threadRootId === undefined ? {} : { threadRootId: answer.threadRootId })
+                }
+                watchLabels.set(id, { connector: name, stored: label, current })
+              })),
+              Effect.ignore
+            )
+          }), { concurrency: 2, discard: true })
+          yield* Effect.sleep("1 minute")
+          minute++
+          pending = yield* subscriptions.list({ connector: name, states: ["Active", "Paused", "Expired"] })
+        }
+      })
+      yield* FiberMap.run(labelLookups, name, refreshLabels, { onlyIfMissing: true })
+    })
 
   /** Applies a stream's rejection only while its process and configuration are still current. */
   const rejectCredentials = (name: Ids.ConnectorName, process: ConnectorProcess, configured: number, reason: string) =>
@@ -843,6 +914,10 @@ export const layerConnectorSupervisor: Layer.Layer<
     watch: openStream,
     unwatch,
     rewatch,
+    watchLabel: (id, stored) => {
+      const label = watchLabels.get(id)
+      return label?.stored === stored ? label.current : undefined
+    },
     observation,
     reading: (subscription) => readSince.has(subscription),
     settingsChanged: Effect.asVoid(Effect.forkIn(refreshes.withPermit(refresh), scope)),

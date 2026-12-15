@@ -34,7 +34,7 @@ export const make = <R>(source: Source<R>) => Connector.make({
   configuration: [
     Catalogue.choice("subscriptionAccess", { label: "Allow reading persisted Slack cache data and sharing conversation labels, message timestamps, links and available senders with the host, even after logout or access changes (sign-in unverified)", choices: ["persisted-cache", "disabled"], required: false }),
     Catalogue.choice("notificationLog", { label: "Read new Slack Desktop notification records from the selected profile to detect arrivals and check the selected cache for complete details", choices: ["disabled", "enabled"], required: false }),
-    Catalogue.choice("messagePreviews", { label: "Share short visible excerpts, including filenames, which may contain confidential text, from selected messages in new message, reply and edit events, including wakes, stored event history, desktop alerts and debug payload logs", choices: ["disabled", "enabled"], required: false }),
+    Catalogue.choice("messagePreviews", { label: "Share potentially confidential visible excerpts in thread subscription labels and in new message, reply and edit events, including filenames, wakes, stored event history, desktop alerts and debug payload logs", choices: ["disabled", "enabled"], required: false }),
     Catalogue.text("cacheRoot", { label: "Optional absolute IndexedDB folder for a custom Slack installation", required: false }),
     Catalogue.text("subscriptionCacheRoot", { label: "Optional subscription cache folder override (takes precedence over cacheRoot)", required: false }),
     Catalogue.text("pollIntervalMs", { label: "Poll interval in milliseconds (staleness is unbounded)", required: false })
@@ -49,15 +49,16 @@ export const make = <R>(source: Source<R>) => Connector.make({
       if (!subject.length || subject.length > 2048) {
         return yield* new Connector.ParametersInvalid({ reason: "Use a Slack conversation ID or message reference" })
       }
-      const { label, ...request } = yield* source.setup({
+      const { label, threadRootId, ...request } = yield* source.setup({
         subscriptionAccess: "persisted-cache", subject, ...(pinOnly && { pinOnly: "true" }),
+        ...(!pinOnly && configuration.includePreview && { includeThreadTitle: "true" }),
         ...(scope !== undefined && { scope }), ...(configuration.cacheRoot && { cacheRoot: configuration.cacheRoot })
       })
       if (pin.test(subject) && subject !== `scope-${request.expectedScope}`) {
         return yield* new Connector.ParametersInvalid({ reason: retired })
       }
       if ((yield* Ref.get(configured)) !== configuration) return yield* new Connector.ParametersInvalid({ reason: authorize })
-      return { request, label }
+      return { request, label, threadRootId }
     })
     return {
       icon: Effect.promise((signal) => localAppIcon(["com.tinyspeck.slackmacgap"], Connector.maxIconBytes, signal)),
@@ -83,10 +84,13 @@ export const make = <R>(source: Source<R>) => Connector.make({
       describe: ({ selection, scope }) => Effect.gen(function*() {
         const configuration = yield* Ref.get(configured)
         if (!configuration) return yield* new Connector.ParametersInvalid({ reason: authorize })
-        const { request, label } = yield* resolve(configuration, selection, scope).pipe(
+        const { request, label, threadRootId } = yield* resolve(configuration, selection, scope).pipe(
           Effect.mapError((error) => new Connector.ParametersInvalid({ reason: error.reason }))
         )
-        return { subject: `slack:${request.expectedScope}`, label, parameters: { selection: `scope-${request.expectedScope}` } }
+        return {
+          subject: `slack:${request.expectedScope}`, label, ...(threadRootId && { threadRootId }),
+          parameters: { selection: `scope-${request.expectedScope}` }
+        }
       }),
       watch: ({ parameters, cursor, eventTypes, createdAt }) => Stream.unwrap(Effect.gen(function*() {
         const configuration = yield* Ref.get(configured)
