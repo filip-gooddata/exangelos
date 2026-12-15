@@ -101,7 +101,8 @@ with tempfile.TemporaryDirectory(prefix='teams-release-build-') as temporary:
     metadata.update(archive=str(archive), sha256=hashlib.sha256(archive.read_bytes()).hexdigest())
     (evidence / 'revisions.json').write_text(json.dumps(metadata, indent=2))
     manifest = json.loads((build / 'connectors/teams/connector.json').read_text())
-    [official] = json.loads((archive.parent / 'official-connectors.json').read_text())
+    listing = json.loads((archive.parent / 'official-connectors.json').read_text())
+    [official] = listing['connectors'] if isinstance(listing, dict) else listing
     if (archive.parent / 'SHA256SUMS').read_text() != f"{metadata['sha256']}  {archive.name}\n":
         raise RuntimeError('Archive checksum mismatch')
     if official['name'] != 'teams' or official['version'] != manifest['version']:

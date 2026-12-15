@@ -245,6 +245,7 @@ try {
     assert.deepEqual(yield* take(c, conversation, channelCursor, 2), replay)
     yield* quiet(c, conversation, next)
     yield* consent(c, true)
+    yield* quiet(c, conversation, next)
     const batch = yield* take(c, conversation, previewCursor, 2)
     for (const item of batch) {
       assert(item._tag === "Event")
@@ -257,7 +258,16 @@ try {
     }
     assert.deepEqual(yield* take(c, conversation, previewCursor, 2), batch)
     yield* consent(c)
-    yield* c.watch(request(conversation, previewCursor)).pipe(Stream.runDrain, Effect.flip)
+    const redacted = yield* take(c, conversation, previewCursor, 2)
+    const originalEnd = batch.at(-1)
+    const retryEnd = redacted.at(-1)
+    assert(originalEnd?._tag === "Event" && originalEnd.cursor)
+    assert(retryEnd?._tag === "Event" && retryEnd.cursor === originalEnd.cursor)
+    for (const item of redacted) {
+      assert(item._tag === "Event")
+      assert(!Object.hasOwn(item.event.payload as object, "preview"))
+      assert(!item.event.summary.includes(safeExcerpt))
+    }
   }))
   rows[0]!.content = "Updated fixture message"
   rows[0]!.properties.emotions.push({ key: "like", users: [{ mri: "synthetic-reactor" }] })

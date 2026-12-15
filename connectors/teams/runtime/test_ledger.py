@@ -166,17 +166,28 @@ class LedgerTests(unittest.TestCase):
         self.assertNotIn('preview', reaction['payload'])
         self.assertNotIn('quoted excerpt', reaction['summary'])
         self.assertEqual(call([message(1, preview='other')], first), result)
+        redacted = call([], first, previews=False)
+        self.assertNotIn('quoted excerpt', json.dumps(redacted))
+        self.assertNotIn('preview', redacted['events'][0]['payload'])
+        self.assertEqual(redacted['cursor'], result['cursor'])
+        self.assertEqual([e['dedupeKey'] for e in redacted['events']],
+                         [e['dedupeKey'] for e in result['events']])
+        self.assertEqual(call([], first), result)
         for cursor in (first, result['cursor']):
-            with self.assertRaises(ledger.ObservationGap):
-                call([message(1)], cursor, previews=False)
             with self.assertRaises(ledger.ObservationGap):
                 call([message(1)], cursor, scope='other account')
         quiet = call([message(1)], previews=False)['cursor']
         with self.assertRaises(ledger.ObservationGap):
             call([edited], quiet, previews=False)
-        with self.assertRaises(ledger.ObservationGap):
-            call([edited], quiet)
-        plain = call([message(1, 'edit')], quiet, previews=False)
+        self.assertEqual(call([message(1, preview='old')], quiet), {'events': [], 'cursor': quiet})
+        enabled = call([edited], quiet)
+        self.assertEqual(enabled['events'][0]['payload']['preview'], 'quoted excerpt')
+        current = {k: v for k, v in edited.items() if k != 'preview'}
+        self.assertEqual(call([current], enabled['cursor'], previews=False),
+                         {'events': [], 'cursor': enabled['cursor']})
+        plain = call([dict(current, body=token('edit again'))], enabled['cursor'], previews=False)
+        self.assertEqual([e['type'] for e in plain['events']], ['message.edited'])
+        self.assertEqual(call([edited], enabled['cursor']), plain)
         self.assertNotIn('preview', plain['events'][0]['payload'])
         with sqlite3.connect(self.path) as db:
             self.assertTrue(all('preview' not in row[0] for row in db.execute('SELECT metadata FROM versions')))
