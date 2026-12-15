@@ -1,0 +1,29 @@
+apps/tray/src/view/Model.ts
+  s_9d86ef5f40bc92::t_3ea24d0ca97815 96,269-272,354-355
+apps/tray/test/PanelView.test.ts
+  s_9d86ef5f40bc92::t_cd2888037ca41d 2,17-31
+connectors/jira/src/JiraClient.ts
+  s_9d86ef5f40bc92::t_29d6d1de198a95 136-144,201,297
+connectors/jira/test/connector.test.ts
+  s_9d86ef5f40bc92::t_451a8beb9ce04f 158-172
+connectors/jira/test/stubJira.ts
+  s_9d86ef5f40bc92::t_e200c814762d5f 10,38
+packages/application/test/connectors/management.test.ts
+  s_9d86ef5f40bc92::t_838665b3ac656a 167,190
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "066dd259bfe869fe2e9bf025eda7136f33e730c0",
+  "prompts": {},
+  "sessions": {
+    "s_9d86ef5f40bc92": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27592-40ae-7090-847e-e973d96aa1b1",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    }
+  }
+}
