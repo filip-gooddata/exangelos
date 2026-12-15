@@ -1,0 +1,19 @@
+apps/daemon/test/LocalApiControl.test.ts
+  s_a9ed4784a91b79::t_a1103856d6bc86 297-330,332-345
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b56122ab7dc5ac155e2f1d486eb607a962eefba6",
+  "prompts": {},
+  "sessions": {
+    "s_a9ed4784a91b79": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d0dcce29-cc3c-4461-8651-1780f6ad84c5",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    }
+  }
+}
