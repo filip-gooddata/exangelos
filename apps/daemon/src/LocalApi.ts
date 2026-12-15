@@ -217,7 +217,13 @@ const changes = (targets: ReadonlyArray<Session.Target>, stopping: Effect.Effect
       Stream.changes,
       Stream.switchMap(Option.match({
         onNone: () => Stream.never,
-        onSome: (at) => Stream.fromEffect(Effect.flatMap(DateTime.now, (now) => Effect.sleep(Duration.max(DateTime.distance(now, at), Duration.zero))))
+        onSome: (at) => Stream.fromEffect(Effect.gen(function*() {
+          while (true) {
+            const now = yield* DateTime.now
+            if (DateTime.isGreaterThanOrEqualTo(now, at)) return
+            yield* Effect.sleep(DateTime.distance(now, at))
+          }
+        }))
       }))
     )
     const later = Stream.merge(changed, due).pipe(
