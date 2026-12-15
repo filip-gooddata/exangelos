@@ -1,0 +1,143 @@
+apps/cli/src/commands/Output.ts
+  s_260c56c859b299::t_097e987f4ad8ec 119
+apps/cli/src/render/Text.ts
+  s_260c56c859b299::t_5a0a471c2e503f 174
+apps/daemon/src/ContractErrors.ts
+  s_260c56c859b299::t_f112a77c9c29d2 84
+apps/tray/src/state/Panel.ts
+  s_260c56c859b299::t_f9c8c5e2d6415c 101
+apps/tray/src/view/Connectors.ts
+  s_260c56c859b299::t_bf4598d6825af2 25-28,35,60-61,285-287
+apps/tray/src/view/Facts.ts
+  s_260c56c859b299::t_5ef1da739974cc 113,142-148,274-290,292-355,420-423,432,620
+apps/tray/src/view/Main.css
+  s_260c56c859b299::t_bc9a37035e61b7 360-367,446-447,456
+apps/tray/src/view/MainGraph.ts
+  s_260c56c859b299::t_b546944faf5e33 112-114,138,280-286,294-295,297,309-312,324
+apps/tray/src/view/Model.ts
+  s_260c56c859b299::t_72b6526273a1c7 96,269-272,354-355
+apps/tray/test/Connectors.test.ts
+  s_260c56c859b299::t_c95d9d596befd7 55-83
+apps/tray/test/Facts.test.ts
+  s_260c56c859b299::t_de950acad86b2e 3,17-110
+apps/tray/test/Panel.test.ts
+  s_260c56c859b299::t_0a46b8b6ad0ec1 91-101
+apps/tray/test/PanelView.test.ts
+  s_260c56c859b299::t_1bb8acd6752a3e 2,17-31,94-125,178-179
+connectors/jira/README.md
+  s_260c56c859b299::t_4107656076295d 24-25
+connectors/jira/connector.json
+  s_260c56c859b299::t_d814fb4ddd01f3 3
+connectors/jira/src/JiraClient.ts
+  s_260c56c859b299::t_8119df2833b384 136-144,146-147,195-199,201,292-295,297,320-322
+connectors/jira/src/JiraConnector.ts
+  s_260c56c859b299::t_4fd5c9f4aa6fd4 64-76,91
+connectors/jira/src/JiraError.ts
+  s_260c56c859b299::t_ddd34c9ae0d4a7 30-33,36-37
+connectors/jira/test/connector.test.ts
+  s_260c56c859b299::t_b1650b57bece75 27,154,158-196,282-284,299-302,307,561
+connectors/jira/test/stubJira.ts
+  s_260c56c859b299::t_931b7246a55b1b 4,10,20-24,31-35,38,64
+connectors/slack/README.md
+  s_260c56c859b299::t_7fe4135d33f719 145-149
+connectors/slack/connector.json
+  s_260c56c859b299::t_26ccbdd2e09ad2 3
+connectors/slack/direct/observation.py
+  s_260c56c859b299::t_3bb146900527b5 281-292
+connectors/slack/direct/setup.py
+  s_260c56c859b299::t_11ef5b7be4f64e 130,201,212,215,248-249,251,267,281,299,310,326,335-337,343-344,356-357,395-399,403-406,409-410,414-419
+connectors/slack/direct/source.py
+  s_260c56c859b299::t_bb531832730cee 55,191-194,196
+connectors/slack/direct/test_setup.py
+  s_260c56c859b299::t_ba5434fc232b73 21-24,61-62,99-120,209,221,226-228,239-248,269,278,289,372,383,413,487
+connectors/slack/src/Slack.ts
+  s_260c56c859b299::t_3146492183fcd6 37,52,54,61,87,90-93
+connectors/slack/src/Source.ts
+  s_260c56c859b299::t_cbd90d263df24a 28
+connectors/slack/test/Setup.test.ts
+  s_260c56c859b299::t_11fccca0019785 13-15,37,39-45,48
+connectors/teams/README.md
+  s_260c56c859b299::t_1f073b2dd0b01c 35-36
+connectors/teams/connector.json
+  s_260c56c859b299::t_12057c42d2027d 3
+connectors/teams/runtime/bridge.py
+  s_260c56c859b299::t_2494b438e4d3c9 224,255,266,274-275,338,395-398,475-476,478-480,532,535-539,563-564,569-570,574-576,580-586
+connectors/teams/runtime/test_portable.py
+  s_260c56c859b299::t_7d08cb7d7a0987 220-225,234-238,308,363-390
+connectors/teams/src/Source.ts
+  s_260c56c859b299::t_a4cea1928b627b 10,21
+connectors/teams/src/Teams.ts
+  s_260c56c859b299::t_f60c010af6a831 34,68-72,77-80
+connectors/teams/test/Teams.test.ts
+  s_260c56c859b299::t_bf523930489fb3 30-33,53-58
+connectors/teams/validation/native_cache.py
+  s_260c56c859b299::t_27eb023ba06134 296,304-309,323-329
+docs/spec.md
+  s_260c56c859b299::t_6118277301b57c 323
+packages/application/src/connectors/ConnectorSupervisor.ts
+  s_66459919364f0b::t_e3d317cdff44a3 1,26-29,89,145,329,336-342,344-350,353-408,570-591,617,620,757,876-877,927-930,934
+packages/application/src/connectors/layerConnectorAccess.ts
+  s_260c56c859b299::t_c32e5dfd099a30 308-309,315
+packages/application/src/connectors/management.ts
+  s_260c56c859b299::t_8bc76d960f5759 36,227
+packages/application/src/ports/ConnectorRuntime.ts
+  s_260c56c859b299::t_8ea16ec0c9f861 21-25,30
+packages/application/src/seam/ConnectorAccess.ts
+  s_260c56c859b299::t_3b93506116fd4a 10,50
+packages/application/src/subscriptions/useCases/read.ts
+  s_260c56c859b299::t_72739e6804bf13 11-16,27-29,33-34,39
+packages/application/src/subscriptions/useCases/subscribe.ts
+  s_260c56c859b299::t_d450862551db32 63
+packages/application/src/subscriptions/useCases/update.ts
+  s_260c56c859b299::t_906a3951d59130 43,56-58
+packages/application/src/testing/ConnectorAccessFake.ts
+  s_260c56c859b299::t_cc5cd9a41a5300 56
+packages/application/test/connectors/management.test.ts
+  s_260c56c859b299::t_3a7463cc2b71ca 158-238
+packages/application/test/connectors/supervision.test.ts
+  s_260c56c859b299::t_44e7bf9eb32d66 45-122
+packages/application/test/subscriptions/useCases/useCases.test.ts
+  s_260c56c859b299::t_1ec4ccde7de96c 400-438
+packages/connector-sdk/src/Connector.ts
+  s_260c56c859b299::t_5d9277e5535f60 10-14,97,186-192,207-208
+packages/connector-sdk/test/Connector.test.ts
+  s_260c56c859b299::t_f4baaf01914e35 73,75,123-125,140
+packages/contracts/src/ConnectorProtocol.ts
+  s_260c56c859b299::t_8b679427947b61 16-20,30
+packages/contracts/src/DaemonContract.ts
+  s_260c56c859b299::t_41c99cd9d332af 90
+packages/domain/src/Connector.ts
+  s_260c56c859b299::t_e703e60c5d34ba 22-26
+packages/domain/src/ConnectorRules.ts
+  s_260c56c859b299::t_737df54ff2c5a0 12,71-72
+packages/domain/src/Lifecycle.ts
+  s_260c56c859b299::t_e02d3e6187c8ce 22,45
+packages/domain/src/Subscribe.ts
+  s_260c56c859b299::t_2f61b1651ae1e5 79,112
+packages/domain/src/Subscription.ts
+  s_260c56c859b299::t_da7957787391f6 36
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "eab68a8ab51a459f6147edec7efbf7515a09eb6b",
+  "prompts": {},
+  "sessions": {
+    "s_260c56c859b299": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "2dd43c50-9cd4-4f27-beb5-3f90a4ecadd9",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    },
+    "s_66459919364f0b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "09f943cb-1924-4781-8685-e1677111770f",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    }
+  }
+}
