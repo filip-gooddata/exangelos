@@ -2,6 +2,8 @@ import { Console, Duration, Effect, Option, Path, Redacted, Ref, Schema } from "
 import { Argument, Command, Flag, Prompt } from "effect/cli"
 import { DaemonContract, WakeText } from "@exangelos/contracts"
 import { CommandHarness, Connector, Session, Settings, Subscription } from "@exangelos/domain"
+import { Token } from "@exangelos/local-api"
+import { Paths } from "@exangelos/paths"
 import * as Text from "../render/Text.ts"
 import { Connection } from "./Connection.ts"
 import * as Input from "./Input.ts"
@@ -234,7 +236,25 @@ export const connectorCommands = [importConnector, enable, disable, remove, upda
 
 const SettingsJson = Schema.toCodecJson(Settings.Settings)
 
-const setPath = (encoded: unknown, path: ReadonlyArray<string>, value: string): Effect.Effect<unknown, Input.InputInvalid> => {
+const unsettable: Readonly<Record<string, { readonly reset: string; readonly parse: (value: string) => unknown }>> = {
+  localApiPort: { reset: "off", parse: (value) => value.trim() === "" ? value : Number(value) },
+  localApiOrigins: {
+    reset: "default",
+    parse: (value) => value.split(",").map((origin) => origin.trim()).filter((origin) => origin !== "")
+  },
+  localApiControl: { reset: "off", parse: (value) => value === "true" ? true : value === "false" ? false : value },
+  localApiControlOrigins: {
+    reset: "default",
+    parse: (value) => value.split(",").map((origin) => origin.trim()).filter((origin) => origin !== "")
+  }
+}
+
+const setPath = (
+  encoded: unknown,
+  path: ReadonlyArray<string>,
+  value: string,
+  topLevel = true
+): Effect.Effect<unknown, Input.InputInvalid> => {
   const [head, ...rest] = path
   const unknownKey = new Input.InputInvalid({
     message: `There is no setting ${path.join(".")}. Run \`${command} settings\` to see the setting names.`
@@ -243,8 +263,13 @@ const setPath = (encoded: unknown, path: ReadonlyArray<string>, value: string): 
   const current: Record<string, unknown> = { ...encoded }
   if (rest.length > 0) {
     return Object.hasOwn(current, head)
-      ? Effect.map(setPath(current[head], rest, value), (inner) => ({ ...current, [head]: inner }))
+      ? Effect.map(setPath(current[head], rest, value, false), (inner) => ({ ...current, [head]: inner }))
       : Effect.fail(unknownKey)
+  }
+  const own = topLevel && Object.hasOwn(unsettable, head) ? unsettable[head] : undefined
+  if (own !== undefined) {
+    const { [head]: _, ...without } = current
+    return Effect.succeed(value === own.reset ? without : { ...current, [head]: own.parse(value) })
   }
   const existing = current[head]
   if (typeof existing === "boolean") return Effect.succeed({ ...current, [head]: value === "true" ? true : value === "false" ? false : value })
@@ -273,7 +298,7 @@ const settingsSet = Command.make(
         const settings = yield* Schema.decodeUnknownEffect(SettingsJson)(encoded).pipe(
           Effect.mapError(() =>
             new Input.InputInvalid({
-              message: "A value does not fit its setting. Durations take a form like \"24 hours\", counts a whole number, eventAlerts true or false, logLevel one of error, warn, info, debug, trace."
+              message: "A value does not fit its setting. Durations take a form like \"24 hours\", counts a whole number, eventAlerts true or false, logLevel one of error, warn, info, debug, trace, localApiPort a port from 1 to 65535 or off, localApiOrigins and localApiControlOrigins origins such as http://localhost:5173 separated by commas, or default, localApiControl true or off."
             })
           )
         )
@@ -282,6 +307,60 @@ const settingsSet = Command.make(
       yield* respond(work, { schema: Settings.Settings, text: Text.settings })
     })
 ).pipe(Command.withDescription("Change settings, each as key=value, for example limits.backlogCount=30"))
+
+const LocalApiAccess = Schema.Struct({
+  enabled: Schema.Boolean,
+  url: Schema.optionalKey(Schema.String),
+  origins: Schema.optionalKey(Schema.Array(Schema.String)),
+  token: Schema.optionalKey(Schema.String),
+  controlEnabled: Schema.optionalKey(Schema.Boolean),
+  controlOrigins: Schema.optionalKey(Schema.Array(Schema.String)),
+  controlToken: Schema.optionalKey(Schema.String)
+})
+
+const localApi = Command.make("local-api", {
+  control: Flag.Boolean("control").pipe(
+    Flag.withDefault(false),
+    Flag.withDescription("Show the control token instead of the read token: it pauses, resumes and cancels, so keep it in the desktop app only")
+  )
+}, ({ control }) =>
+  Effect.gen(function*() {
+    const client = yield* Connection
+    const paths = yield* Paths.Paths
+    const stored = (kind: Token.Kind) =>
+      Token.read(paths.localApiTokenFile, kind).pipe(
+        Effect.provide(Token.system(process.platform)),
+        Effect.orElseSucceed(() => Option.none<string>())
+      )
+    const work = Effect.gen(function*() {
+      const settings = yield* client.GetSettings()
+      if (settings.localApiPort === undefined) return { enabled: false } as const
+      const url = `http://127.0.0.1:${settings.localApiPort}`
+      if (control) {
+        const controlEnabled = settings.localApiControl === true
+        const token = controlEnabled ? yield* stored("control") : Option.none<string>()
+        return {
+          enabled: true,
+          url,
+          controlEnabled,
+          ...(controlEnabled ? { controlOrigins: settings.localApiControlOrigins ?? Settings.defaultLocalApiControlOrigins } : {}),
+          ...Option.match(token, { onNone: () => ({}), onSome: (value) => ({ controlToken: value }) })
+        } as const
+      }
+      const token = yield* stored("read")
+      return {
+        enabled: true,
+        url,
+        origins: settings.localApiOrigins ?? Settings.defaultLocalApiOrigins,
+        ...Option.match(token, { onNone: () => ({}), onSome: (value) => ({ token: value }) })
+      } as const
+    })
+    yield* respond(work, { schema: LocalApiAccess, text: Text.localApi })
+  })).pipe(
+  Command.withDescription(
+    "Show the address, the allowed origins and the token of the local HTTP API, which serves a session's subscriptions to a browser app on this machine"
+  )
+)
 
 const harnessName = (name: string) =>
   Schema.is(Session.HarnessName)(name)
@@ -340,7 +419,7 @@ const settings = Command.make("settings", {}, () =>
     yield* respond(client.GetSettings(), { schema: Settings.Settings, text: Text.settings })
   })).pipe(
     Command.withDescription("Show the settings"),
-    Command.withSubcommands([settingsSet, harness])
+    Command.withSubcommands([settingsSet, localApi, harness])
   )
 
 const serviceStatus = Command.make("status", {}, () =>

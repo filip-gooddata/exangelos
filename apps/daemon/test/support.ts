@@ -7,9 +7,12 @@ import { BunServices } from "@effect/platform-bun"
 import { ConfigProvider, Context, Duration, Effect, Exit, Layer, Option, Schedule, Scope } from "effect"
 import { DaemonClient } from "@exangelos/daemon-client"
 import type { Limits, Session } from "@exangelos/domain"
+import { memoryKeychain } from "@exangelos/local-api/testing"
 import { Paths } from "@exangelos/paths"
 import { Daemon } from "@exangelos/daemon"
 import { fakes } from "@exangelos/daemon/testing"
+
+export const credentials = memoryKeychain()
 
 export const run = promisify(execFile)
 
@@ -50,14 +53,14 @@ export interface Running {
 
 export const start = (
   dir: string,
-  options: Partial<Choices> & { readonly officialConnectors?: ReadonlyArray<unknown>; readonly releaseUrl?: string } = {}
+  options: Partial<Choices> & { readonly officialConnectors?: ReadonlyArray<unknown>; readonly releaseUrl?: string; readonly subscriptionLoops?: boolean; readonly credentials?: typeof credentials } = {}
 ): Effect.Effect<Running, never, Scope.Scope> =>
   Effect.gen(function*() {
     const paths = Paths.layer.pipe(
       Layer.provide(ConfigProvider.layer(ConfigProvider.fromEnvRecord({ EXANGELOS_HOME: dir }))),
       Layer.orDie
     )
-    const platform = Layer.mergeAll(BunServices.layer, paths)
+    const platform = Layer.mergeAll(BunServices.layer, paths, options.credentials ?? credentials)
     const { socketPath } = yield* Effect.provide(Paths.Paths, paths)
     const daemon = Daemon.layer({
       ...fakes,

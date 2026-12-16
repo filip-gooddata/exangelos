@@ -39,4 +39,5 @@ export class SubscriptionIntake extends Context.Service<SubscriptionIntake, {
    * nothing new.
    */
   readonly observationRecovered: (subscription: Ids.SubscriptionId) => Effect.Effect<void>
+  readonly observationClosed: (subscription: Ids.SubscriptionId) => Effect.Effect<void>
 }>()("@exangelos/application/SubscriptionIntake") {}

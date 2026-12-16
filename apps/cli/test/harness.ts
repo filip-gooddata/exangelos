@@ -1,6 +1,6 @@
 /// <reference types="bun" />
 import * as fs from "node:fs"
-import { DateTime, type Duration, Effect, Exit, FileSystem, Layer, Path, Ref, Stdio, Stream, Terminal } from "effect"
+import { DateTime, type Duration, Effect, Exit, FileSystem, Layer, Path, PlatformError, Ref, Stdio, Stream, Terminal } from "effect"
 import { Command } from "effect/cli"
 import { ChildProcessSpawner } from "effect/process"
 import { type Rpc, type RpcGroup, RpcServer, RpcTest } from "effect/rpc"
@@ -8,6 +8,7 @@ import { TestConsole } from "effect/testing"
 import { DaemonContract, SessionHeaders } from "@exangelos/contracts"
 import { Catalogue, Ids, Connector, Subscription } from "@exangelos/domain"
 import { DaemonClient, DaemonServer, Reconnect } from "@exangelos/daemon-client"
+import { memoryKeychain } from "@exangelos/local-api/testing"
 import { Paths } from "@exangelos/paths"
 import * as Connection from "../src/commands/Connection.ts"
 import * as Root from "../src/commands/Root.ts"
@@ -157,6 +158,8 @@ export const run = (
       readonly env?: Readonly<Record<string, string | undefined>>
       readonly serve?: boolean
     }
+    readonly localApiToken?: string
+    readonly localApiControlToken?: string
     readonly commandOutput?: string
     readonly patience?: Duration.Duration
     readonly daemonAlive?: Effect.Effect<boolean>
@@ -195,12 +198,18 @@ export const run = (
       : DaemonClient.layer({ path: socket.path, session: SessionHeaders.detect(socket.env ?? {}) })
     const environment = Layer.mergeAll(
       FileSystem.layerNoop({
-        readFileString: (path) => Effect.sync(() => fs.readFileSync(path, "utf8"))
+        realPath: (path) => Effect.sync(() => fs.realpathSync(path)),
+        readFileString: (path) => Effect.sync(() => fs.readFileSync(path, "utf8")),
+        stat: (path) =>
+          fs.existsSync(path)
+            ? Effect.succeed({ mode: fs.statSync(path).mode } as FileSystem.File.Info)
+            : Effect.fail(PlatformError.systemError({ _tag: "NotFound", module: "FileSystem", method: "stat", pathOrDescriptor: path }))
       }),
       Path.layer,
       Stdio.layerTest({}),
       Layer.succeed(Terminal.Terminal, terminal),
       Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, spawner(options.commandOutput ?? "", ran)),
+      memoryKeychain(options.localApiToken, false, options.localApiControlToken),
       Connection.layer(client),
       Paths.layer
     )

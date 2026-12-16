@@ -1,4 +1,4 @@
-import { Cause, Context, DateTime, Deferred, Duration, Effect, Fiber, FiberMap, Layer, Option, Redacted, Ref, Schedule, Semaphore, Stream } from "effect"
+import { Cause, Context, DateTime, Deferred, Duration, Effect, Fiber, FiberMap, Layer, Option, PubSub, Redacted, Ref, Schedule, type Scope, Semaphore, Stream } from "effect"
 import { Catalogue, Ids, Connector, ConnectorRules, Refusal, Settings } from "@exangelos/domain"
 import type { Event } from "@exangelos/domain"
 import { AlertSink } from "../ports/AlertSink.ts"
@@ -80,6 +80,9 @@ export class ConnectorSupervisor extends Context.Service<ConnectorSupervisor, {
   readonly ready: (name: Ids.ConnectorName) => Effect.Effect<ConnectorProcess, Refusal.ConnectorUnavailable>
   /** The connector's status with the logo its latest process served, kept while it is down. */
   readonly status: (connector: Connector.Connector) => Connector.Status
+  /** The same cached artwork as `status`, without the connector's other metadata. */
+  readonly icon: (name: Ids.ConnectorName) => Connector.Icon | undefined
+  readonly listenForDisplayChanges: Effect.Effect<Effect.Effect<void>, never, Scope.Scope>
   readonly watch: (subscription: Ids.SubscriptionId) => Effect.Effect<void>
   readonly unwatch: (subscription: Ids.SubscriptionId) => Effect.Effect<void>
   readonly rewatch: (subscription: Ids.SubscriptionId) => Effect.Effect<void>
@@ -162,9 +165,19 @@ export const layerConnectorSupervisor: Layer.Layer<
     Option.map(Option.fromUndefinedOr(observationFailures.get(id)), ({ category, reason, since }) => ({ category, reason, since }))
   /** The logo each connector's latest process served. A new process replaces it; a removal drops it. */
   const icons = new Map<Ids.ConnectorName, Connector.Icon>()
+  const displayChanges = yield* PubSub.sliding<void>(1)
+  const displayChanged = Effect.asVoid(PubSub.publish(displayChanges, undefined))
+  const icon = (name: Ids.ConnectorName) => icons.get(name)
+  const setIcon = (name: Ids.ConnectorName, next: Connector.Icon | undefined) => Effect.suspend(() => {
+    const previous = icon(name)
+    if (previous?.mediaType === next?.mediaType && previous?.data === next?.data) return Effect.void
+    if (next === undefined) icons.delete(name)
+    else icons.set(name, next)
+    return displayChanged
+  }).pipe(Effect.uninterruptible)
   const status = (connector: Connector.Connector): Connector.Status => {
-    const icon = icons.get(connector.name)
-    const shown: Connector.Status = icon === undefined ? connector : { ...connector, icon }
+    const artwork = icon(connector.name)
+    const shown: Connector.Status = artwork === undefined ? connector : { ...connector, icon: artwork }
     const failures = Array.from(observationFailures.values()).filter((failure) => failure.name === connector.name)
     if (failures.length === 0) return shown
     return {
@@ -332,7 +345,7 @@ export const layerConnectorSupervisor: Layer.Layer<
     Effect.gen(function*() {
       yield* FiberMap.remove(labelLookups, name)
       for (const [id, entry] of watchLabels) {
-        if (entry.connector === name) watchLabels.delete(id)
+        if (entry.connector === name && watchLabels.delete(id)) yield* displayChanged
       }
       yield* Effect.forEach(yield* subscriptionsOf(name), (subscription) => FiberMap.remove(streams, subscription.id), { discard: true })
     })
@@ -355,7 +368,7 @@ export const layerConnectorSupervisor: Layer.Layer<
         while (true) {
           const visible = new Set(pending.map(({ id }) => id))
           for (const [id, entry] of watchLabels) {
-            if (entry.connector === name && !visible.has(id)) watchLabels.delete(id)
+            if (entry.connector === name && !visible.has(id) && watchLabels.delete(id)) yield* displayChanged
           }
           for (const id of retries.keys()) {
             if (!visible.has(id)) retries.delete(id)
@@ -376,14 +389,17 @@ export const layerConnectorSupervisor: Layer.Layer<
             retries.set(id, { due: minute + Duration.toMinutes(delay), step })
             yield* process.describe(parameters).pipe(
               Effect.timeout("30 seconds"),
-              Effect.tap((answer) => Effect.sync(() => {
-                if (answer._tag !== "Described" || answer.subject !== subject || !answer.label.trim()) return
+              Effect.tap((answer) => Effect.suspend(() => {
+                if (answer._tag !== "Described" || answer.subject !== subject || !answer.label.trim()) return Effect.void
                 const current = {
                   label: answer.label,
                   ...(answer.threadRootId === undefined ? {} : { threadRootId: answer.threadRootId })
                 }
                 watchLabels.set(id, { connector: name, stored: label, current })
-              })),
+                return same && cached.current.label === current.label && cached.current.threadRootId === current.threadRootId
+                  ? Effect.void
+                  : displayChanged
+              }).pipe(Effect.uninterruptible)),
               Effect.ignore
             )
           }), { concurrency: 2, discard: true })
@@ -516,9 +532,10 @@ export const layerConnectorSupervisor: Layer.Layer<
       const process = (yield* Ref.get(processes)).get(name)
       if (Option.isNone(connector) || !ConnectorRules.isAvailable(connector.value) || process === undefined) return
       yield* FiberMap.run(streams, id, Effect.ensuring(runStream(id, name, process), Effect.suspend(() => {
-        observationFailures.delete(id)
+        const removed = observationFailures.delete(id)
         readSince.delete(id)
-        return recordWakeWindow(id, undefined)
+        const clear = recordWakeWindow(id, undefined)
+        return removed ? Effect.andThen(intake.observationClosed(id), clear) : clear
       })), {
         onlyIfMissing: true
       })
@@ -550,12 +567,7 @@ export const layerConnectorSupervisor: Layer.Layer<
   const fetchIcon = (name: Ids.ConnectorName, process: ConnectorProcess) =>
     process.icon.pipe(
       Effect.timeout(iconTimeout),
-      Effect.flatMap((served) =>
-        Effect.andThen(
-          Effect.sync(() => Option.isSome(served) ? icons.set(name, served.value) : icons.delete(name)),
-          signal
-        )
-      ),
+      Effect.flatMap((served) => Effect.andThen(setIcon(name, Option.getOrUndefined(served)), signal)),
       Effect.catch((error) => Effect.logWarning(`Connector ${name} did not serve its icon; keeping the last one`, Cause.fail(error)))
     )
 
@@ -821,7 +833,7 @@ export const layerConnectorSupervisor: Layer.Layer<
         })
         yield* connectors.remove(name, { ...change, detail: `${removedPrefix}${DateTime.formatIso(since)}; ${problem}` })
         yield* FiberMap.remove(timers, name)
-        icons.delete(name)
+        yield* setIcon(name, undefined)
         yield* closeStreams(name)
         yield* intake.connectorRemoved(name, since, problem)
         yield* reportRemovedAfter(name, since, problem)
@@ -911,6 +923,8 @@ export const layerConnectorSupervisor: Layer.Layer<
     reconfigure,
     ready,
     status,
+    icon,
+    listenForDisplayChanges: Effect.map(PubSub.subscribe(displayChanges), (subscription) => PubSub.take(subscription)),
     watch: openStream,
     unwatch,
     rewatch,

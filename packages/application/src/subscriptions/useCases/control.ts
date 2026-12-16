@@ -1,9 +1,9 @@
 import { DateTime, Effect, Option } from "effect"
-import { Lifecycle, Refusal, Session, Subscribe } from "@exangelos/domain"
-import type { Ids, Subscription } from "@exangelos/domain"
+import { Lifecycle, Refusal, Session, Subscribe, Subscription } from "@exangelos/domain"
+import type { Ids } from "@exangelos/domain"
 import { EventRepository } from "../../ports/EventRepository.ts"
 import { SubscriptionRepository } from "../../ports/SubscriptionRepository.ts"
-import { HumanRequired } from "../Errors.ts"
+import { ExpectationFailed, HumanRequired } from "../Errors.ts"
 import { currentLimits } from "../Limits.ts"
 import { commit } from "../Transitions.ts"
 import { load, locked, record, type Target, targetFlag } from "./shared.ts"
@@ -13,23 +13,32 @@ interface ById {
   readonly id: Ids.SubscriptionId
 }
 
+const pauseStep = (subscription: Subscription.Subscription, actor: Session.Actor) =>
+  Effect.flatMap(DateTime.now, (now) => Effect.fromResult(Lifecycle.pause(subscription, actor, now)))
+
+const resumeStep = (subscription: Subscription.Subscription, _actor: Session.Actor) =>
+  Effect.gen(function*() {
+    const pending = yield* (yield* EventRepository).list(subscription.id, subscription.ackedThrough)
+    const oldestPending = Option.fromNullishOr(pending[0]?.receivedAt)
+    return yield* Effect.fromResult(
+      Lifecycle.resume(subscription, oldestPending, yield* DateTime.now, yield* currentLimits)
+    )
+  })
+
+const cancelStep = (subscription: Subscription.Subscription, actor: Session.Actor) =>
+  Effect.flatMap(DateTime.now, (now) => Effect.fromResult(Lifecycle.cancel(subscription, actor, now)))
+
 export const pause = (actor: Session.Actor, request: ById) =>
   locked(request.id, Effect.gen(function*() {
     const subscription = yield* load(request.id)
-    const step = yield* Effect.fromResult(Lifecycle.pause(subscription, actor, yield* DateTime.now))
-    return yield* record(actor, "pause", Option.some(subscription), step)
+    return yield* record(actor, "pause", Option.some(subscription), yield* pauseStep(subscription, actor))
   }))
 
 /** Restarts a paused or expired subscription with a fresh expiry; refused while the backlog is over the limit. */
 export const resume = (actor: Session.Actor, request: ById) =>
   locked(request.id, Effect.gen(function*() {
     const subscription = yield* load(request.id)
-    const pending = yield* (yield* EventRepository).list(subscription.id, subscription.ackedThrough)
-    const oldestPending = Option.fromNullishOr(pending[0]?.receivedAt)
-    const step = yield* Effect.fromResult(
-      Lifecycle.resume(subscription, oldestPending, yield* DateTime.now, yield* currentLimits)
-    )
-    return yield* record(actor, "resume", Option.some(subscription), step)
+    return yield* record(actor, "resume", Option.some(subscription), yield* resumeStep(subscription, actor))
   }))
 
 export const renew = (actor: Session.Actor, request: ById) =>
@@ -51,8 +60,51 @@ export const renew = (actor: Session.Actor, request: ById) =>
 export const cancel = (actor: Session.Actor, request: ById) =>
   locked(request.id, Effect.gen(function*() {
     const subscription = yield* load(request.id)
-    const step = yield* Effect.fromResult(Lifecycle.cancel(subscription, actor, yield* DateTime.now))
-    return yield* record(actor, "cancel", Option.some(subscription), step)
+    return yield* record(actor, "cancel", Option.some(subscription), yield* cancelStep(subscription, actor))
+  }))
+
+export interface Expectation {
+  readonly target: Option.Option<Session.Target>
+  readonly revision: string
+}
+
+export interface Controlled {
+  readonly applied: boolean
+  readonly subscription: Subscription.Subscription
+}
+
+const steps = { pause: pauseStep, resume: resumeStep, cancel: cancelStep } as const
+
+export const controlChecked = (
+  actor: Session.Actor,
+  request: ById & {
+    readonly action: Subscription.ControlAction
+    readonly expected: Expectation
+    readonly detail?: string
+  }
+) =>
+  locked(request.id, Effect.gen(function*() {
+    const subscription = yield* load(request.id)
+    const target = Option.fromUndefinedOr(subscription.wakeTarget)
+    const sameTarget = Option.isNone(target)
+      ? Option.isNone(request.expected.target)
+      : Option.exists(request.expected.target, (expected) => Session.sameSession(expected, target.value))
+    if (!sameTarget) return yield* new ExpectationFailed({ kind: "target", subscription: subscription.id })
+    if (Subscription.controlReached(subscription, request.action)) {
+      return { applied: false, subscription } satisfies Controlled
+    }
+    if (Subscription.revision(subscription) !== request.expected.revision) {
+      return yield* new ExpectationFailed({ kind: "revision", subscription: subscription.id })
+    }
+    const step = yield* steps[request.action](subscription, actor)
+    const recorded = yield* record(
+      actor,
+      request.action,
+      Option.some(subscription),
+      step,
+      request.detail === undefined ? {} : { detail: request.detail }
+    )
+    return { applied: true, subscription: recorded } satisfies Controlled
   }))
 
 /** Sends the subscription's later wakes to another session, or to none. */

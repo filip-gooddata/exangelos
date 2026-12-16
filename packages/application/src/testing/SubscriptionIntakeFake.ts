@@ -47,6 +47,7 @@ export const layerSubscriptionIntake: Layer.Layer<SubscriptionIntake | Subscript
         connectorRemoved: (connector, since, problem) => Ref.update(removals, (all) => [...all, { connector, since, problem }]),
         observationFailing: (subscription, failure) =>
           Ref.update(observations, (all) => [...all, { subscription, failure }]),
+        observationClosed: () => Effect.void,
         observationRecovered: (subscription) => Ref.update(observations, (all) => [...all, { subscription }])
       }),
       Layer.succeed(SubscriptionIntakeFake, {

@@ -33,6 +33,7 @@ import { Context, Deferred, Effect, FileSystem, Layer, Option, Path, Redacted, S
 import { ChildProcessSpawner } from "effect/process"
 import { RpcServer } from "effect/rpc"
 import * as Handlers from "./Handlers.ts"
+import * as LocalApi from "./LocalApi.ts"
 
 export const DaemonAlreadyRunning = DaemonServer.DaemonAlreadyRunning
 export type DaemonAlreadyRunning = DaemonServer.DaemonAlreadyRunning
@@ -54,6 +55,7 @@ export interface Options extends Choices {
   readonly officialKeys?: ReadonlyArray<unknown> | undefined
   readonly runtime?: StdioConnectorRuntime.Options | undefined
   readonly version?: string | undefined
+  readonly subscriptionLoops?: boolean | undefined
 }
 
 const unavailable = (failure: ServiceManager.ServiceFailed) =>
@@ -190,6 +192,8 @@ const halves = Layer.effectContext(
         Effect.flatMap(Deferred.await(slot), (intake) => intake.connectorRemoved(connector, since, problem)),
       observationFailing: (subscription, failure) =>
         Effect.flatMap(Deferred.await(slot), (intake) => intake.observationFailing(subscription, failure)),
+      observationClosed: (subscription) =>
+        Effect.flatMap(Deferred.await(slot), (intake) => intake.observationClosed(subscription)),
       observationRecovered: (subscription) =>
         Effect.flatMap(Deferred.await(slot), (intake) => intake.observationRecovered(subscription))
     })
@@ -206,7 +210,7 @@ const halves = Layer.effectContext(
 const loops = Layer.effectDiscard(Effect.forkScoped(runSubscriptionDaemon))
 
 const services = (options: Options) =>
-  loops.pipe(
+  (options.subscriptionLoops === false ? Layer.empty : loops).pipe(
     Layer.provideMerge(halves),
     Layer.provideMerge(Layer.mergeAll(layerSubscriptionLocks, layerSubscriptionSignals, layerRemovedConnectors)),
     Layer.provideMerge(ports(options))
@@ -223,9 +227,13 @@ const lifecycle = (options: Options) =>
 /** daemon.jsonl at the live level; ERROR and above also to stderr, which the service keeps in daemon.log. */
 export const logger = FileLog.layer({ src: "daemon", console: FileLog.stderrLogger("daemon", "Error") })
 
+const serving = Layer.merge(
+  RpcServer.layer(DaemonContract.DaemonContract, { disableFatalDefects: true }).pipe(Layer.provide(Handlers.layer)),
+  LocalApi.layer
+)
+
 export const layer = (options: Options) =>
-  RpcServer.layer(DaemonContract.DaemonContract, { disableFatalDefects: true }).pipe(
-    Layer.provide(Handlers.layer),
+  serving.pipe(
     Layer.provide(services(options)),
     Layer.provide(DaemonServer.layerFromPaths),
     Layer.provideMerge(lifecycle(options)),

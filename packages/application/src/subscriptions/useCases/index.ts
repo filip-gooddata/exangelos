@@ -1,6 +1,6 @@
 export { acknowledge } from "./acknowledge.ts"
-export { cancel, pause, renew, resume, retarget, setEventAlerts } from "./control.ts"
-export { HumanRequired } from "../Errors.ts"
+export { cancel, type Controlled, controlChecked, type Expectation, pause, renew, resume, retarget, setEventAlerts } from "./control.ts"
+export { ExpectationFailed, HumanRequired } from "../Errors.ts"
 export { events, list, show } from "./read.ts"
 export type { Target } from "./shared.ts"
 export { subscribe, type SubscribeRequest } from "./subscribe.ts"

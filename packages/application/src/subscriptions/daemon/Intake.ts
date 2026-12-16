@@ -218,6 +218,8 @@ const connectorRemoved = (connector: Ids.ConnectorName, since: DateTime.Utc, pro
     }
   }).pipe(Effect.annotateLogs("connector", connector))
 
+const announced = (id: Ids.SubscriptionId) => Effect.flatMap(SubscriptionSignals, (signals) => signals.changed(id))
+
 /** The latest failing wake still standing, or recovered wake the session got. */
 const latestObservationWake = (wakes: ReadonlyArray<Wake.Wake>) =>
   Arr.findLast(wakes, (wake) =>
@@ -226,7 +228,7 @@ const latestObservationWake = (wakes: ReadonlyArray<Wake.Wake>) =>
 
 /** Waits while another wake is queued, so a failing wake never replaces pending events; the next failure tries again. */
 const observationFailing = (id: Ids.SubscriptionId, failure: Connector.ObservationFailure) =>
-  withSubscription(id, (subscription) =>
+  Effect.tap(withSubscription(id, (subscription) =>
     Effect.gen(function*() {
       const wakes = yield* WakeRepository
       if (Option.isSome(yield* wakes.findUndelivered(subscription.id))) return
@@ -242,7 +244,7 @@ const observationFailing = (id: Ids.SubscriptionId, failure: Connector.Observati
       if (Option.isNone(why)) return
       yield* requestWake(subscription, why.value)
       yield* Effect.logInfo("failing wake requested").pipe(Effect.annotateLogs("category", failure.category))
-    }).pipe(Effect.annotateLogs(logAnnotations(subscription))))
+    }).pipe(Effect.annotateLogs(logAnnotations(subscription)))), () => announced(id))
 
 /**
  * Requests the recovered wake the session is owed: its latest observation wake delivered is a failing
@@ -279,7 +281,7 @@ export const toldThrough = (wakes: ReadonlyArray<Wake.Wake>) =>
  * recovered wake, and other events stay pending in order, owing an events wake of their own.
  */
 const observationRecovered = (id: Ids.SubscriptionId) =>
-  withSubscription(id, (subscription) =>
+  Effect.tap(withSubscription(id, (subscription) =>
     Effect.gen(function*() {
       const wakes = yield* WakeRepository
       const all = yield* wakes.list(subscription.id)
@@ -308,7 +310,7 @@ const observationRecovered = (id: Ids.SubscriptionId) =>
         yield* requestWake(current, { _tag: "Events" })
       }
       if (Option.isNone(unsent)) yield* followRecoveryLocked(current)
-    }))
+    })), () => announced(id))
 
 /** The subscription half's intake, as the connector half's Watch streams and supervision call it. */
 export const layerSubscriptionIntake: Layer.Layer<SubscriptionIntake, never, IntakeServices> = Layer.effect(
@@ -320,6 +322,7 @@ export const layerSubscriptionIntake: Layer.Layer<SubscriptionIntake, never, Int
       connectorChanged: (connector) => Effect.provideContext(connectorChanged(connector), context),
       connectorRemoved: (connector, since, problem) => Effect.provideContext(connectorRemoved(connector, since, problem), context),
       observationFailing: (id, failure) => Effect.provideContext(Effect.asVoid(observationFailing(id, failure)), context),
+      observationClosed: (id) => Effect.provideContext(announced(id), context),
       observationRecovered: (id) => Effect.provideContext(Effect.asVoid(observationRecovered(id)), context)
     }
   })
