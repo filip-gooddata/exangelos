@@ -1,0 +1,23 @@
+connectors/teams/README.md
+  s_eca9dd28b6f6bd::t_a6e8db73f35382 39
+connectors/teams/runtime/bridge.py
+  s_eca9dd28b6f6bd::t_31416a012d1655 547
+connectors/teams/runtime/test_portable.py
+  s_eca9dd28b6f6bd::t_980669f6fd5b3d 160-164
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "34e4e2324c1e01c02d06856e1aad205df45f44de",
+  "prompts": {},
+  "sessions": {
+    "s_eca9dd28b6f6bd": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6c48402d-0da8-4fb9-a9f7-2e981f4f0ade",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    }
+  }
+}
