@@ -166,7 +166,14 @@ def messages(records, chat, root_filter=None, lookup=None):
         if primary and (primary[0] != chat or
                         (root_filter and identifier(primary[1]) != root_filter)):
             continue
-        chain = ser._decode(raw)
+        try:
+            chain = ser._decode(raw)
+        except ser.External:
+            # Teams stores oversized chains outside this table. Such a chain cannot
+            # be the looked-up root; a reply inside it stays unverified.
+            if primary and lookup and not root_filter and identifier(primary[1]) != lookup:
+                continue
+            raise
         check(type(chain) is dict and type(chain.get('conversationId')) is str)
         if primary:
             check(primary[0] == chain['conversationId'] and
