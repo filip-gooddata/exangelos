@@ -1,0 +1,21 @@
+packaging/src/homebrew.ts
+  s_eca9dd28b6f6bd::t_79f9bdeb11c6b5 69
+packaging/test/homebrew.test.ts
+  s_eca9dd28b6f6bd::t_a135ccd818e803 28
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "120c507d15dab43ab933c690cbec2bc6df7839d6",
+  "prompts": {},
+  "sessions": {
+    "s_eca9dd28b6f6bd": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6c48402d-0da8-4fb9-a9f7-2e981f4f0ade",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    }
+  }
+}
