@@ -157,7 +157,11 @@ class PortableTests(unittest.TestCase):
         first = snapshot(None)
         generation = first['generation']
         self.assertEqual(snapshot(generation), {'unchanged': generation})
-        self.assertIn('messages', snapshot(generation, preview=True))
+        previewed = snapshot(generation, preview=True)
+        self.assertIn('messages', previewed)
+        self.assertNotEqual(previewed['generation'], generation)
+        self.assertEqual(snapshot(previewed['generation'], preview=True), {'unchanged': previewed['generation']})
+        self.assertIn('messages', snapshot(previewed['generation']))
         self.assertIn('messages', snapshot(generation, selection=self.call(selection=CHANNEL)['scope']))
         self.call('configured-snapshot', scope=scope, includeMessagePreview=False, previous=generation,
                   account=TENANT+'/'+TENANT, code=24)

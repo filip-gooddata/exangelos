@@ -544,7 +544,7 @@ def run(command, on_progress=None):
                 raise native.Refusal(24) from None
             native.check(native.token(key,'pin-v1',pin) == scope,24)
             capture_digest = None
-            conditional = command == 'configured-snapshot' and 'previous' in request and not consent and 'message' not in pin
+            conditional = command == 'configured-snapshot' and 'previous' in request and 'message' not in pin
             def group_binding():
                 return pin['group'] or binding(fd, key, 'group', scope)
 
