@@ -1,0 +1,41 @@
+connectors/teams/README.md
+  s_e9b95ff9bf7aaa::t_c9818ffd5725fe 39
+connectors/teams/connector.json
+  s_fe5e935150c3ef::t_6b34f09e433b2b 3
+connectors/teams/runtime/test_portable.py
+  s_fe5e935150c3ef::t_4831e5f4bfdfa3 441-464
+connectors/teams/validation/native_cache.py
+  s_f9d17227a8f9c7::t_538a5a7d8c6e63 169-176
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c2e24163774dade6426e9f2043969ecd5cabd5c2",
+  "prompts": {},
+  "sessions": {
+    "s_e9b95ff9bf7aaa": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "2c8ce2f0-1237-4c68-b423-4389ed33a474",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    },
+    "s_f9d17227a8f9c7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "851dfbe5-e6ec-4bcb-bd29-0a610cc65f34",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    },
+    "s_fe5e935150c3ef": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "9b087127-0a56-4071-9033-c30ca7497f40",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    }
+  }
+}
