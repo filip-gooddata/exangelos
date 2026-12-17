@@ -438,6 +438,30 @@ class PortableTests(unittest.TestCase):
         self.call('configured-snapshot', scope=pin, includeMessagePreview=False, code=22)
         self.call(selection=link+'101', scope='replies', code=22)
 
+    def test_thread_resolves_beside_an_externally_stored_chain(self):
+        record = chain(CHANNEL, rows=[message(conversationId=CHANNEL), message('101', conversationId=CHANNEL)])
+        data = view([record])
+        del data[b'\0\1\1\1' + key('0')]
+        path = key('conversationId')[1:] + key('replyChainId')[1:]
+        data[b'\0\1\0\0\x32\1\1'] = b'\0\0\2\2' + path
+        prefix = b'\0\1\1\1\4\2'
+        data[prefix + key(CHANNEL) + key('100')] = val(record)
+        data[prefix + key(CHANNEL) + key('200')] = b'\1\xff\x11\1'
+        self.install(data)
+        link = 'https://teams.microsoft.com/l/message/'+CHANNEL+'/'
+        resolved = self.call(selection=link+'100?parentMessageId=100', scope='replies')
+        self.assertEqual(resolved['threadRootId'], '100')
+        self.assertEqual(resolved['scope'], self.call(selection=link+'101', scope='replies')['scope'])
+        rows = self.call('configured-snapshot', scope=resolved['scope'], includeMessagePreview=False)['messages']
+        self.assertEqual(len(rows), 1)
+        self.assertIn('/101?', rows[0]['permalink'])
+        self.call(selection=link+'200?parentMessageId=200', scope='replies', code=21)
+        self.call(selection=link+'100', scope='conversation', code=21)
+        pending = self.call(selection=link+'201', scope='replies')
+        self.assertNotIn('threadRootId', pending)
+        waiting = self.call('configured-snapshot', scope=pending['scope'], includeMessagePreview=False)
+        self.assertEqual((waiting['messages'], waiting['missing']), ([], 'thread'))
+
     def test_numeric_message_ids_and_deleted_text_in_native_cache(self):
         root, reply = 1700000000000.0, 1700000000001.0
         record = {'conversationId':CHANNEL, 'replyChainId':root, 'messageMap':{
