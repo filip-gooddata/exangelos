@@ -66,6 +66,7 @@ ${binaryResource(release, "linux-x64", "      ")}    end
     name macos: "exangelos.daemon", linux: "exangelos.daemon"
     run [opt_bin/"exangelos", "daemon"]
     keep_alive true
+    process_type :interactive
     environment_variables PATH: std_service_path_env
   end
 
