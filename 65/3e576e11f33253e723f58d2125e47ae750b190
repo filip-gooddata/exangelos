@@ -1,0 +1,31 @@
+apps/tray/src/view/Main.css
+  s_74abf4d9bdc87d::t_6c4ea79ec7141b 355-367
+apps/tray/src/view/Main.ts
+  s_74abf4d9bdc87d::t_11452c1a573b33 63
+apps/tray/src/view/MainGraph.ts
+  s_74abf4d9bdc87d::t_9dd3c0de33a344 1,296,310-315
+apps/tray/src/view/Parts.ts
+  s_74abf4d9bdc87d::t_461f09d06d3f6e 3,20-22,31-44
+apps/tray/src/view/Subscription.ts
+  s_74abf4d9bdc87d::t_8ee92739c53c8b 109
+apps/tray/src/view/panel.css
+  s_74abf4d9bdc87d::t_f1304bda3e8e78 307-325,652-653
+apps/tray/test/PanelView.test.ts
+  s_74abf4d9bdc87d::t_c3e75c512b0571 3,212-265
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "653e576e11f33253e723f58d2125e47ae750b190",
+  "prompts": {},
+  "sessions": {
+    "s_74abf4d9bdc87d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29840-7bf7-7951-a669-150c079d7550",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    }
+  }
+}
