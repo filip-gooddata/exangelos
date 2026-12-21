@@ -304,6 +304,25 @@ summary:focus-visible,
   background: none;
 }
 
+.workflow-connector {
+  position: relative;
+  flex: none;
+  display: inline-flex;
+}
+
+.workflow-badge {
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+  width: 55%;
+  height: 55%;
+  padding: 1px;
+  border-radius: 25%;
+  background: #3385ff;
+  color: white;
+  box-shadow: 0 0 0 1px var(--panel);
+}
+
 .pill {
   flex: none;
   display: inline-block;
@@ -630,7 +649,8 @@ summary:focus-visible,
   background: var(--hover);
 }
 
-.row > .badge-connector {
+.row > .badge-connector,
+.row > .workflow-connector {
   margin-top: 1px;
 }
 

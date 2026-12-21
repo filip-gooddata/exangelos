@@ -1,6 +1,6 @@
 import { describe, expect, it } from "@effect/vitest"
 import { DaemonContract } from "@exangelos/contracts"
-import { Ids, Limits, Settings } from "@exangelos/domain"
+import { Ids, Limits, type Session, Settings } from "@exangelos/domain"
 import { Duration, Effect, Result } from "effect"
 import { Scene } from "foldkit/test"
 import { Request } from "../src/state/Panel.ts"
@@ -206,6 +206,60 @@ describe("panel view", () => {
       Scene.given(ready),
       Scene.expect(Scene.selector("img.badge-logo")).toExist(),
       Scene.expect(Scene.text("SL")).toExist()
+    )
+  })
+
+  it("badges each workflow subscription according to its own wake target", () => {
+    const state = Fixtures.quiet
+    if (state._tag !== "Ready") throw new Error("Missing graph fixture")
+    const wakeTarget: Session.WorkflowRun = { harness: "t3-workflow", sessionId: "run-123/pr-drive/wake" }
+    const subscriptions = Result.getOrThrow(state.subscriptions).map((subscription) => {
+      switch (subscription.id) {
+        case "sub_7f3k":
+        case "sub_a3lr":
+        case "sub_s1ck":
+          return { ...subscription, wakeTarget }
+        case "sub_2m9x":
+          return { ...subscription, wakeTarget: { ...wakeTarget, harness: "t3" as const }, intent: "Drive the workflow" }
+        default:
+          return subscription
+      }
+    })
+    const model = initial({ ...state, subscriptions: Result.succeed(subscriptions) }, Fixtures.now)
+    const logo = (parent: string) => Scene.selector(`${parent} .workflow-connector img.badge-logo`)
+    const badge = (parent: string) => Scene.selector(`${parent} .workflow-badge`)
+    Scene.scene(
+      { update, view },
+      Scene.given(model),
+      Scene.expect(Scene.selector(".graph-connector .workflow-badge")).toBeAbsent(),
+      Scene.click(Scene.role("button", { name: "github-pr" })),
+      Scene.expect(logo("#graph-watch-sub_7f3k")).toExist(),
+      Scene.expect(Scene.role("img", { name: "Workflow subscription" })).toExist(),
+      Scene.expect(badge("#graph-watch-sub_7f3k")).toHaveAttr("aria-hidden", "true"),
+      Scene.expect(badge("#graph-watch-sub_2m9x")).toBeAbsent(),
+      Scene.click(Scene.role("button", { name: "jira" })),
+      Scene.expect(Scene.selector("#graph-watch-sub_e0pz")).toExist(),
+      Scene.expect(badge("#graph-watch-sub_e0pz")).toBeAbsent(),
+      Scene.click(Scene.role("button", { name: "slack" })),
+      Scene.expect(Scene.selector("#graph-watch-sub_s1ck .workflow-connector .badge-connector")).toHaveText("SL"),
+      Scene.expect(badge("#graph-watch-sub_s1ck")).toExist(),
+      Scene.click(Scene.selector(".closed .disclosure")),
+      Scene.expect(logo("#closed-watch-sub_a3lr")).toExist(),
+      Scene.expect(badge("#closed-watch-sub_k7vy")).toBeAbsent(),
+      Scene.click(Scene.selector("#closed-watch-sub_a3lr")),
+      Scene.expect(logo(".detail-endpoint-connector")).toExist(),
+      Scene.expect(badge(".detail-endpoint-connector")).toExist()
+    )
+
+    const src = iconOf(model, Result.getOrThrow(state.connectors), "github-pr")
+    expect(src).toBeDefined()
+    const detail = initial(model.state, Fixtures.now, { _tag: "Subscription", id })
+    const broken = update(detail, Message.IconFailed({ src: src! })).model
+    Scene.scene(
+      { update, view },
+      Scene.given(broken),
+      Scene.expect(Scene.selector(".detail-endpoint-connector .badge-connector")).toHaveText("GP"),
+      Scene.expect(badge(".detail-endpoint-connector")).toExist()
     )
   })
 

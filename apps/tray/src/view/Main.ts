@@ -60,7 +60,7 @@ const closedList = (h: H, model: Model, state: Ready, closed: ReadonlyArray<Subs
           h.Title(Facts.rowHover(model.now, subscription)),
           h.OnClick(go({ _tag: "Subscription", id: subscription.id }))
         ], [
-          connectorBadge(h, subscription.connector, iconOf(model, connectors, subscription.connector)),
+          connectorBadge(h, subscription.connector, iconOf(model, connectors, subscription.connector), subscription.wakeTarget),
           h.span([h.Class("row-body")], [
             h.span([h.Class("row-line")], [
               h.span([h.Class("row-label")], [Facts.rowLabel(subscription)])

@@ -106,7 +106,7 @@ const connectorRoute = (
     h.span([h.Class("detail-track"), h.AriaHidden(true)], [h.span([h.Id("detail-route-station")], [])]),
     h.div([h.Class("detail-endpoint detail-endpoint-connector")], [
       h.div([h.Class("detail-endpoint-copy")], [h.strong([], [connector])]),
-      connectorBadge(h, connector, iconOf(model, connectors, connector))
+      connectorBadge(h, connector, iconOf(model, connectors, connector), target)
     ])
   ])
 }

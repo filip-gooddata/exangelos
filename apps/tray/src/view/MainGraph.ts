@@ -1,4 +1,4 @@
-import type { Alert, Connector, Session, Subscription } from "@exangelos/domain"
+import { type Alert, type Connector, Session, type Subscription } from "@exangelos/domain"
 import { DateTime, Option, Result } from "effect"
 import type { Html } from "foldkit/html"
 import type { Detail } from "../daemon/DaemonClient.ts"
@@ -293,6 +293,7 @@ const watchRow = (h: H, model: Model, route: Graph.Route, watch: Watch, context:
   const fact = Facts.rowFact(model.now, subscription, suspended, context.titles)
   const descriptor = Facts.watchDescriptor(subscription)
   const target = subscription.wakeTarget
+  const title = h.span([h.Class(descriptor.conversation ? "graph-watch-title graph-conversation" : "graph-watch-title")], [descriptor.title])
   const endpoint = context.selection?.kind === "connector"
     ? target ? Facts.watchText(subscription, Facts.sessionTitle(target, context.titles)) : "Pull-only"
     : subscription.connector
@@ -306,7 +307,12 @@ const watchRow = (h: H, model: Model, route: Graph.Route, watch: Watch, context:
     h.OnClick(go({ _tag: "Subscription", id: subscription.id }))
   ], [
     h.span([h.Class("graph-watch-marker"), h.AriaHidden(true)], []),
-    h.span([h.Class(descriptor.conversation ? "graph-watch-title graph-conversation" : "graph-watch-title")], [descriptor.title]),
+    target !== undefined && Session.isWorkflowRun(target)
+      ? h.span([h.Class("graph-watch-heading")], [
+        connectorBadge(h, subscription.connector, iconOf(model, context.statuses, subscription.connector), target),
+        title
+      ])
+      : title,
     descriptor.subtitle && descriptor.subtitle !== descriptor.title
       ? h.span([h.Class("graph-watch-subject")], [descriptor.subtitle])
       : null,

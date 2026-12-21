@@ -1,6 +1,6 @@
 import type { Html, HtmlBuilder } from "foldkit/html"
 import type { Request } from "../state/Panel.ts"
-import type { Connector } from "@exangelos/domain"
+import { type Connector, Session } from "@exangelos/domain"
 import { connectorIcon, connectorInitials } from "./Facts.ts"
 import { Message, type Model, type Screen } from "./Model.ts"
 
@@ -17,9 +17,9 @@ export const iconOf = (model: Model, connectors: ReadonlyArray<Connector.Status>
   return icon === undefined || model.brokenIcons.includes(icon) ? undefined : icon
 }
 
-/** The connector's logo, or its initials when it has none or the logo fails to load. */
-export const connectorBadge = (h: H, name: string, icon?: string): Html =>
-  icon === undefined
+/** The connector's logo or initials, with a workflow badge for subscriptions that wake a workflow run. */
+export const connectorBadge = (h: H, name: string, icon?: string, target?: Session.Target): Html => {
+  const logo = icon === undefined
     ? h.span([h.Class("badge-connector"), h.AriaHidden(true)], [connectorInitials(name)])
     : h.img([
       h.Class("badge-connector badge-logo"),
@@ -28,6 +28,20 @@ export const connectorBadge = (h: H, name: string, icon?: string): Html =>
       h.AriaHidden(true),
       h.OnError(Message.IconFailed({ src: icon }))
     ])
+  if (target === undefined || !Session.isWorkflowRun(target)) return logo
+
+  return h.span([h.Class("workflow-connector"), h.Role("img"), h.AriaLabel("Workflow subscription")], [
+    logo,
+    h.svg([
+      h.Class("workflow-badge"), h.ViewBox("0 0 24 24"), h.AriaHidden(true),
+      h.Fill("none"), h.Stroke("currentColor"), h.StrokeWidth("3"), h.StrokeLinecap("round"), h.StrokeLinejoin("round")
+    ], [
+      h.rect([h.X("3"), h.Y("3"), h.Width("8"), h.Height("8"), h.Rx("2")], []),
+      h.path([h.D("M7 11v4a2 2 0 0 0 2 2h4")], []),
+      h.rect([h.X("13"), h.Y("13"), h.Width("8"), h.Height("8"), h.Rx("2")], [])
+    ])
+  ])
+}
 
 export const pill = (h: H, text: string, tone: "quiet" | "ember" = "quiet"): Html =>
   h.span([h.Class(`pill pill-${tone}`)], [text])
