@@ -715,8 +715,8 @@ summary:focus-visible,
 }
 
 /* Brand guidelines forbid altering a logo's transparency, so only initials dim; the label carries the state. */
-.row-muted > .badge-connector:not(.badge-logo),
-.row-closed > .badge-connector:not(.badge-logo) {
+.row-muted .badge-connector:not(.badge-logo),
+.row-closed .badge-connector:not(.badge-logo) {
   opacity: 0.55;
 }
 

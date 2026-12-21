@@ -17,7 +17,6 @@ export const iconOf = (model: Model, connectors: ReadonlyArray<Connector.Status>
   return icon === undefined || model.brokenIcons.includes(icon) ? undefined : icon
 }
 
-/** The connector's logo or initials, with a workflow badge for subscriptions that wake a workflow run. */
 export const connectorBadge = (h: H, name: string, icon?: string, target?: Session.Target): Html => {
   const logo = icon === undefined
     ? h.span([h.Class("badge-connector"), h.AriaHidden(true)], [connectorInitials(name)])
