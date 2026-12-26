@@ -1,0 +1,21 @@
+connectors/github-pr/src/Poll.ts
+  s_e4fa1311b05c9b::t_dd700d165e3097 73-74,77,84-92,94-99,102-109
+connectors/github-pr/test/Poll.test.ts
+  s_e4fa1311b05c9b::t_a391ab2f059ffb 10-33
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "59ebc7f77c3a425199f4398e27693c43fb9de228",
+  "prompts": {},
+  "sessions": {
+    "s_e4fa1311b05c9b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a273d5-af24-74d2-9f57-e398413b708f",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    }
+  }
+}
