@@ -1,0 +1,25 @@
+connectors/github-pr/connector.json
+  s_e4fa1311b05c9b::t_40882e7f07b3fc 3
+connectors/github-pr/src/Query.ts
+  s_e4fa1311b05c9b::t_2535335259c02b 13
+connectors/github-pr/src/Transport.ts
+  s_e4fa1311b05c9b::t_75f8c1b73bc1ff 147-149
+connectors/github-pr/test/GitHub.test.ts
+  s_e4fa1311b05c9b::t_61c833c8f4914f 60-70,132-153
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "97efa7a52a855622e738091db689cea9b92131a8",
+  "prompts": {},
+  "sessions": {
+    "s_e4fa1311b05c9b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a273d5-af24-74d2-9f57-e398413b708f",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    }
+  }
+}
