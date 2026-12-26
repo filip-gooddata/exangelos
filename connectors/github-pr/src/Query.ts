@@ -39,8 +39,13 @@ const checks = `commits(last: 1) { nodes { commit { statusCheckRollup { contexts
   }
 } } } } }`
 
-export const pullRequest = `query PullRequest($owner: String!, $repo: String!, $number: Int!,
-  $reviews: String, $comments: String, $threads: String, $timeline: String, $checks: String, $reviewer: String) {
+export const reviewerAlias = (index: number) => `reviewerReviews${index}` as const
+
+export const pullRequest = (reviewers: ReadonlyArray<ReturnType<typeof reviewerAlias>>) =>
+  `query PullRequest($owner: String!, $repo: String!, $number: Int!,
+  $reviews: String, $comments: String, $threads: String, $timeline: String, $checks: String${
+    reviewers.map((alias) => `, $${alias}: String!`).join("")
+  }) {
   repository(owner: $owner, name: $repo) {
     pullRequest(number: $number) {
       url title state isDraft mergedAt closedAt author { login }
@@ -50,9 +55,9 @@ export const pullRequest = `query PullRequest($owner: String!, $repo: String!, $
         branchProtectionRule { requiredStatusCheckContexts }
       }
       reviewRequests(first: 100) { nodes { requestedReviewer { __typename ... on User { login } ... on Bot { login } } } }
-      reviewerReviews: reviews(author: $reviewer, first: 1, states: [APPROVED, CHANGES_REQUESTED, COMMENTED, DISMISSED]) {
+      ${reviewers.map((alias) => `${alias}: reviews(author: $${alias}, first: 1, states: [APPROVED, CHANGES_REQUESTED, COMMENTED, DISMISSED]) {
         nodes { submittedAt }
-      }
+      }`).join("\n")}
       ${reviews}
       ${comments}
       ${threads}

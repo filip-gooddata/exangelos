@@ -113,6 +113,7 @@ export interface PullRequestFields {
   readonly threads?: ReadonlyArray<ThreadFields>
   readonly olderThreads?: string
   readonly requested?: ReadonlyArray<string>
+  readonly firstReviews?: Readonly<Record<`reviewerReviews${number}`, string | null>>
   readonly requests?: ReadonlyArray<RequestFields>
   readonly olderTimeline?: string
   readonly head?: string
@@ -170,7 +171,10 @@ export const pullRequest = (fields: PullRequestFields = {}): Answer =>
           branchProtectionRule: null
         },
         reviewRequests: { nodes: (fields.requested ?? []).map((login) => ({ requestedReviewer: { __typename: "User", login } })) },
-        reviewerReviews: { nodes: [] },
+        reviewerReviews0: { nodes: [] },
+        ...Object.fromEntries(Object.entries(fields.firstReviews ?? {}).map(([alias, submittedAt]) =>
+          [alias, { nodes: submittedAt === null ? [] : [{ submittedAt }] }]
+        )),
         reviews: page((fields.reviews ?? []).map(reviewNode)),
         comments: page((fields.comments ?? []).map(commentNode), fields.olderComments ?? null),
         reviewThreads: page((fields.threads ?? []).map(threadNode), fields.olderThreads ?? null),
@@ -238,5 +242,8 @@ export const make = (answers: ReadonlyArray<Answer>) =>
         )
       })
     )
-    return { layer: Layer.succeed(HttpClient.HttpClient, client), sent: Ref.get(sent) }
+    const awaitRequests = (count: number) => Effect.gen(function*() {
+      while ((yield* Ref.get(sent)).length < count) yield* Effect.yieldNow
+    })
+    return { layer: Layer.succeed(HttpClient.HttpClient, client), sent: Ref.get(sent), awaitRequests }
   })
