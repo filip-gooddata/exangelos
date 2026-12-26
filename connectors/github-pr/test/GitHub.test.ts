@@ -57,6 +57,17 @@ describe("GitHub", () => {
       }
     }))
 
+  it.effect("waits for the exhausted GraphQL counter to reset or a minute without headers", () =>
+    Effect.gen(function*() {
+      const body = { errors: [{ type: "RATE_LIMIT", code: "graphql_rate_limit", message: "API rate limit already exceeded" }] }
+      const headers = { "x-ratelimit-remaining": "0", "x-ratelimit-reset": "180" }
+      const limited = yield* fetch([{ status: 200, body, headers }])
+      const fallback = yield* fetch([{ status: 200, body }])
+
+      expect(limited.result).toMatchObject({ failure: { _tag: "RateLimited", retryAfter: Duration.seconds(180) } })
+      expect(fallback.result).toMatchObject({ failure: { _tag: "RateLimited", retryAfter: Duration.minutes(1) } })
+    }))
+
   it.effect("reads back past ten pages, waiting out an exhausted quota and a secondary limit between them", () =>
     Effect.gen(function*() {
       const at = (n: number) => ({ id: `IC_${n}`, login: "ana", body: `note ${n}`, createdAt: `2026-11-12T01:${String(n).padStart(2, "0")}:00Z` })
@@ -118,16 +129,28 @@ describe("GitHub", () => {
   it.effect("reads every page of threads on the first poll, so threads open at launch can be reported", () =>
     Effect.gen(function*() {
       const c = (id: string) => ({ id, login: "ana", createdAt: "2026-11-12T10:00:00Z" })
-      const stub = yield* Stub.make([
-        Stub.pullRequest({ threads: [{ id: "T_2", comments: [c("C_2")] }], olderThreads: "before-T_2" }),
-        Stub.threadsPage([{ id: "T_1", comments: [c("C_1")] }], null)
-      ])
-      const { snapshot } = yield* GitHub.GitHub.use((github) => github.pullRequest(connection(), ref, undefined, null)).pipe(
-        Effect.provide(Layer.provide(GitHub.layer, stub.layer))
-      )
+      const threads = Array.from({ length: 41 }, (_, i) => ({ id: `T_${i}`, comments: [c(`C_${i}`)] }))
+      const first = Stub.pullRequest({ threads: threads.slice(1), olderThreads: "before-T_1" })
+      const older = Stub.threadsPage(threads.slice(0, 1), null)
+      const changed = Stub.pullRequest({
+        threads: [...threads.slice(1, 40), { id: "T_40", comments: [c("C_40"), c("reply")] }],
+        olderThreads: "before-T_1"
+      })
+      const stub = yield* Stub.make([first, older, changed, older])
+      const poll = (since: GitHub.Since | undefined) =>
+        GitHub.GitHub.use((github) => github.pullRequest(connection(), ref, since, null)).pipe(
+          Effect.provide(Layer.provide(GitHub.layer, stub.layer))
+        )
 
-      expect(snapshot.threads.map((t) => t.id)).toEqual(["T_1", "T_2"])
-      expect((yield* stub.sent).map((s) => s.variables.threads)).toEqual([undefined, "before-T_2"])
+      const initial = yield* poll(undefined)
+      expect(initial.snapshot.threads.map((t) => t.id)).toEqual(threads.map((t) => t.id))
+      // A reply on an already read page appears on the next poll.
+      const next = yield* poll({ reviews: null, comments: null, threads: null, timeline: null })
+      expect(next.snapshot.threads.map((t) => t.id)).toEqual(threads.map((t) => t.id))
+      expect(next.snapshot.threads[40]?.replies.map((r) => r.id)).toEqual(["reply"])
+      const sent = yield* stub.sent
+      expect(sent.map((s) => s.variables.threads)).toEqual([undefined, "before-T_1", undefined, "before-T_1"])
+      for (const request of sent) expect(request.query).toContain("reviewThreads(last: 40, before: $threads)")
     }))
 
   it.effect("reads older reply pages even when they start before the last reply seen, for replies published late", () =>

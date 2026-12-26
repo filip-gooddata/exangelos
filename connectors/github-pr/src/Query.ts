@@ -10,7 +10,7 @@ const comments = `comments(last: 100, before: $comments) {
 
 const threadComment = `id body createdAt publishedAt state url author { login } pullRequestReview { id }`
 
-const threads = `reviewThreads(last: 100, before: $threads) {
+const threads = `reviewThreads(last: 40, before: $threads) {
   pageInfo { hasPreviousPage startCursor }
   nodes {
     id isResolved path

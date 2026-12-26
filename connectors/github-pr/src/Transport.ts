@@ -144,7 +144,9 @@ export const make = (client: HttpClient.HttpClient, userAgent: string): Transpor
       const first = body.errors?.[0]
       const error = first === undefined ? undefined : { ...first, message: scrub(first.message) }
       if (error !== undefined) {
-        if (error.type === "RATE_LIMITED") return yield* new RateLimited({ retryAfter: waitOf(response.headers, now) })
+        if (error.type === "RATE_LIMITED" || error.type === "RATE_LIMIT") {
+          return yield* new RateLimited({ retryAfter: waitOf(response.headers, now) })
+        }
         if (error.type === "NOT_FOUND") return yield* new NotFound({ reason: error.message })
         if (error.type === "FORBIDDEN" || error.type === "INSUFFICIENT_SCOPES") {
           return yield* new Unauthorized({ reason: error.message })
