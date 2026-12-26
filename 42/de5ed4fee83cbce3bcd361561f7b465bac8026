@@ -1,0 +1,53 @@
+connectors/github-pr/README.md
+  s_69356e640b4380::t_4efa1d5b217383 85-87,91,97
+connectors/github-pr/connector.json
+  s_a1d923f5683f8c::t_48c048f6a81255 3
+connectors/github-pr/src/GitHub.ts
+  s_69356e640b4380::t_32c6e56ca707af 37-41,126,148-151,214,224,247,252-263,266-291,303-308,311,314-324,331-336,396,411,433-451,453-472,474
+connectors/github-pr/src/GithubPr.ts
+  s_a1d923f5683f8c::t_da885eb4c35231 175,212
+connectors/github-pr/src/Poll.ts
+  s_69356e640b4380::t_07ac957e72cb31 1,9,15-16,18,32-46,51-54,56,58-70,72-92,94-114,116,118-153,156,158-174,177-182
+connectors/github-pr/src/Query.ts
+  s_a1d923f5683f8c::t_8ebdafe4847316 42-48,58,60
+connectors/github-pr/test/GitHub.test.ts
+  s_bd80ecfa65d42f::t_ead5c11bd842ea 10-20,24,47,97,132,152,180,197-199
+connectors/github-pr/test/GithubPr.test.ts
+  s_69356e640b4380::t_9670b4b62b145b 2,9-11,17,121,123,127,175,180,184,201-421
+connectors/github-pr/test/Poll.test.ts
+  s_69356e640b4380::t_6c178cea0bf549 1-55
+connectors/github-pr/test/stubGitHub.ts
+  s_69356e640b4380::t_1a746056ae330a 116,174-177,245-248
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "42de5ed4fee83cbce3bcd361561f7b465bac8026",
+  "prompts": {},
+  "sessions": {
+    "s_69356e640b4380": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b380-fd9c-7a63-a3a6-a503995f6e63",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    },
+    "s_a1d923f5683f8c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a273e6-7e38-7713-af65-208b9234a39a",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    },
+    "s_bd80ecfa65d42f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "bce947f7-ed8b-4e91-8c1f-d39073516cfc",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    }
+  }
+}
