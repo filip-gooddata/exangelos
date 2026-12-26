@@ -7,6 +7,30 @@ import * as Poll from "../src/Poll.ts"
 import * as Stub from "./stubGitHub.ts"
 
 describe("shared PR polling", () => {
+  it.effect("rebuilds the retry after one reviewer leaves and another joins during backoff", () =>
+    Effect.gen(function*() {
+      const stub = yield* Stub.make([
+        Stub.secondaryLimit,
+        Stub.pullRequest({ headers: { "x-ratelimit-remaining": "0", "x-ratelimit-reset": "120" } })
+      ])
+      const poll = yield* Poll.make.pipe(Effect.provide(Layer.provide(GitHub.layer, stub.layer)))
+      const connection = { host: "github.com", token: Redacted.make("test-token") }
+      const watch = (reviewer: string) =>
+        poll.watch(connection, { owner: "acme", repo: "api", number: 7 }, { ...noFilters, reviewer }, undefined)
+          .pipe(Stream.runHead, Effect.forkChild)
+      const ana = yield* watch("ana")
+      yield* stub.awaitRequests(1)
+      yield* TestClock.adjust("1 second")
+      const bea = yield* watch("bea")
+      yield* TestClock.adjust("1 second")
+      yield* Fiber.interrupt(ana)
+      yield* TestClock.adjust("26 seconds")
+      expect(yield* stub.sent).toHaveLength(1)
+      yield* TestClock.adjust("4 seconds")
+      expect((yield* stub.sent).map((s) => s.variables.reviewerReviews0)).toEqual(["ana", "bea"])
+      expect(yield* Fiber.join(bea)).toMatchObject({ _tag: "Some" })
+    }))
+
   it.effect("lets a fast watch run ahead and pages from the slow watch's own mark when it pulls again", () =>
     Effect.gen(function*() {
       const note = (id: string, minute: number) => ({

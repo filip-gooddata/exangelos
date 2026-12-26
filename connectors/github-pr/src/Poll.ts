@@ -3,7 +3,6 @@ import * as Cursor from "./Cursor.ts"
 import { type Emitted, type EndReason, type Filters, type Memory, step } from "./Diff.ts"
 import {
   type Connection,
-  type Fetched,
   GitHub,
   type NotFound,
   type PullRequestQuery,
@@ -71,42 +70,43 @@ export const make = Effect.gen(function*() {
 
   const run = (series: Series, connection: Connection, ref: PullRequestRef.PullRequestRef) =>
     Effect.gen(function*() {
-      const fetch = (
-        queries: ReadonlyArray<PullRequestQuery>,
-        failures: number,
-        refusals: number
-      ): Effect.Effect<Fetched, PollError> =>
-        github.pullRequest(connection, ref, queries).pipe(
-          Effect.catchTags({
-            RateLimited: ({ retryAfter }) =>
-              Effect.sleep(limitBackoff(refusals, retryAfter)).pipe(
-                Effect.andThen(() => fetch(queries, failures, refusals + 1))
-              ),
-            Unavailable: (error) =>
-              failures + 1 >= attempts
-                ? Effect.fail(error)
-                : Effect.sleep(transientBackoff(failures)).pipe(
-                  Effect.andThen(() => fetch(queries, failures + 1, refusals))
-                )
-          })
-        )
-
+      let failures = 0
+      let refusals = 0
       while (true) {
         yield* series.wake.await
-        // Let concurrently started pulls register before taking this round's requests.
+        // Keep pulls registered through backoff so retries include joins and exclude detached watches.
         yield* Effect.yieldNow
         const batch = [...series.pending]
-        series.pending.clear()
         series.wake.closeUnsafe()
         series.initial.closeUnsafe()
         if (batch.length === 0) continue
 
-        const result = yield* Effect.exit(fetch(batch.map(([, pull]) => pull.query), 0, 0))
-        const now = yield* Clock.currentTimeMillis
+        const result = yield* Effect.exit(
+          github.pullRequest(connection, ref, batch.map(([, pull]) => pull.query)).pipe(
+            Effect.catchTags({
+              RateLimited: ({ retryAfter }) => Effect.sleep(limitBackoff(refusals++, retryAfter)),
+              Unavailable: (error) =>
+                failures + 1 >= attempts ? Effect.fail(error) : Effect.sleep(transientBackoff(failures++))
+            })
+          )
+        )
         if (Exit.isFailure(result)) {
-          for (const [reply] of batch) yield* Deferred.failCause(reply, result.cause)
+          failures = 0
+          refusals = 0
+          for (const [reply] of batch) {
+            series.pending.delete(reply)
+            yield* Deferred.failCause(reply, result.cause)
+          }
           continue
         }
+        if (result.value === undefined) {
+          if (series.pending.size > 0) series.wake.openUnsafe()
+          continue
+        }
+        failures = 0
+        refusals = 0
+        for (const [reply] of batch) series.pending.delete(reply)
+        const now = yield* Clock.currentTimeMillis
         for (const [reply, { query }] of batch) {
           yield* Deferred.succeed(reply, { snapshot: result.value.snapshots.get(query)!, now })
         }
