@@ -1,0 +1,63 @@
+adapters/sqlite/test/contract.ts
+  s_665e64651a5732::t_4e34d63b790d20 195-200
+adapters/wake-targets/src/T3.ts
+  s_b438ebce6f3b4d::t_57926d0c0b5f79 45-52,64
+adapters/wake-targets/src/WakeTargets.ts
+  s_665e64651a5732::t_197aca823dd3fe 56,60,65,87,91,94-95,98
+adapters/wake-targets/test/harnesses.test.ts
+  s_b438ebce6f3b4d::t_87e7727edbe0f0 37-41,98-100,103,107-116
+docs/spec.md
+  s_b438ebce6f3b4d::t_b02b7848eac709 198,215,382
+packages/application/src/ports/WakeTarget.ts
+  s_3643c1998343b3::t_5d79f1b5dae99e 13-21,40-41,47
+packages/application/src/subscriptions/daemon/Delivery.ts
+  s_f1df2337501ce0::t_4b54fe0b9262f9 2-3,10,35-36,79-80,149-157,181-182,184-200,203,205-225,235-236,254-256,259-265
+packages/application/src/subscriptions/useCases/control.ts
+  s_3643c1998343b3::t_4606252317db2f 6,121,126-140
+packages/application/src/testing/WakeTargetFake.ts
+  s_3643c1998343b3::t_b71a898823e810 3-5,21-22,33,44-45,47-48,56-58
+packages/application/test/subscriptions/daemon/Delivery.test.ts
+  s_f1df2337501ce0::t_7a74d6347aee26 2-3,9,12-13,17-22,91-207
+packages/domain/src/Wake.ts
+  s_3643c1998343b3::t_ce7b670d1845c8 19-25
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "1fe9e59c698299fcbf57ed3b7a89d7d7b5db7b14",
+  "prompts": {},
+  "sessions": {
+    "s_3643c1998343b3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b7a322b0-6074-4175-ac8a-63509893b6cf",
+        "model": "unknown"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    },
+    "s_665e64651a5732": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b7e4-2e18-7232-837f-4dee7df5718d",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    },
+    "s_b438ebce6f3b4d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b819-1dcd-7e81-9a35-63af863eabef",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    },
+    "s_f1df2337501ce0": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2b82e-004f-75b3-bbb3-06bc61689f19",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    }
+  }
+}
