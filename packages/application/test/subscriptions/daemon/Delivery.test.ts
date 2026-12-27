@@ -1,15 +1,24 @@
 import { describe, expect, it } from "@effect/vitest"
-import { DateTime, Duration, Effect } from "effect"
-import type { Connector } from "@exangelos/domain"
+import { DateTime, Duration, Effect, Fiber, Layer, Logger, Option } from "effect"
+import type { Connector, Session } from "@exangelos/domain"
 import { AlertSinkFake, WakeTargetFake } from "@exangelos/application/testing"
 import { connector } from "../../fixtures.ts"
 import { ConnectorRepository } from "../../../src/ports/ConnectorRepository.ts"
 import { TestClock } from "effect/testing"
 import { SubscriptionRepository } from "../../../src/ports/SubscriptionRepository.ts"
+import { WakeRepository } from "../../../src/ports/WakeRepository.ts"
 import { SubscriptionIntake } from "../../../src/seam/SubscriptionIntake.ts"
 import { deliverDue } from "../../../src/subscriptions/daemon/Delivery.ts"
+import { sweepLimits } from "../../../src/subscriptions/daemon/Sweeps.ts"
+import { cancel, retarget } from "../../../src/subscriptions/useCases/control.ts"
 import { eventsOf, layer, reload, reported, seed, wakesOf } from "./support.ts"
 import { ConnectorAccessFake } from "@exangelos/application/testing"
+
+const thread: Session.Session = { harness: "t3", sessionId: "t1" }
+const you: Session.Actor = { _tag: "You" }
+const missingReason = "t3 reported no thread t1 or mcp:t1"
+const seedT3 = () => seed({ wakeTarget: Option.some(thread) })
+const sendAfter = (delay: Duration.Input) => Effect.andThen(TestClock.adjust(delay), deliverDue)
 
 describe("deliverDue", () => {
   it.effect("omits stored Slack excerpts from a retried wake after previews are disabled", () =>
@@ -78,6 +87,123 @@ describe("deliverDue", () => {
       expect((yield* target.attempts).length).toBe(1)
       expect((yield* eventsOf(subscription)).length).toBe(1)
     }).pipe(Effect.provide(layer)))
+
+  describe("missing T3 threads", () => {
+    it.effect("requires both repeated misses and elapsed time before ending an active subscription", () =>
+      Effect.gen(function*() {
+        const subscription = yield* seedT3()
+        yield* (yield* WakeTargetFake).missingWith(missingReason)
+        yield* (yield* SubscriptionIntake).ingest(subscription.id, { _tag: "Event", event: reported("a") })
+        yield* sendAfter("5 seconds")
+        yield* sendAfter("5 seconds")
+        yield* sendAfter("10 seconds")
+        expect((yield* reload(subscription)).state._tag).toBe("Active")
+        expect((yield* wakesOf(subscription))[0]?.attempts.missingThread?.count).toBe(3)
+
+        yield* sendAfter("285 seconds")
+        expect((yield* reload(subscription)).state).toEqual({ _tag: "Ended", reason: { _tag: "TargetGone", reason: missingReason } })
+        expect((yield* wakesOf(subscription)).map((wake) => [wake.reason, wake.state])).toEqual([["events", "dropped"]])
+        expect((yield* eventsOf(subscription)).map((event) => event.number)).toEqual([1])
+      }).pipe(Effect.provide(layer)))
+
+    it.effect("forgets misses after another failure even if its message is the same", () =>
+      Effect.gen(function*() {
+        const subscription = yield* seedT3()
+        const target = yield* WakeTargetFake
+        yield* target.missingWith(missingReason)
+        yield* (yield* SubscriptionIntake).ingest(subscription.id, { _tag: "Event", event: reported("a") })
+        yield* sendAfter("5 seconds")
+        yield* sendAfter("5 minutes")
+        expect((yield* reload(subscription)).state._tag).toBe("Active")
+        yield* target.failWith(missingReason)
+        yield* sendAfter("10 seconds")
+        expect((yield* wakesOf(subscription))[0]?.attempts.missingThread).toBeUndefined()
+        yield* target.missingWith(missingReason)
+        yield* sendAfter("20 seconds")
+        yield* sendAfter("5 minutes")
+        expect((yield* wakesOf(subscription))[0]?.attempts.missingThread?.count).toBe(2)
+        yield* target.recover
+        yield* sendAfter("80 seconds")
+        expect((yield* reload(subscription)).state._tag).toBe("Active")
+        expect((yield* wakesOf(subscription))[0]?.state).toBe("delivered")
+      }).pipe(Effect.provide(layer)))
+
+    for (const reason of ["ended", "expired", "cancelled"] as const) {
+      it.effect(`drops an old ${reason} wake once and keeps the subscription and its backlog`, () => {
+        const logs: Array<unknown> = []
+        const logger = Logger.make(({ message }) => { logs.push(message) })
+        return Effect.gen(function*() {
+          const subscription = yield* seedT3()
+          const intake = yield* SubscriptionIntake
+          const target = yield* WakeTargetFake
+          yield* intake.ingest(subscription.id, { _tag: "Event", event: reported("a") })
+          switch (reason) {
+            case "ended":
+              yield* intake.ingest(subscription.id, { _tag: "End", reason: "closed" })
+              break
+            case "expired":
+              yield* TestClock.setTime(DateTime.toEpochMillis(subscription.expiresAt))
+              yield* sweepLimits
+              break
+            case "cancelled":
+              yield* cancel(you, { id: subscription.id })
+              break
+          }
+          const before = yield* reload(subscription)
+          const backlog = yield* eventsOf(subscription)
+          const wakes = yield* WakeRepository
+          const wake = Option.getOrThrow(yield* wakes.findUndelivered(subscription.id))
+          expect(wake.reason).toBe(reason)
+          yield* wakes.update({ ...wake, attempts: { count: 1400, lastError: missingReason } })
+          yield* target.missingWith(missingReason)
+          yield* deliverDue
+          expect((yield* wakesOf(subscription)).at(-1)?.attempts.missingThread?.count).toBe(1)
+          yield* sendAfter("10 minutes")
+          expect(Option.isSome(yield* wakes.findUndelivered(subscription.id))).toBe(true)
+          yield* sendAfter("10 minutes")
+          yield* sendAfter("10 minutes")
+          expect(yield* reload(subscription)).toEqual(before)
+          expect(yield* eventsOf(subscription)).toEqual(backlog)
+          expect((yield* wakesOf(subscription)).map((entry) => [entry.reason, entry.state])).toEqual([
+            ["events", "replaced"], [reason, "dropped"]
+          ])
+          expect(yield* target.attempts).toHaveLength(3)
+          expect(logs.flat().filter((message) => message === "wake dropped because its target is gone")).toHaveLength(1)
+        }).pipe(Effect.provide(Layer.merge(layer, Logger.layer([logger]))))
+      })
+    }
+
+    for (const change of ["replacement", "retarget"] as const) {
+      it.effect(`ignores the final miss for a sending wake after ${change}`, () =>
+        Effect.gen(function*() {
+          const subscription = yield* seedT3()
+          const target = yield* WakeTargetFake
+          const intake = yield* SubscriptionIntake
+          yield* target.missingWith(missingReason)
+          yield* intake.ingest(subscription.id, { _tag: "Event", event: reported("a") })
+          yield* sendAfter("5 seconds")
+          yield* sendAfter("2 minutes")
+          yield* TestClock.adjust("3 minutes")
+          yield* target.hold
+          const sending = yield* Effect.forkChild(deliverDue)
+          yield* TestClock.adjust("1 second")
+          expect((yield* wakesOf(subscription))[0]?.state).toBe("sending")
+
+          if (change === "replacement") {
+            yield* intake.ingest(subscription.id, { _tag: "Event", event: reported("b") })
+          } else {
+            yield* retarget(you, { id: subscription.id, target: { _tag: "Session", session: { ...thread, sessionId: "t2" } } }, [])
+            yield* retarget(you, { id: subscription.id, target: { _tag: "Session", session: thread } }, [])
+          }
+          yield* target.release
+          yield* Fiber.join(sending)
+          expect((yield* reload(subscription)).state._tag).toBe("Active")
+          expect((yield* wakesOf(subscription)).at(-1)?.attempts.missingThread).toBeUndefined()
+          yield* deliverDue
+          expect((yield* wakesOf(subscription)).at(-1)?.attempts.missingThread?.count).toBe(1)
+        }).pipe(Effect.provide(layer)))
+    }
+  })
 
   it.effect("sends the newer wake in place of a failing one", () =>
     Effect.gen(function*() {

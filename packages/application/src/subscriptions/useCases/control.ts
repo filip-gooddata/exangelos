@@ -3,6 +3,7 @@ import { Lifecycle, Refusal, Session, Subscribe, Subscription } from "@exangelos
 import type { Ids } from "@exangelos/domain"
 import { EventRepository } from "../../ports/EventRepository.ts"
 import { SubscriptionRepository } from "../../ports/SubscriptionRepository.ts"
+import { WakeRepository } from "../../ports/WakeRepository.ts"
 import { ExpectationFailed, HumanRequired } from "../Errors.ts"
 import { currentLimits } from "../Limits.ts"
 import { commit } from "../Transitions.ts"
@@ -117,15 +118,26 @@ export const retarget = (
     const subscription = yield* load(request.id)
     const target = yield* Effect.fromResult(Subscribe.wakeTarget(detected, targetFlag(request.target)))
     yield* requireKnown(Option.getOrUndefined(target))
-    const { wakeTarget: _previous, ...rest } = subscription
+    const { wakeTarget: previous, ...rest } = subscription
     const retargeted: Subscription.Subscription = Option.match(target, {
       onNone: () => rest,
       onSome: (wakeTarget) => ({ ...rest, wakeTarget })
     })
-    return yield* record(actor, "retarget", Option.some(subscription), {
-      subscription: retargeted,
-      wake: Option.none()
-    })
+    return yield* Effect.uninterruptible(Effect.gen(function*() {
+      if (previous?.harness === "t3" && !Option.exists(target, (next) => Session.sameSession(previous, next))) {
+        const wakes = yield* WakeRepository
+        const open = yield* wakes.findUndelivered(subscription.id)
+        if (Option.isSome(open) && (open.value.state === "sending" || open.value.attempts.missingThread !== undefined)) {
+          // A send to the old thread cannot supply evidence for the new target.
+          const { missingThread: _missingThread, ...attempts } = open.value.attempts
+          yield* wakes.update({ ...open.value, state: "waiting", attempts })
+        }
+      }
+      return yield* record(actor, "retarget", Option.some(subscription), {
+        subscription: retargeted,
+        wake: Option.none()
+      })
+    }))
   }))
 
 const createdBy = (id: Ids.SubscriptionId, session: Session.Session) =>

@@ -192,7 +192,12 @@ export const repositoryContract = (name: string, layer: () => Layer.Layer<Reposi
         const retried: Wake.Wake = {
           ...second,
           state: "sending",
-          attempts: { count: 2, lastError: "session busy", nextAttemptAt: at(12) }
+          attempts: {
+            count: 2,
+            lastError: "t3 reported no thread t1",
+            nextAttemptAt: at(12),
+            missingThread: { sessionId: "t1", count: 1, since: at(2) }
+          }
         }
         yield* wakes.update(retried)
 

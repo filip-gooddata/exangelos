@@ -53,16 +53,16 @@ const outcomeOf = (
     return "_tag" in located ? Effect.succeed(located) : run(spawner, located, limit ?? harnessLimit)
   })
 
-/** Turns an outcome into a delivery or a failure. The log gets `logged`, which never carries tool output. */
+/** Turns an outcome into a delivery or a failure. The log never carries tool output. */
 const conclude = (
   outcome: Outcome,
   verdict: Verdict,
-  label: string,
-  logged: string = quietReason(label, outcome)
+  label: string
 ): Effect.Effect<void, WakeTarget.DeliveryFailed> =>
   Effect.gen(function*() {
     const annotations = { command: label, result: outcome._tag }
     if (verdict._tag === "Failed") {
+      const logged = quietReason(label, outcome)
       yield* Effect.logWarning("wake command failed", Cause.fail(new WakeTarget.DeliveryFailed({ reason: logged }))).pipe(
         Effect.annotateLogs({ ...annotations, error: logged })
       )
@@ -84,20 +84,18 @@ const attempt = (
  * Sends to the thread as stored. When t3 has no such thread and the id is bare, sends again to the
  * agent thread `mcp:<id>`, because a session inside an agent thread sees its id without the prefix.
  */
-const t3 = (runner: Runner, sessionId: string, text: string): Effect.Effect<void, WakeTarget.DeliveryFailed> =>
+const t3 = (runner: Runner, sessionId: string, text: string): Effect.Effect<void, WakeTarget.DeliveryFailed | WakeTarget.ThreadMissing> =>
   Effect.gen(function*() {
     const send = (id: string) => outcomeOf(runner, T3.invocation(id, text), T3.limit)
     const first = yield* send(sessionId)
-    if (!T3.isMissing(first)) return yield* conclude(first, T3.interpret(first), "t3")
+    if (!T3.isMissing(first, sessionId)) return yield* conclude(first, T3.interpret(first), "t3")
     const tried = [sessionId]
-    let last = first
     for (const id of Option.toArray(T3.agentThread(sessionId))) {
-      last = yield* send(id)
-      if (!T3.isMissing(last)) return yield* conclude(last, T3.interpret(last), "t3")
+      const outcome = yield* send(id)
+      if (!T3.isMissing(outcome, id)) return yield* conclude(outcome, T3.interpret(outcome), "t3")
       tried.push(id)
     }
-    const reason = T3.missingReason(tried)
-    return yield* conclude(last, { _tag: "Failed", reason }, "t3", reason)
+    return yield* new WakeTarget.ThreadMissing({ reason: T3.missingReason(tried) })
   })
 
 /** Checks that the run can still take a signal, then signals its channel. */

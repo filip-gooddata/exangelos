@@ -1,13 +1,13 @@
 import { Array as Arr, Cause, Clock, DateTime, Duration, Effect, Option, Result } from "effect"
-import { Delivery, Lifecycle, ConnectorRules, Subscription, Wake } from "@exangelos/domain"
-import type { Event, Ids, Limits, Connector, Session } from "@exangelos/domain"
+import { Delivery, Lifecycle, ConnectorRules, Session, Subscription, Wake } from "@exangelos/domain"
+import type { Event, Ids, Limits, Connector } from "@exangelos/domain"
 import { eventsForDisplay } from "../eventPreviews.ts"
 import { EventRepository } from "../../ports/EventRepository.ts"
 import { ConnectorRepository } from "../../ports/ConnectorRepository.ts"
 import type { SettingsStore } from "../../ports/SettingsStore.ts"
 import { SubscriptionRepository } from "../../ports/SubscriptionRepository.ts"
 import { WakeRepository } from "../../ports/WakeRepository.ts"
-import { DeliveryFailed, type TargetGone, WakeTarget } from "../../ports/WakeTarget.ts"
+import { DeliveryFailed, WakeTarget } from "../../ports/WakeTarget.ts"
 import { currentLimits } from "../Limits.ts"
 import type { SubscriptionLocks } from "../Locks.ts"
 import { type CommitServices, commit, logAnnotations } from "../Transitions.ts"
@@ -32,6 +32,8 @@ export type DeliveryServices =
  * sits above every wake command's own limit, so the command's limit decides and its outcome is logged.
  */
 export const deliveryTimeout = Duration.minutes(3)
+const missingThreadMinimum = 3
+const missingThreadWindow = Duration.minutes(5)
 
 const isDue = (wake: Wake.Wake, now: DateTime.Utc): boolean =>
   wake.attempts.nextAttemptAt === undefined || DateTime.isLessThanOrEqualTo(wake.attempts.nextAttemptAt, now)
@@ -74,6 +76,8 @@ export const decide = (
   limits: Limits.Limits
 ) =>
   Effect.gen(function*() {
+    // A restart can leave the wake queued after its subscription was ended for a gone target.
+    if (subscription.state._tag === "Ended" && subscription.state.reason._tag === "TargetGone") return drop
     const connectors = yield* ConnectorRepository
     const connector = yield* connectors.find(subscription.connector)
     const available = Option.exists(connector, ConnectorRules.isAvailable)
@@ -142,7 +146,15 @@ const claim = (listed: Wake.Wake, now: DateTime.Utc, limits: Limits.Limits) =>
           yield* Effect.logDebug("wake dropped").pipe(Effect.annotateLogs(logAnnotations(subscription)))
           return Option.none<Claim>()
         }
-        const sending: Wake.Wake = { ...wake, state: "sending" }
+        // After a restart a sending wake has an unknown outcome, which breaks a run of misses.
+        const { missingThread, ...attempts } = wake.attempts
+        const sending: Wake.Wake = {
+          ...wake,
+          state: "sending",
+          attempts: wake.state === "waiting" && missingThread?.sessionId === subscription.wakeTarget.sessionId
+            ? wake.attempts
+            : attempts
+        }
         yield* wakes.update(sending)
         return Option.some<Claim>({ wake: sending, session: subscription.wakeTarget, content: decision.content, events: pending })
       })),
@@ -166,21 +178,51 @@ const settle = (wake: Wake.Wake) =>
     }))
 
 /**
- * Under the subscription's lock: drops the wake and ends the subscription when the target is gone for
- * good. The ended subscription owes no wake, since nothing is left to take it; its events stay.
+ * The current wake is still being sent to the current target. Drop it and, if active, end the
+ * subscription without requesting another wake. Its events and any existing terminal state stay.
  */
-const giveUp = (wake: Wake.Wake, gone: TargetGone) =>
+const giveUp = (subscription: Subscription.Subscription, wake: Wake.Wake, reason: string, now: DateTime.Utc) =>
+  Effect.uninterruptible(Effect.gen(function*() {
+    const ended = Lifecycle.end(subscription, { _tag: "TargetGone", reason }, now)
+    if (Result.isSuccess(ended)) {
+      yield* commit(Option.some(subscription), { ...ended.success, wake: Option.none() })
+    }
+    yield* (yield* WakeRepository).update({ ...wake, state: "dropped" })
+    yield* Effect.logWarning(Result.isSuccess(ended) ? "wake target gone; subscription ended" : "wake dropped because its target is gone").pipe(
+      Effect.annotateLogs({ ...logAnnotations(subscription), error: reason, state: subscription.state._tag })
+    )
+  }))
+
+/** Under the subscription's lock: acts on evidence only while the same wake and target are current. */
+const withCurrentSend = <R>(
+  { wake, session }: Claim,
+  act: (subscription: Subscription.Subscription, current: Wake.Wake) => Effect.Effect<void, never, R>
+) =>
   withSubscription(wake.subscription, (subscription) =>
     Effect.gen(function*() {
-      const wakes = yield* WakeRepository
+      if (subscription.wakeTarget === undefined || !Session.sameSession(subscription.wakeTarget, session)) return
       const current = yield* findWake(wake.subscription, wake.id)
-      if (Option.exists(current, (found) => found.state === "sending")) yield* wakes.update({ ...wake, state: "dropped" })
-      const ended = Lifecycle.end(subscription, { _tag: "TargetGone", reason: gone.reason }, yield* DateTime.now)
-      if (Result.isFailure(ended)) return
-      yield* Effect.uninterruptible(commit(Option.some(subscription), { ...ended.success, wake: Option.none() }))
-      yield* Effect.logWarning("wake target gone; subscription ended").pipe(
-        Effect.annotateLogs({ ...logAnnotations(subscription), error: gone.reason })
-      )
+      if (Option.isSome(current) && current.value.state === "sending") yield* act(subscription, current.value)
+    }))
+
+const logRetry = (durationMs: number, attempt: number) =>
+  Effect.logInfo("wake not delivered").pipe(Effect.annotateLogs({ outcome: "error", durationMs, attempt }))
+
+const threadMissing = (claim: Claim, reason: string, durationMs: number, now: DateTime.Utc, limits: Limits.Limits) =>
+  withCurrentSend(claim, (subscription, wake) =>
+    Effect.gen(function*() {
+      const previous = wake.attempts.missingThread
+      const missingThread = { sessionId: claim.session.sessionId, count: (previous?.count ?? 0) + 1, since: previous?.since ?? now }
+      const retry = Delivery.retry(wake, reason, now, limits)
+      const attempts = { ...retry.attempts, missingThread }
+      if (missingThread.count >= missingThreadMinimum &&
+        DateTime.isGreaterThanOrEqualTo(now, DateTime.addDuration(missingThread.since, missingThreadWindow))) {
+        const { nextAttemptAt: _nextAttemptAt, ...completed } = attempts
+        yield* giveUp(subscription, { ...wake, attempts: completed }, reason, now)
+      } else {
+        yield* (yield* WakeRepository).update({ ...retry, attempts })
+        yield* logRetry(durationMs, attempts.count)
+      }
     }))
 
 const attempt = (listed: Wake.Wake, now: DateTime.Utc, limits: Limits.Limits) =>
@@ -190,7 +232,8 @@ const attemptOnce = (listed: Wake.Wake, now: DateTime.Utc, limits: Limits.Limits
   Effect.gen(function*() {
     const claimed = yield* claim(listed, now, limits)
     if (Option.isNone(claimed)) return
-    const { content, events, session, wake } = claimed.value
+    const send = claimed.value
+    const { content, events, session, wake } = send
     const sender = yield* WakeTarget
     const started = yield* Clock.currentTimeMillis
     const elapsed = Effect.map(Clock.currentTimeMillis, (now) => now - started)
@@ -208,16 +251,18 @@ const attemptOnce = (listed: Wake.Wake, now: DateTime.Utc, limits: Limits.Limits
       Effect.andThen(Effect.flatMap(elapsed, (durationMs) =>
         Effect.logInfo("wake delivered").pipe(Effect.annotateLogs({ outcome: "ok", durationMs })))),
       Effect.andThen(Effect.flatMap(DateTime.now, (deliveredAt) => settle({ ...wake, state: "delivered", deliveredAt }))),
-      Effect.catchTag("DeliveryFailed", (failure) =>
-        elapsed.pipe(
-          Effect.flatMap((durationMs) =>
-            Effect.logInfo("wake not delivered").pipe(
-              Effect.annotateLogs({ outcome: "error", durationMs, attempt: wake.attempts.count + 1 })
-            )),
+      Effect.catchTags({
+        DeliveryFailed: (failure) => elapsed.pipe(
+          Effect.flatMap((durationMs) => logRetry(durationMs, wake.attempts.count + 1)),
           Effect.andThen(DateTime.now),
           Effect.flatMap((failedAt) => settle(Delivery.retry(wake, failure.reason, failedAt, limits)))
-        )),
-      Effect.catchTag("TargetGone", (gone) => giveUp(wake, gone)),
+        ),
+        ThreadMissing: ({ reason }) => Effect.gen(function*() {
+          yield* threadMissing(send, reason, yield* elapsed, yield* DateTime.now, limits)
+        }),
+        TargetGone: ({ reason }) => withCurrentSend(send, (subscription, current) =>
+          Effect.flatMap(DateTime.now, (now) => giveUp(subscription, current, reason, now)))
+      }),
       Effect.annotateLogs({ connector: content.connector, session: session.sessionId, target: session.harness })
     )
   }).pipe(Effect.annotateLogs({ subscription: listed.subscription, wake: listed.id, reason: listed.reason }))
