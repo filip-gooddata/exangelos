@@ -76,7 +76,6 @@ export const decide = (
   limits: Limits.Limits
 ) =>
   Effect.gen(function*() {
-    // A restart can leave the wake queued after its subscription was ended for a gone target.
     if (subscription.state._tag === "Ended" && subscription.state.reason._tag === "TargetGone") return drop
     const connectors = yield* ConnectorRepository
     const connector = yield* connectors.find(subscription.connector)
@@ -146,7 +145,6 @@ const claim = (listed: Wake.Wake, now: DateTime.Utc, limits: Limits.Limits) =>
           yield* Effect.logDebug("wake dropped").pipe(Effect.annotateLogs(logAnnotations(subscription)))
           return Option.none<Claim>()
         }
-        // After a restart a sending wake has an unknown outcome, which breaks a run of misses.
         const { missingThread, ...attempts } = wake.attempts
         const sending: Wake.Wake = {
           ...wake,

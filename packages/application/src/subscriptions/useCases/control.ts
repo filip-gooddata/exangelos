@@ -128,7 +128,6 @@ export const retarget = (
         const wakes = yield* WakeRepository
         const open = yield* wakes.findUndelivered(subscription.id)
         if (Option.isSome(open) && (open.value.state === "sending" || open.value.attempts.missingThread !== undefined)) {
-          // A send to the old thread cannot supply evidence for the new target.
           const { missingThread: _missingThread, ...attempts } = open.value.attempts
           yield* wakes.update({ ...open.value, state: "waiting", attempts })
         }

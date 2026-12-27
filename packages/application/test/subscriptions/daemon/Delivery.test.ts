@@ -106,6 +106,23 @@ describe("deliverDue", () => {
         expect((yield* eventsOf(subscription)).map((event) => event.number)).toEqual([1])
       }).pipe(Effect.provide(layer)))
 
+    it.effect("starts a fresh streak when a restart left a wake sending", () =>
+      Effect.gen(function*() {
+        const subscription = yield* seedT3()
+        yield* (yield* WakeTargetFake).missingWith(missingReason)
+        yield* (yield* SubscriptionIntake).ingest(subscription.id, { _tag: "Event", event: reported("a") })
+        yield* sendAfter("5 seconds")
+        yield* sendAfter("5 seconds")
+        const wakes = yield* WakeRepository
+        const wake = Option.getOrThrow(yield* wakes.findUndelivered(subscription.id))
+        expect(wake.attempts.missingThread?.count).toBe(2)
+        yield* wakes.update({ ...wake, state: "sending" })
+
+        yield* sendAfter("5 minutes")
+        expect((yield* reload(subscription)).state._tag).toBe("Active")
+        expect((yield* wakesOf(subscription))[0]?.attempts.missingThread?.count).toBe(1)
+      }).pipe(Effect.provide(layer)))
+
     it.effect("forgets misses after another failure even if its message is the same", () =>
       Effect.gen(function*() {
         const subscription = yield* seedT3()
