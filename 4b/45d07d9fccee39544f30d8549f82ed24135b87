@@ -1,0 +1,19 @@
+packages/application/test/subscriptions/daemon/Delivery.test.ts
+  s_e4fa1311b05c9b::t_69277a95c405ef 109-125
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "4b45d07d9fccee39544f30d8549f82ed24135b87",
+  "prompts": {},
+  "sessions": {
+    "s_e4fa1311b05c9b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a273d5-af24-74d2-9f57-e398413b708f",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    }
+  }
+}
