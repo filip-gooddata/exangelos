@@ -34,6 +34,8 @@ describe("T3 Code", () => {
       _tag: "Failed",
       reason: "t3 exited with 1: Thread t1 is archived and cannot receive messages."
     })
+    const linked = "Thread t1 was not found. Thread ids belong to one environment: for a thread on a linked one, find it with `t3_environment_links` and pass its `environmentId` to a tool that takes one.\n"
+    expect(T3.isMissing(exited(1, "CLI warning", linked), "t1")).toBe(true)
     expect(T3.isMissing(exited(1, "", "Thread x is no longer available. Did you mean `mcp:x`?\n"), "x")).toBe(true)
     expect(T3.isMissing(exited(1, "", "Thread t1 is archived and cannot receive messages.\n"), "t1")).toBe(false)
     expect(T3.isMissing(exited(1, "", "Thread other was not found.\n"), "t1")).toBe(false)

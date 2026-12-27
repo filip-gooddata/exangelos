@@ -44,7 +44,9 @@ export const interpret = (outcome: Outcome): Verdict => {
  */
 export const isMissing = (outcome: Outcome, sessionId: string): boolean => {
   if (outcome._tag !== "Exited" || outcome.exitCode !== 1) return false
-  const answer = (outcome.stderr.trim() || outcome.stdout.trim()).split(/\r?\n/).at(-1)?.trim()
+  const line = (outcome.stderr.trim() || outcome.stdout.trim()).split(/\r?\n/).at(-1)?.trim()
+  const hint = " Thread ids belong to one environment: for a thread on a linked one, find it with `t3_environment_links` and pass its `environmentId` to a tool that takes one."
+  const answer = line?.endsWith(hint) ? line.slice(0, -hint.length) : line
   const unavailable = `Thread ${sessionId} is no longer available.`
   return answer === `Thread ${sessionId} was not found.` ||
     answer === unavailable ||
