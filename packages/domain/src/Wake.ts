@@ -16,7 +16,13 @@ export type WakeState = typeof WakeState.Type
 export const Attempts = Schema.Struct({
   count: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
   lastError: Schema.optionalKey(Schema.String),
-  nextAttemptAt: Schema.optionalKey(Schema.DateTimeUtc)
+  nextAttemptAt: Schema.optionalKey(Schema.DateTimeUtc),
+  /** Consecutive explicit misses from T3 for this wake and thread. */
+  missingThread: Schema.optionalKey(Schema.Struct({
+    sessionId: Schema.NonEmptyString,
+    count: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
+    since: Schema.DateTimeUtc
+  }))
 })
 export type Attempts = typeof Attempts.Type
 

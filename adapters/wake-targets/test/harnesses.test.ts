@@ -34,8 +34,13 @@ describe("T3 Code", () => {
       _tag: "Failed",
       reason: "t3 exited with 1: Thread t1 is archived and cannot receive messages."
     })
-    expect(T3.isMissing(exited(1, "", "Thread x is no longer available. Did you mean `mcp:x`?\n"))).toBe(true)
-    expect(T3.isMissing(exited(1, "", "Thread t1 is archived and cannot receive messages.\n"))).toBe(false)
+    const linked = "Thread t1 was not found. Thread ids belong to one environment: for a thread on a linked one, find it with `t3_environment_links` and pass its `environmentId` to a tool that takes one.\n"
+    expect(T3.isMissing(exited(1, "CLI warning", linked), "t1")).toBe(true)
+    expect(T3.isMissing(exited(1, "", "Thread x is no longer available. Did you mean `mcp:x`?\n"), "x")).toBe(true)
+    expect(T3.isMissing(exited(1, "", "Thread t1 is archived and cannot receive messages.\n"), "t1")).toBe(false)
+    expect(T3.isMissing(exited(1, "", "Thread other was not found.\n"), "t1")).toBe(false)
+    expect(T3.isMissing(exited(1, "", "Thread t1 was not found. T3 is starting.\n"), "t1")).toBe(false)
+    expect(T3.isMissing(exited(1, "Thread t1 was not found.\n", "Could not connect to T3.\n"), "t1")).toBe(false)
     expect(T3.interpret(timedOut)).toEqual({
       _tag: "Failed",
       reason: "t3 did not finish within 30s; the wake may not have arrived and is sent again"
@@ -92,12 +97,23 @@ describe("T3 Code", () => {
     Effect.gen(function*() {
       const missing = (run: Spawned): Answer => ({ exitCode: 1, stderr: `Thread ${run.args[3]} was not found.\n` })
       const bare = yield* deliverWith("7ec7c0e4", missing)
-      const reason = "t3 has no thread 7ec7c0e4 or mcp:7ec7c0e4; the session is gone or was never a T3 thread"
-      expect(bare.exit).toEqual(Exit.fail(new WakeTarget.DeliveryFailed({ reason })))
-      expect(new WakeTarget.DeliveryFailed({ reason }).message).toBe(reason)
+      const reason = "t3 reported no thread 7ec7c0e4 or mcp:7ec7c0e4"
+      expect(bare.exit).toEqual(Exit.fail(new WakeTarget.ThreadMissing({ reason })))
+      expect(new WakeTarget.ThreadMissing({ reason }).message).toBe(reason)
       expect(bare.threads).toEqual(["7ec7c0e4", "mcp:7ec7c0e4"])
       const prefixed = yield* deliverWith("t3-f40a4b45:x", missing)
+      expect(prefixed.exit).toEqual(Exit.fail(new WakeTarget.ThreadMissing({ reason: "t3 reported no thread t3-f40a4b45:x" })))
       expect(prefixed.threads).toEqual(["t3-f40a4b45:x"])
+    }))
+
+  it.effect("reports an unavailable fallback as a retryable failure without missing-thread evidence", () =>
+    Effect.gen(function*() {
+      const { exit, threads } = yield* deliverWith("t1", (run) =>
+        run.args[3] === "t1"
+          ? { exitCode: 1, stderr: "Thread t1 was not found.\n" }
+          : { exitCode: 1, stderr: "Could not connect to T3.\n" })
+      expect(exit).toEqual(Exit.fail(new WakeTarget.DeliveryFailed({ reason: "t3 exited with 1: Could not connect to T3." })))
+      expect(threads).toEqual(["t1", "mcp:t1"])
     }))
 
   it.effect("gives a slow t3 two minutes, then fails the attempt so the wake is sent again", () =>

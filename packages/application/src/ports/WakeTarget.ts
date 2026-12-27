@@ -10,6 +10,15 @@ export class DeliveryFailed extends Schema.TaggedError<DeliveryFailed>()("Delive
   }
 }
 
+/** T3 reports no thread under any of the ids tried in this attempt. */
+export class ThreadMissing extends Schema.TaggedError<ThreadMissing>()("ThreadMissing", {
+  reason: Schema.String
+}) {
+  override get message(): string {
+    return this.reason
+  }
+}
+
 /** The target will never take a wake again, such as a workflow run that has ended or was deleted. */
 export class TargetGone extends Schema.TaggedError<TargetGone>()("TargetGone", {
   reason: Schema.String
@@ -28,11 +37,12 @@ export interface Delivery {
 export class WakeTarget extends Context.Service<WakeTarget, {
   /**
    * Renders the wake and hands it to the target through its harness. Fails with TargetGone only when
-   * the target says it is gone for good; every other failure is DeliveryFailed and is tried again.
+   * the target says it is gone for good. ThreadMissing is evidence for one attempt; DeliveryFailed
+   * is retried and carries no evidence that the thread is missing.
    */
   readonly deliver: (
     target: Session.Target,
     content: Wake.WakeContent,
     delivery?: Delivery
-  ) => Effect.Effect<void, DeliveryFailed | TargetGone>
+  ) => Effect.Effect<void, DeliveryFailed | ThreadMissing | TargetGone>
 }>()("@exangelos/application/WakeTarget") {}
