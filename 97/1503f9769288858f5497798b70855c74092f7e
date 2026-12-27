@@ -1,0 +1,21 @@
+adapters/wake-targets/src/T3.ts
+  s_e4fa1311b05c9b::t_1ea29f05549b93 47-49
+adapters/wake-targets/test/harnesses.test.ts
+  s_e4fa1311b05c9b::t_c5df675fc88ec1 37-38
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "971503f9769288858f5497798b70855c74092f7e",
+  "prompts": {},
+  "sessions": {
+    "s_e4fa1311b05c9b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a273d5-af24-74d2-9f57-e398413b708f",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Filip Kalný <filip.kalny@gooddata.com>"
+    }
+  }
+}
