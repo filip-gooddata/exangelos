@@ -34,6 +34,11 @@ export interface ReviewerQuery {
   readonly findRequest: boolean
 }
 
+export interface PullRequestQuery {
+  readonly since: Since | undefined
+  readonly reviewer: ReviewerQuery | null
+}
+
 const Login = Schema.NullOr(Schema.Struct({ login: Schema.String }))
 const Backward = Schema.Struct({ hasPreviousPage: Schema.Boolean, startCursor: Schema.NullOr(Schema.String) })
 
@@ -118,7 +123,7 @@ const Connections = {
   commits: Schema.optionalKey(Commits)
 }
 
-const PullRequestNode = Schema.Struct({
+const PullRequestNode = Schema.StructWithRest(Schema.Struct({
   url: Schema.String,
   title: Schema.String,
   state: Schema.Literals(["OPEN", "CLOSED", "MERGED"]),
@@ -139,9 +144,11 @@ const PullRequestNode = Schema.Struct({
     )
   })),
   reviewRequests: Schema.Struct({ nodes: Schema.Array(Schema.Struct({ requestedReviewer: Reviewer })) }),
-  reviewerReviews: Schema.Struct({ nodes: Schema.Array(Schema.Struct({ submittedAt: Schema.NullOr(Schema.String) })) }),
   ...Connections
-})
+}), [Schema.Record(
+  Schema.TemplateLiteral(["reviewerReviews", Schema.String]),
+  Schema.Struct({ nodes: Schema.Array(Schema.Struct({ submittedAt: Schema.NullOr(Schema.String) })) })
+)])
 
 const PullRequestData = Schema.Struct({
   repository: Schema.NullOr(Schema.Struct({ pullRequest: Schema.NullOr(PullRequestNode) }))
@@ -204,7 +211,7 @@ type Nodes = {
 }
 
 export interface Fetched {
-  readonly snapshot: Snapshot
+  readonly snapshots: ReadonlyMap<PullRequestQuery, Snapshot>
   readonly quota: Option.Option<Quota>
 }
 
@@ -214,8 +221,7 @@ export class GitHub extends Context.Service<GitHub, {
   readonly pullRequest: (
     connection: Connection,
     ref: PullRequestRef,
-    since: Since | undefined,
-    reviewer: ReviewerQuery | null
+    queries: ReadonlyArray<PullRequestQuery>
   ) => Effect.Effect<Fetched, GitHubError>
 }>()("@exangelos/connector-github-pr/GitHub") {}
 
@@ -238,15 +244,51 @@ export const layer = Layer.effect(
     const pullRequest = (
       connection: Connection,
       ref: PullRequestRef,
-      since: Since | undefined,
-      reviewer: ReviewerQuery | null
+      queries: ReadonlyArray<PullRequestQuery>
     ) =>
       Effect.gen(function*() {
         const variables = { owner: ref.owner, repo: ref.repo, number: ref.number }
         const notFound = new NotFound({ reason: `No pull request ${ref.owner}/${ref.repo}#${ref.number}` })
-        const first = yield* post(connection, PullRequestData, Query.pullRequest, { ...variables, reviewer: reviewer?.login ?? null })
+        const aliases = new Map<string, ReturnType<typeof Query.reviewerAlias>>()
+        const reviewerVariables: Record<string, string> = {}
+        for (const { reviewer } of queries) {
+          if (reviewer === null || aliases.has(reviewer.login.toLowerCase())) continue
+          const alias = Query.reviewerAlias(aliases.size)
+          aliases.set(reviewer.login.toLowerCase(), alias)
+          reviewerVariables[alias] = reviewer.login
+        }
+        const first = yield* post(connection, PullRequestData, Query.pullRequest([...aliases.values()]), {
+          ...variables,
+          ...reviewerVariables
+        })
         const pr = first.data.repository?.pullRequest
         if (pr == null) return yield* notFound
+        for (const alias of aliases.values()) {
+          if (pr[alias] === undefined) {
+            return yield* new Transport.Unavailable({ reason: "GitHub sent no review history for a requested reviewer" })
+          }
+        }
+
+        const requestedReviewers = pr.reviewRequests.nodes.flatMap((n) =>
+          n.requestedReviewer?.login === undefined ? [] : [n.requestedReviewer.login]
+        )
+        type History = "reviews" | "comments" | "timeline"
+        const views = queries.map((query) => {
+          const reviewer = query.reviewer
+          return {
+            query,
+            lengths: { reviews: 0, comments: 0, timeline: 0 },
+            outstanding: reviewer?.findRequest === true && requestedReviewers.some((login) => Logins.same(login, reviewer.login))
+              ? reviewer.login
+              : null
+          }
+        })
+        // Fetch each page once. Keep the boundaries each watch would have reached on its own.
+        const moreFor = {
+          reviews: new Set(views),
+          comments: new Set(views),
+          timeline: new Set(views)
+        }
 
         const nodes: Nodes = { reviews: [], comments: [], threads: [], timeline: [], checks: [] }
         let quota = first.quota
@@ -258,36 +300,40 @@ export const layer = Layer.effect(
         })
         // Older pages hold only items created before this page's, so ones at the mark's instant were seen already.
         const reached = (mark: string | null, oldest: string | null) => mark !== null && oldest !== null && oldest <= mark
-        const outstanding = reviewer !== null && reviewer.findRequest &&
-            pr.reviewRequests.nodes.some((n) => Logins.same(n.requestedReviewer?.login ?? null, reviewer.login))
-          ? reviewer.login
-          : null
-        const requestFound = () =>
-          nodes.timeline.some((n) =>
-            n.__typename === "ReviewRequestedEvent" && Logins.same(n.requestedReviewer?.login ?? null, outstanding)
-          )
-        const older = <N>(
-          key: "reviews" | "comments" | "timeline",
-          page: { readonly pageInfo: typeof Backward.Type; readonly nodes: ReadonlyArray<N> } | undefined,
-          into: Array<N>,
-          at: (node: N) => string | null,
-          pending: Partial<Record<Query.Connection, string>>
+        const older = <K extends History>(
+          key: K,
+          page: { readonly pageInfo: typeof Backward.Type; readonly nodes: Readonly<Nodes[K]> } | undefined,
+          at: (node: Nodes[K][number]) => string | null,
+          pending: Partial<Record<Query.Connection, string>>,
+          requestFound?: (login: string) => boolean
         ) => {
           if (page === undefined) return
+          const into: Array<Nodes[K][number]> = nodes[key]
           into.unshift(...page.nodes)
           const oldest = page.nodes[0] === undefined ? null : at(page.nodes[0])
-          const wanted = (since !== undefined && !reached(since[key], oldest)) ||
-            (key === "timeline" && outstanding !== null && !requestFound())
-          if (page.pageInfo.hasPreviousPage && page.pageInfo.startCursor && wanted) {
+          for (const view of moreFor[key]) {
+            view.lengths[key] = into.length
+            if (requestFound !== undefined && view.outstanding !== null && requestFound(view.outstanding)) {
+              view.outstanding = null
+            }
+            const mark = view.query.since
+            const wanted = (mark !== undefined && !reached(mark[key], oldest)) ||
+              (key === "timeline" && view.outstanding !== null)
+            if (!wanted) moreFor[key].delete(view)
+          }
+          if (page.pageInfo.hasPreviousPage && page.pageInfo.startCursor && moreFor[key].size > 0) {
             pending[key] = page.pageInfo.startCursor
           }
         }
 
         const collect = (connections: typeof ConnectionsNode.Type) => {
           const pending: Partial<Record<Query.Connection, string>> = {}
-          older("reviews", connections.reviews, nodes.reviews, (n) => n.submittedAt, pending)
-          older("comments", connections.comments, nodes.comments, (n) => n.createdAt, pending)
-          older("timeline", connections.timelineItems, nodes.timeline, (n) => n.createdAt ?? null, pending)
+          older("reviews", connections.reviews, (n) => n.submittedAt, pending)
+          older("comments", connections.comments, (n) => n.createdAt, pending)
+          older("timeline", connections.timelineItems, (n) => n.createdAt ?? null, pending, (login) =>
+            connections.timelineItems?.nodes.some((n) =>
+              n.__typename === "ReviewRequestedEvent" && Logins.same(n.requestedReviewer?.login ?? null, login)
+            ) ?? false)
           // A reply can arrive on any thread, however old, so every page of threads is read.
           const threads = connections.reviewThreads
           if (threads !== undefined) {
@@ -347,7 +393,7 @@ export const layer = Layer.effect(
           url: n.url,
           review: n.pullRequestReview?.id ?? null
         })
-        const snapshot: Snapshot = {
+        const common = {
           url: pr.url,
           title: pr.title,
           state: pr.state,
@@ -362,24 +408,7 @@ export const layer = Layer.effect(
           reviewDecision: pr.reviewDecision,
           checks: nodes.checks.map(toCheck),
           requiredChecks: [...new Set(rules)],
-          reviews: nodes.reviews.flatMap((n) =>
-            n.submittedAt === null || n.state === "PENDING" ? [] : [{
-              id: n.id,
-              author: author(n.author),
-              state: n.state,
-              body: n.body,
-              submittedAt: n.submittedAt,
-              url: n.url,
-              commit: n.commit?.oid ?? null
-            }]
-          ),
-          comments: nodes.comments.map((n) => ({
-            id: n.id,
-            author: author(n.author),
-            body: n.body,
-            createdAt: n.createdAt,
-            url: n.url
-          })),
+          requestedReviewers,
           threads: nodes.threads.flatMap((n) => {
             const opening = n.opener.nodes[0]
             if (opening === undefined || opening.state === "PENDING") return []
@@ -401,26 +430,48 @@ export const layer = Layer.effect(
               url: opening.url,
               replies: later.map(toComment)
             }]
-          }),
-          requestedReviewers: pr.reviewRequests.nodes.flatMap((n) =>
-            n.requestedReviewer?.login === undefined ? [] : [n.requestedReviewer.login]
-          ),
-          reviewRequests: nodes.timeline.flatMap((n) =>
-            n.__typename !== "ReviewRequestedEvent" || n.id === undefined || n.createdAt === undefined ? [] : [{
-              id: n.id,
-              reviewer: n.requestedReviewer?.login ?? null,
-              createdAt: n.createdAt
-            }]
-          ),
-          draftEvents: nodes.timeline.flatMap((n) =>
-            (n.__typename !== "ConvertToDraftEvent" && n.__typename !== "ReadyForReviewEvent") || n.id === undefined ||
-              n.createdAt === undefined
-              ? []
-              : [{ id: n.id, toDraft: n.__typename === "ConvertToDraftEvent", createdAt: n.createdAt }]
-          ),
-          reviewerFirstReviewAt: reviewer === null ? null : pr.reviewerReviews.nodes[0]?.submittedAt ?? null
+          })
         }
-        return { snapshot, quota }
+        const snapshotFor = ({ query, lengths }: typeof views[number]): Snapshot => {
+          const alias = query.reviewer === null ? undefined : aliases.get(query.reviewer.login.toLowerCase())
+          const timeline = nodes.timeline.slice(nodes.timeline.length - lengths.timeline)
+          return {
+            ...common,
+            reviews: nodes.reviews.slice(nodes.reviews.length - lengths.reviews).flatMap((n) =>
+              n.submittedAt === null || n.state === "PENDING" ? [] : [{
+                id: n.id,
+                author: author(n.author),
+                state: n.state,
+                body: n.body,
+                submittedAt: n.submittedAt,
+                url: n.url,
+                commit: n.commit?.oid ?? null
+              }]
+            ),
+            comments: nodes.comments.slice(nodes.comments.length - lengths.comments).map((n) => ({
+              id: n.id,
+              author: author(n.author),
+              body: n.body,
+              createdAt: n.createdAt,
+              url: n.url
+            })),
+            reviewRequests: timeline.flatMap((n) =>
+              n.__typename !== "ReviewRequestedEvent" || n.id === undefined || n.createdAt === undefined ? [] : [{
+                id: n.id,
+                reviewer: n.requestedReviewer?.login ?? null,
+                createdAt: n.createdAt
+              }]
+            ),
+            draftEvents: timeline.flatMap((n) =>
+              (n.__typename !== "ConvertToDraftEvent" && n.__typename !== "ReadyForReviewEvent") || n.id === undefined ||
+                n.createdAt === undefined
+                ? []
+                : [{ id: n.id, toDraft: n.__typename === "ConvertToDraftEvent", createdAt: n.createdAt }]
+            ),
+            reviewerFirstReviewAt: alias === undefined ? null : pr[alias]?.nodes[0]?.submittedAt ?? null
+          }
+        }
+        return { snapshots: new Map(views.map((view) => [view.query, snapshotFor(view)])), quota }
       })
 
     return GitHub.of({ viewer, pullRequest })

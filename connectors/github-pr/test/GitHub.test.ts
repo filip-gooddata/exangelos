@@ -7,10 +7,21 @@ import * as Stub from "./stubGitHub.ts"
 const ref = { owner: "acme", repo: "api", number: 7 }
 const connection = (host = "github.com"): GitHub.Connection => ({ host, token: Redacted.make("ghp_stubbed") })
 
+const fetchOne = (
+  connection: GitHub.Connection,
+  since?: GitHub.Since,
+  reviewer: GitHub.ReviewerQuery | null = null
+) => {
+  const query = { since, reviewer }
+  return GitHub.GitHub.use((github) => github.pullRequest(connection, ref, [query])).pipe(
+    Effect.map(({ snapshots }) => ({ snapshot: snapshots.get(query)! }))
+  )
+}
+
 const fetch = (answers: ReadonlyArray<Stub.Answer>, host?: string) =>
   Effect.gen(function*() {
     const stub = yield* Stub.make(answers)
-    const result = yield* GitHub.GitHub.use((github) => github.pullRequest(connection(host), ref, undefined, null)).pipe(
+    const result = yield* fetchOne(connection(host)).pipe(
       Effect.result,
       Effect.provide(Layer.provide(GitHub.layer, stub.layer))
     )
@@ -33,7 +44,7 @@ describe("GitHub", () => {
         checks: [{ name: "build", outcome: "failed", required: true }]
       })
       expect(sent.map((s) => [s.url, s.authorization, s.variables])).toEqual([
-        ["https://github.acme.dev/api/graphql", "Bearer ghp_stubbed", { owner: "acme", repo: "api", number: 7, reviewer: null }]
+        ["https://github.acme.dev/api/graphql", "Bearer ghp_stubbed", { owner: "acme", repo: "api", number: 7 }]
       ])
     }))
 
@@ -83,7 +94,7 @@ describe("GitHub", () => {
         threads: null,
         timeline: null
       }
-      const fiber = yield* GitHub.GitHub.use((github) => github.pullRequest(connection(), ref, since, null)).pipe(
+      const fiber = yield* fetchOne(connection(), since).pipe(
         Effect.provide(Layer.provide(GitHub.layer, stub.layer)),
         Effect.forkChild
       )
@@ -118,7 +129,7 @@ describe("GitHub", () => {
         threads: null,
         timeline: null
       }
-      const { snapshot } = yield* GitHub.GitHub.use((github) => github.pullRequest(connection(), ref, since, null)).pipe(
+      const { snapshot } = yield* fetchOne(connection(), since).pipe(
         Effect.provide(Layer.provide(GitHub.layer, stub.layer))
       )
 
@@ -138,7 +149,7 @@ describe("GitHub", () => {
       })
       const stub = yield* Stub.make([first, older, changed, older])
       const poll = (since: GitHub.Since | undefined) =>
-        GitHub.GitHub.use((github) => github.pullRequest(connection(), ref, since, null)).pipe(
+        fetchOne(connection(), since).pipe(
           Effect.provide(Layer.provide(GitHub.layer, stub.layer))
         )
 
@@ -166,7 +177,7 @@ describe("GitHub", () => {
         threads: null,
         timeline: null
       }
-      yield* GitHub.GitHub.use((github) => github.pullRequest(connection(), ref, since, null)).pipe(
+      yield* fetchOne(connection(), since).pipe(
         Effect.provide(Layer.provide(GitHub.layer, stub.layer))
       )
 
@@ -183,9 +194,9 @@ describe("GitHub", () => {
         }),
         Stub.timelinePage([{ id: "Q_1", login: "vera", createdAt: "2026-11-11T10:00:00Z" }], "before-Q_1")
       ])
-      const { snapshot } = yield* GitHub.GitHub.use((github) =>
-        github.pullRequest(connection(), ref, undefined, { login: "vera", findRequest: true })
-      ).pipe(Effect.provide(Layer.provide(GitHub.layer, stub.layer)))
+      const { snapshot } = yield* fetchOne(connection(), undefined, { login: "vera", findRequest: true }).pipe(
+        Effect.provide(Layer.provide(GitHub.layer, stub.layer))
+      )
 
       expect(snapshot.reviewRequests.map((r) => r.id)).toEqual(["Q_1", "Q_2"])
       expect((yield* stub.sent).map((s) => s.variables.timeline)).toEqual([undefined, "before-Q_2"])

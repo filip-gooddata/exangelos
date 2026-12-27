@@ -172,6 +172,7 @@ export const connector = Connector.make({
   ],
   handlers: Effect.gen(function*() {
     const github = yield* GitHub
+    const poll = yield* Poll.make
     const configured = yield* Ref.make(Option.none<Connection>())
     return {
       configure: (values) =>
@@ -208,7 +209,7 @@ export const connector = Connector.make({
           const { filters, ref } = yield* read(p).pipe(Effect.mapError((reason) => new Connector.SourceFailed({ reason })))
           let last = cursor
           let first = true
-          return Poll.watch(connection, ref, filters, cursor).pipe(
+          return poll.watch(connection, ref, filters, cursor).pipe(
             Stream.mapError((error) => {
               switch (error._tag) {
                 case "Unauthorized":
