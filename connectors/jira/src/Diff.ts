@@ -58,13 +58,14 @@ const documentText = (node: unknown): string => {
   return [text, inner].filter((part) => part !== "").join(" ")
 }
 
-const textBlock = (node: unknown): string | undefined => {
+const textBlock = (node: unknown, needed: number): string | undefined => {
   if (typeof node !== "object" || node === null || !("type" in node) || "text" in node) return undefined
   if (node.type !== "paragraph" && node.type !== "heading" && node.type !== "codeBlock") return undefined
   if (!("content" in node)) return node.type === "paragraph" ? "" : undefined
   if (!Array.isArray(node.content)) return undefined
   let text = ""
   for (const part of node.content) {
+    if (text.length >= needed) break
     if (typeof part !== "object" || part === null || !("type" in part) || "content" in part) return undefined
     if (part.type === "text" && "text" in part && typeof part.text === "string" && part.text !== "") {
       text += part.text
@@ -85,9 +86,11 @@ const startsWithCommentPrefix = (body: unknown, prefix: string): boolean => {
   }
   let leading = ""
   for (const [index, node] of body.content.entries()) {
-    const text = textBlock(node)
+    if (index > 0) leading += "\n"
+    if (leading.length >= prefix.length) return leading.startsWith(prefix)
+    const text = textBlock(node, prefix.length - leading.length)
     if (text === undefined) return false
-    leading += index === 0 ? text : `\n${text}`
+    leading += text
     if (leading.length >= prefix.length) return leading.startsWith(prefix)
     if (!prefix.startsWith(leading)) return false
   }

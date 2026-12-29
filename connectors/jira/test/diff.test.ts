@@ -161,6 +161,7 @@ describe("diffIssue", () => {
     const bodies = [
       { body: "[Automation] evidence", author: mia },
       { body: doc(paragraph(text("[Auto"), text("mation] evidence"))), author: mia },
+      { body: doc(paragraph(text("[Automation] please review "), { type: "mention" })), author: mia },
       { body: "I added evidence", author: mia },
       { body: "[Automation] evidence", author: { ...mia, accountId: "id-ana" } },
       { body: "[Automation] evidence", author: undefined },
@@ -192,7 +193,7 @@ describe("diffIssue", () => {
     const poll = diffIssue(input)
     const comments = (result: typeof poll) => result.events.filter((event) => event.type === "comment.added")
     expect(comments(poll).map((event) => event.dedupeKey)).toEqual(
-      updated.comments.items.slice(2).map(({ id }) => `10042:comment:${id}`)
+      updated.comments.items.slice(3).map(({ id }) => `10042:comment:${id}`)
     )
     expect(poll.events.find((event) => event.type === "comment.deleted")?.payload)
       .toMatchObject({ removed: 1, count: bodies.length })
