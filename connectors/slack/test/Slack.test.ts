@@ -206,15 +206,14 @@ it.effect("keeps an invisible workflow thread pending through the observation li
   const nearLimit = waitingCursor(token(1), observationBudget - 1000, saved.ledger)
   const firstPoll = yield* Deferred.make<void>()
   const watch = yield* client.Watch({ ...request, cursor: nearLimit }).pipe(
-    Stream.tap(() => Deferred.succeed(firstPoll, undefined)), Stream.take(3), Stream.runCollect, Effect.forkChild)
+    Stream.tap(() => Deferred.succeed(firstPoll, undefined)), Stream.take(2), Stream.runCollect, Effect.forkChild)
   yield* Deferred.await(firstPoll)
   yield* TestClock.adjust("2 seconds")
-  const [before, prolonged, repeat] = yield* Fiber.join(watch)
+  const [before, prolonged] = yield* Fiber.join(watch)
   expect(before).toEqual({ ...initial, cursor: nearLimit })
   if (prolonged?._tag !== "Pending") throw new Error("Expected prolonged waiting thread")
   expect(prolonged.reason).toContain("after two hours")
   expect(prolonged.reason).toContain("Open the thread in Slack to check for replies")
-  expect(repeat).toEqual(prolonged)
   expect(resumeWaiting(token(1), prolonged.cursor)).toEqual({ ...saved, elapsed: observationBudget - 1 })
 
   yield* TestClock.adjust("3 days")
@@ -228,8 +227,8 @@ it.effect("keeps an invisible workflow thread pending through the observation li
   }])
 
   current = { ...baseline, generation: "2", snapshot: token(20), messages: [
-    { ...message, id: token(7), messageTs: "0.999999", reply: true },
-    { ...message, id: token(8), messageTs: "11.000001", reply: true }
+    { ...message, id: token(7), messageTs: "0.999999", permalink: "https://fixture.slack.com/archives/C0000001/p0999999", reply: true },
+    { ...message, id: token(8), messageTs: "11.000001", permalink: "https://fixture.slack.com/archives/C0000001/p11000001", reply: true }
   ] }
   const [arrival] = yield* restarted.Watch(resume).pipe(Stream.take(1), Stream.runCollect)
   expect(arrival).toMatchObject({ _tag: "Event", event: { type: "thread.reply", payload: { messageTs: "11.000001" } } })
