@@ -58,6 +58,42 @@ const documentText = (node: unknown): string => {
   return [text, inner].filter((part) => part !== "").join(" ")
 }
 
+const textBlock = (node: unknown): string | undefined => {
+  if (typeof node !== "object" || node === null || !("type" in node) || "text" in node) return undefined
+  if (node.type !== "paragraph" && node.type !== "heading" && node.type !== "codeBlock") return undefined
+  if (!("content" in node)) return node.type === "paragraph" ? "" : undefined
+  if (!Array.isArray(node.content)) return undefined
+  let text = ""
+  for (const part of node.content) {
+    if (typeof part !== "object" || part === null || !("type" in part) || "content" in part) return undefined
+    if (part.type === "text" && "text" in part && typeof part.text === "string" && part.text !== "") {
+      text += part.text
+    } else if (part.type === "hardBreak" && !("text" in part)) {
+      text += "\n"
+    } else {
+      return undefined
+    }
+  }
+  return text
+}
+
+const startsWithCommentPrefix = (body: unknown, prefix: string): boolean => {
+  if (typeof body === "string") return body.startsWith(prefix)
+  if (typeof body !== "object" || body === null || !("type" in body) || body.type !== "doc" ||
+    !("version" in body) || body.version !== 1 || "text" in body || !("content" in body) || !Array.isArray(body.content)) {
+    return false
+  }
+  let leading = ""
+  for (const [index, node] of body.content.entries()) {
+    const text = textBlock(node)
+    if (text === undefined) return false
+    leading += index === 0 ? text : `\n${text}`
+    if (leading.length >= prefix.length) return leading.startsWith(prefix)
+    if (!prefix.startsWith(leading)) return false
+  }
+  return false
+}
+
 /**
  * Splits a tail into the items the previous position had not seen and the position after it.
  * New items are those after the last item whose id the position remembers. When none of those
@@ -178,16 +214,23 @@ export const diffIssue = (input: {
   /** The key the subscription names, which the issue had before any move the cursor records. */
   readonly subscribedKey?: string | undefined
   readonly fields?: ReadonlyArray<string> | undefined
+  readonly ignoreOwnCommentPrefix?: string | undefined
+  readonly readerAccountId?: string | undefined
   readonly observedAt: DateTime.Utc
 }): IssuePoll => {
-  const { fields, observedAt, previous, siteUrl, snapshot } = input
+  const { fields, ignoreOwnCommentPrefix, observedAt, previous, readerAccountId, siteUrl, snapshot } = input
   const link = browseLink(siteUrl, snapshot.key)
   const known = previous?.issueId === snapshot.id ? previous : undefined
   const changelog = advance(known?.changelog, snapshot.changelog)
   const comments = advance(known?.comments, snapshot.comments)
+  const reportedComments = !ignoreOwnCommentPrefix || !readerAccountId
+    ? comments.fresh
+    : comments.fresh.filter((comment) =>
+      comment.author?.accountId !== readerAccountId || !startsWithCommentPrefix(comment.body, ignoreOwnCommentPrefix)
+    )
   const events = [
     ...changelog.fresh.flatMap((history) => historyEvents(snapshot, link, history, fields)),
-    ...comments.fresh.map((comment) => commentEvent(snapshot, siteUrl, comment))
+    ...reportedComments.map((comment) => commentEvent(snapshot, siteUrl, comment))
   ].sort((a, b) => DateTime.toEpochMillis(a.occurredAt) - DateTime.toEpochMillis(b.occurredAt))
   let valueChanges = known?.valueChanges ?? 0
   if (known?.values !== undefined) {

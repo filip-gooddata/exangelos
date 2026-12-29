@@ -12,6 +12,7 @@ export interface JiraSite {
   readonly api: string
   readonly email: string
   readonly token: Redacted.Redacted<string>
+  readonly readerAccountId?: string | undefined
 }
 
 /** Checks that the site URL is https, since the token is sent there, and keeps only its origin. */

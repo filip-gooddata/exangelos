@@ -153,6 +153,54 @@ describe("diffIssue", () => {
     expect(otherIssue.events).toEqual([])
   })
 
+  it("only suppresses a literal readable prefix from the reader and still counts those comments", () => {
+    const text = (value: string) => ({ type: "text", text: value })
+    const paragraph = (...content: ReadonlyArray<unknown>) => ({ type: "paragraph", content })
+    const doc = (...content: ReadonlyArray<unknown>) => ({ type: "doc", version: 1, content })
+    const prefix = "[Automation] "
+    const bodies = [
+      { body: "[Automation] evidence", author: mia },
+      { body: doc(paragraph(text("[Auto"), text("mation] evidence"))), author: mia },
+      { body: "I added evidence", author: mia },
+      { body: "[Automation] evidence", author: { ...mia, accountId: "id-ana" } },
+      { body: "[Automation] evidence", author: undefined },
+      { body: "[automation] evidence", author: mia },
+      { body: doc(paragraph(text(" [Automation] evidence"))), author: mia },
+      { body: doc(paragraph(), paragraph(text("[Automation] evidence"))), author: mia },
+      { body: doc(paragraph({ type: "hardBreak" }, text("[Automation] evidence"))), author: mia },
+      { body: doc(paragraph({ type: "mention" }, text("[Automation] evidence"))), author: mia },
+      { body: doc(paragraph(text("[Auto"), { type: "unknown" }, text("mation] evidence"))), author: mia },
+      { body: doc(paragraph(text("[Automation]"))), author: mia },
+      { body: { type: "doc", version: 2, content: [paragraph(text("[Automation] evidence"))] }, author: mia },
+      { body: null, author: mia }
+    ]
+    const updated = {
+      ...snapshot,
+      comments: {
+        start: 0,
+        items: bodies.map((data, index) => ({ ...data, id: String(201 + index), created: at(2) }))
+      }
+    }
+    const input = {
+      siteUrl,
+      previous: seenUpTo100,
+      snapshot: updated,
+      observedAt: at(9),
+      ignoreOwnCommentPrefix: prefix,
+      readerAccountId: mia.accountId
+    }
+    const poll = diffIssue(input)
+    const comments = (result: typeof poll) => result.events.filter((event) => event.type === "comment.added")
+    expect(comments(poll).map((event) => event.dedupeKey)).toEqual(
+      updated.comments.items.slice(2).map(({ id }) => `10042:comment:${id}`)
+    )
+    expect(poll.events.find((event) => event.type === "comment.deleted")?.payload)
+      .toMatchObject({ removed: 1, count: bodies.length })
+    expect(poll.cursor.comments.consumed).toBe(bodies.length)
+    expect(diffIssue({ ...input, previous: poll.cursor, ignoreOwnCommentPrefix: undefined }).events).toEqual([])
+    expect(comments(diffIssue({ ...input, ignoreOwnCommentPrefix: "" }))).toHaveLength(bodies.length)
+  })
+
   it("keeps a comment created at the same time as a deleted remembered one", () => {
     const deletedAnchor = {
       ...snapshot,

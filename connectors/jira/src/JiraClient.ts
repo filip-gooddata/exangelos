@@ -93,7 +93,7 @@ const CommentPageWire = Schema.Struct({
   comments: Schema.Array(Schema.Struct({
     id: Schema.String,
     created: Schema.String,
-    author: Schema.optionalKey(PersonWire),
+    author: Schema.optionalKey(Schema.Unknown),
     body: Schema.optionalKey(Schema.Unknown)
   }))
 })
@@ -120,7 +120,7 @@ const SearchPageWire = Schema.Struct({
 
 const ServerInfoWire = Schema.Struct({ deploymentType: Schema.optionalKey(Schema.NullOr(Schema.String)) })
 
-const MyselfWire = Schema.Struct({ accountId: Schema.String })
+const MyselfWire = Schema.Struct({ accountId: Schema.optionalKey(Schema.Unknown) })
 
 const TenantInfoWire = Schema.Struct({ cloudId: Schema.String.check(Schema.isPattern(/^[0-9a-zA-Z-]+$/)) })
 
@@ -164,20 +164,40 @@ const fieldValue = (value: unknown): unknown => {
   return value
 }
 
-const person = (wire: typeof PersonWire.Type | undefined): Person | undefined =>
-  wire === undefined ? undefined : { accountId: wire.accountId, displayName: wire.displayName }
+const person = (wire: unknown): Person | undefined => {
+  if (typeof wire !== "object" || wire === null || Array.isArray(wire)) return undefined
+  return {
+    accountId: "accountId" in wire && typeof wire.accountId === "string" ? wire.accountId : undefined,
+    displayName: "displayName" in wire && typeof wire.displayName === "string" ? wire.displayName : undefined
+  }
+}
+
+const knownAccountId = (id: unknown): string | undefined =>
+  typeof id === "string" && id.length > 0 && id.length <= 128 && !/[^a-zA-Z0-9:-]/.test(id) && id.toLowerCase() !== "unknown"
+    ? id
+    : undefined
+
+const headerAccountId = (headers: Headers.Headers): string | undefined => {
+  const id = Option.getOrUndefined(Headers.get(headers, "x-aaccountid"))
+  if (id === undefined) return undefined
+  try {
+    return knownAccountId(decodeURIComponent(id))
+  } catch {
+    return undefined
+  }
+}
 
 export const layer = Layer.effect(
   JiraClient,
   Effect.gen(function*() {
     const http = yield* HttpClient.HttpClient
 
-    const get = <S extends Schema.Top & { readonly DecodingServices: never }>(
+    const getWithHeaders = <S extends Schema.Top & { readonly DecodingServices: never }>(
       site: JiraSite,
       path: string,
       urlParams: Record<string, string>,
       schema: S
-    ): Effect.Effect<S["Type"], JiraError> =>
+    ): Effect.Effect<{ readonly body: S["Type"]; readonly headers: Headers.Headers }, JiraError> =>
       Effect.gen(function*() {
         const request = HttpClientRequest.get(`${site.api}${path}`, { urlParams }).pipe(
           HttpClientRequest.basicAuth(site.email, site.token),
@@ -198,11 +218,20 @@ export const layer = Layer.effect(
             ...(status >= 500 ? { transient: true } : {})
           })
         }
-        const body = yield* readJson(response, `Jira sent a body that is not JSON for ${path}.`)
-        return yield* Schema.decodeUnknownEffect(schema)(body).pipe(
+        const json = yield* readJson(response, `Jira sent a body that is not JSON for ${path}.`)
+        const body = yield* Schema.decodeUnknownEffect(schema)(json).pipe(
           Effect.mapError(() => new DecodeFailure({ reason: `Jira answered ${path} with an unexpected shape.` }))
         )
+        return { body, headers: response.headers }
       })
+
+    const get = <S extends Schema.Top & { readonly DecodingServices: never }>(
+      site: JiraSite,
+      path: string,
+      urlParams: Record<string, string>,
+      schema: S
+    ): Effect.Effect<S["Type"], JiraError> =>
+      getWithHeaders(site, path, urlParams, schema).pipe(Effect.map(({ body }) => body))
 
     /** Pages an oldest-first list from `start` until Jira reports no more. */
     const readFrom = <A>(
@@ -311,7 +340,10 @@ export const layer = Layer.effect(
 
     const myself = (site: JiraSite) => refusing403(get(site, "/rest/api/3/myself", {}, MyselfWire))
 
-    const gatewayAccepts = (site: JiraSite) => refusing403(get(site, "/rest/api/3/serverInfo", {}, ServerInfoWire))
+    const gatewayAccountId = (site: JiraSite) =>
+      refusing403(getWithHeaders(site, "/rest/api/3/serverInfo", {}, ServerInfoWire)).pipe(
+        Effect.map(({ headers }) => headerAccountId(headers))
+      )
 
     const resolveRoute = (site: JiraSite): Effect.Effect<JiraSite, JiraError> => {
       const direct = { ...site, api: site.url }
@@ -322,11 +354,13 @@ export const layer = Layer.effect(
           : error
       )
       return myself(direct).pipe(
-        Effect.as(direct),
+        Effect.map(({ accountId }) => ({ ...direct, readerAccountId: knownAccountId(accountId) })),
         Effect.catchTag("CredentialRejected", () =>
           cloudId(site).pipe(
             Effect.map((id) => ({ ...site, api: gatewayApi(id) })),
-            Effect.tap(gatewayAccepts)
+            Effect.flatMap((gateway) => gatewayAccountId(gateway).pipe(
+              Effect.map((readerAccountId) => ({ ...gateway, readerAccountId }))
+            ))
           )),
         statusless
       )

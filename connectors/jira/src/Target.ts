@@ -15,6 +15,9 @@ export const Parameters = Schema.Struct({
   target: Schema.String,
   kind: Schema.optionalKey(TargetKind),
   fields: List("Field ids or names whose changes field.changed reports; default all"),
+  ignoreOwnCommentPrefix: Schema.optionalKey(
+    Schema.String.annotate({ description: "Suppress new issue comments by your Jira account that start with this literal prefix" })
+  ),
   githubRepo: Schema.optionalKey(
     Schema.String.annotate({ description: "owner/repo: report pull requests that mention the issue, and the signals below" })
   ),

@@ -98,7 +98,16 @@ const read = (watched: Watched, site: JiraSite, cursor: string | undefined) =>
     if (target.kind === "issue") {
       const previous = cursor === undefined ? undefined : yield* decodeIssueCursor(cursor).pipe(Effect.catch(rebaseline))
       const snapshot = yield* client.readIssue({ site, key: target.key, position: issuePosition(previous), fields: options.fields ?? defaultValueFields })
-      const jira = diffIssue({ siteUrl: site.url, previous, snapshot, subscribedKey: target.key, fields: options.fields, observedAt: yield* DateTime.now })
+      const jira = diffIssue({
+        siteUrl: site.url,
+        previous,
+        snapshot,
+        subscribedKey: target.key,
+        fields: options.fields,
+        ignoreOwnCommentPrefix: options.ignoreOwnCommentPrefix,
+        readerAccountId: site.readerAccountId,
+        observedAt: yield* DateTime.now
+      })
       /** The key the daemon last heard: the cursor's, or the subscribed one when the cursor predates keys. */
       const former = previous?.issueId === snapshot.id ? previous.key ?? target.key : target.key
       const signals = options.github

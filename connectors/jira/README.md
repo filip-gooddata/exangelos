@@ -46,6 +46,7 @@ The union for both kinds of subscription is `read:issue:jira`, `read:issue-meta:
 
 With an issue target only:
 
+- Set `ignoreOwnCommentPrefix` to suppress `comment.added` when the authenticated Jira reader wrote the comment and its text starts with the exact, case-sensitive prefix. For example, pass `ignoreOwnCommentPrefix='[Automation] '` and start your automated comments with `[Automation] `. Omit the option or use an empty string to report every new comment. Leading whitespace and line breaks count. Comments from other authors or without the prefix are still reported. If the reader's account ID, the author's account ID or the leading text is unavailable, the comment is reported. Scoped tokens can use the account ID from Jira's `X-AAccountId` response header with their existing scopes. [Jira REST API headers](https://developer.atlassian.com/cloud/jira/platform/rest/v3/intro/#special-request-and-response-headers)
 - `githubRepo`: `owner/repo`. Turns on the GitHub signals and reports pull requests that the search matches.
 - `githubSearch`: the pull request search text. Default: the issue key.
 - `githubPaths`: paths in `githubRepo`. `commit.added` reports each new commit that touches one of them, once, with every watched path it touched.
