@@ -58,9 +58,12 @@ it.effect("uses the current workflow hint after retargeting an open watch and pr
     const workflow: Session.WorkflowRun = { harness: "t3-workflow", sessionId: "run_1/conversation-watch/wake" }
     yield* retarget(you, { id, target: { _tag: "Session", session: workflow } }, [])
     yield* settle
-    expect(yield* runtime.watches(slack)).toEqual([{ ...regular, workflowTarget: true }])
+    const workflowWatch = { ...regular, workflowTarget: true }
+    expect(yield* runtime.watches(slack)).toEqual([regular, workflowWatch])
+    expect(yield* runtime.openStreams(slack)).toBe(1)
 
     yield* retarget(you, { id, target: { _tag: "PullOnly" } }, [])
     yield* settle
-    expect(yield* runtime.watches(slack)).toEqual([regular])
+    expect(yield* runtime.watches(slack)).toEqual([regular, workflowWatch, regular])
+    expect(yield* runtime.openStreams(slack)).toBe(1)
   })))
