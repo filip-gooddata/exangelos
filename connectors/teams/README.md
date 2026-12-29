@@ -24,7 +24,9 @@ A well-formed channel or chat ID can start waiting in an unambiguous account bef
 
 Show and List indicate when the selection is waiting. The first visible batch includes eligible messages whose original arrival time is equal to or later than subscription creation. Both times use integer epoch milliseconds. Finer message timestamps are rounded down. An edit or observation timestamp cannot supply a missing original time. An unobserved message, or one with no supported original time, can be missed. On older daemons that omit the creation time, the connector uses the beginning of the first Watch that saves a checkpoint, so earlier arrivals can be missed.
 
-The watch ends after two accumulated hours of observing an absent selection. Each interval between consecutive successful reads counts up to the current polling interval (one to five seconds). A gap more than five seconds over that interval counts zero. Reopening preserves accumulated time and starts a fresh pair of reads. A read failure is reported separately. The connector processes a selection that appears on the expiry poll.
+A thread watch that wakes a T3 workflow stays pending while its selection is absent from the local cache, until it becomes visible or the subscription stops. Other missing selections end after two hours of successful observation. After that threshold, the workflow watch's waiting status calls out the prolonged absence in CLI Show and the tray. Check the thread in Teams directly when a reply matters. Replies may be missed throughout the wait. An explicit thread or group mismatch ends the watch.
+
+Each interval between consecutive successful reads counts up to the current polling interval (one to five seconds). A gap more than five seconds over that interval counts zero. Reopening preserves accumulated time and starts a fresh pair of reads. A read failure is reported separately. The connector processes a selection that appears on the expiry poll. Keeping a workflow thread pending requires a daemon that sends the workflow target hint. Retargeting to a session or pull-only restores the two-hour limit with the saved observation time.
 
 ## Events and previews
 

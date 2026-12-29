@@ -14,6 +14,8 @@ When the subject gets a new name while its identity stays, such as an issue move
 
 The Watch request's `createdAt` is when the subscription was created, the same on every call including after a daemon restart, so it can serve as the cutoff for a subject that appears later. A daemon before Pending sends neither `createdAt` nor `acceptsPending`; the SDK then hands it each Pending item as a plain Cursor.
 
+The optional Watch request field `workflowTarget: true` means the subscription wakes a T3 workflow run. The daemon supplies no workflow addressing details. It reopens an active Watch from its saved cursor when retargeting adds or removes this hint. The field is absent from older daemons and older connectors ignore it.
+
 ```ts
 const start = "start"
 

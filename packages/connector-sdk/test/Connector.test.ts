@@ -36,9 +36,9 @@ const waiting = Connector.make({
   handlers: Effect.succeed({
     configure: () => Effect.void,
     describe: (parameters) => Effect.succeed({ subject: parameters.repo, label: parameters.repo }),
-    watch: ({ createdAt }) =>
+    watch: ({ createdAt, workflowTarget }) =>
       Stream.make(
-        Connector.pending(`created ${createdAt === undefined ? "unknown" : DateTime.formatIso(createdAt)}`, "c0"),
+        Connector.pending(`created ${createdAt === undefined ? "unknown" : DateTime.formatIso(createdAt)}${workflowTarget ? " for a workflow" : ""}`, "c0"),
         closed.item({ occurredAt, summary: "Closed", payload: { title: "x" }, dedupeKey: "1" }),
         closed.item({ occurredAt, summary: "Closed", payload: { title: "y" }, dedupeKey: "2" }),
         Connector.end("gone")
@@ -169,10 +169,14 @@ describe("Connector", () => {
         Stream.runCollect
       )
       const older = yield* client.Watch({ parameters: { repo: "a/b" }, eventTypes: [] }).pipe(Stream.runCollect)
+      const workflow = yield* client.Watch({
+        parameters: { repo: "a/b" }, eventTypes: [], acceptsPending: true, createdAt, workflowTarget: true
+      }).pipe(Stream.runCollect)
 
       expect(newer.map((item) => item._tag)).toEqual(["Pending", "Event", "Event", "End"])
       expect(newer[0]).toEqual({ _tag: "Pending", reason: "created 2026-11-20T08:00:00.000Z", cursor: "c0" })
       expect(older.map((item) => item._tag)).toEqual(["Cursor", "Event", "Event", "End"])
+      expect(workflow[0]).toEqual({ _tag: "Pending", reason: "created 2026-11-20T08:00:00.000Z for a workflow", cursor: "c0" })
 
       const unselected = yield* client.Watch({ parameters: { repo: "a/b" }, eventTypes: [opened.type], acceptsPending: true }).pipe(
         Stream.runCollect
@@ -193,7 +197,7 @@ describe("Connector", () => {
       expect(older.map((item) => item._tag)).toEqual(["Cursor", "End"])
     }).pipe(Effect.scoped))
 
-  it("round-trips a Pending item and the Watch request's creation time through the wire's JSON", () => {
+  it("round-trips a Pending item and the Watch request's creation time and workflow hint through the wire's JSON", () => {
     const item = Schema.toCodecJson(Event.WatchItem)
     const pending = Connector.pending("Not in the local cache yet", "c1")
     const wire = JSON.parse(JSON.stringify(Schema.encodeUnknownSync(item)(pending)))
@@ -201,9 +205,9 @@ describe("Connector", () => {
     expect(Schema.decodeUnknownSync(item)(wire)).toEqual(pending)
 
     const payload = Schema.toCodecJson(ConnectorProtocol.Watch.payloadSchema)
-    const request = { parameters: {}, eventTypes: [], acceptsPending: true, createdAt: DateTime.makeUnsafe("2026-11-20T08:00:00Z") }
+    const request = { parameters: {}, eventTypes: [], acceptsPending: true, createdAt: DateTime.makeUnsafe("2026-11-20T08:00:00Z"), workflowTarget: true }
     const encoded = JSON.parse(JSON.stringify(Schema.encodeUnknownSync(payload)(request)))
-    expect(encoded).toMatchObject({ acceptsPending: true, createdAt: "2026-11-20T08:00:00.000Z" })
+    expect(encoded).toMatchObject({ acceptsPending: true, createdAt: "2026-11-20T08:00:00.000Z", workflowTarget: true })
     expect(Schema.decodeUnknownSync(payload)(encoded)).toEqual(request)
   })
 

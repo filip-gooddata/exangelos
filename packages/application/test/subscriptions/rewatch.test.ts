@@ -1,10 +1,11 @@
 import { describe, expect, it } from "@effect/vitest"
 import { DateTime, Duration, Effect, Layer } from "effect"
+import type { Session } from "@exangelos/domain"
 import { enableConnector, importConnector, ConnectorAccess } from "@exangelos/application"
 import { ConnectorFilesFake, ConnectorRuntimeFake } from "@exangelos/application/testing"
 import { layerSubscriptionLocks } from "../../src/subscriptions/Locks.ts"
 import { layerSubscriptionSignals } from "../../src/subscriptions/Signals.ts"
-import { update } from "../../src/subscriptions/useCases/index.ts"
+import { retarget, update } from "../../src/subscriptions/useCases/index.ts"
 import { activeSubscription, catalogue, installed, name, settle, tick, withConnectorsOver, you } from "../connectors/harness.ts"
 
 const acme = name("acme")
@@ -37,3 +38,29 @@ describe("update of an active subscription", () => {
       })
     })))
 })
+
+it.effect("uses the current workflow hint after retargeting an open watch and preserves its checkpoint", () =>
+  withConnectorsOver(Layer.merge(layerSubscriptionLocks, layerSubscriptionSignals))(Effect.gen(function*() {
+    const runtime = yield* ConnectorRuntimeFake
+    const slack = name("slack")
+    yield* runtime.define(slack, { catalogue: catalogue() })
+    const source = { _tag: "Directory", path: "/src/slack" } as const
+    yield* (yield* ConnectorFilesFake).offer(source, installed("slack"))
+    yield* enableConnector(you, slack, (yield* importConnector(you, source)).digest)
+    yield* settle
+    const id = yield* activeSubscription("slack", "sub_one", "c1")
+    yield* (yield* ConnectorAccess.ConnectorAccess).watch(id)
+    yield* settle
+    const [regular] = yield* runtime.watches(slack)
+    expect(regular).toBeDefined()
+    expect(regular).not.toHaveProperty("workflowTarget")
+
+    const workflow: Session.WorkflowRun = { harness: "t3-workflow", sessionId: "run_1/conversation-watch/wake" }
+    yield* retarget(you, { id, target: { _tag: "Session", session: workflow } }, [])
+    yield* settle
+    expect(yield* runtime.watches(slack)).toEqual([{ ...regular, workflowTarget: true }])
+
+    yield* retarget(you, { id, target: { _tag: "PullOnly" } }, [])
+    yield* settle
+    expect(yield* runtime.watches(slack)).toEqual([regular])
+  })))

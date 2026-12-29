@@ -77,11 +77,20 @@ and opted-in excerpt requirements still apply. Messages that never appear in a r
 snapshot can be missed. Older daemons supply no creation time. In that case the cutoff is
 the start of the first Watch that successfully saves a checkpoint. Earlier arrivals can be missed.
 
-A missing selection expires after two hours of successful observation. While waiting, each
+A thread watch that wakes a T3 workflow stays pending while its selection is absent from
+the local cache, until it becomes visible or the subscription stops. Other missing selections
+end after two hours of successful observation. After that threshold, the workflow watch's
+waiting status calls out the prolonged absence in CLI Show and the tray. Check the thread
+in Slack directly when a reply matters. Replies may be missed throughout the wait.
+An explicit parent mismatch ends the watch.
+
+While waiting, each
 interval between consecutive successful reads contributes up to one poll interval (at most
 30 seconds). Gaps more than five seconds over that interval contribute nothing. Reopening
 starts a new pair of observations and retains accumulated time. A read error is reported
 separately. A selection visible on the expiry poll is processed normally.
+This behavior requires a daemon that sends the workflow target hint. Retargeting to a
+session or pull-only restores the two-hour limit with the saved observation time.
 
 For the MCP `subscribe` tool, pass the same reference as `parameters.selection`.
 For example, use the following arguments, changing `replies` to `conversation`

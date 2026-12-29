@@ -586,6 +586,8 @@ def run(command, on_progress=None):
             return result
         if rows is None:
             return {'unchanged': request['previous']}
+        if status.get('missing') and pin['root']:
+            status['threadSelection'] = True
         return {'scope':scope,'includeMessagePreview':consent,'messages':rows,
                 **status}
     finally:

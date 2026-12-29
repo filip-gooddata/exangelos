@@ -65,7 +65,9 @@ export class Watch extends Rpc.make("Watch", {
     /** The daemon reads Renamed items. Daemons before this field send none, so the SDK drops Renamed for them. */
     acceptsRenamed: Schema.optionalKey(Schema.Boolean),
     /** When the subscription was created, the same on every Watch call. Daemons before this field send none. */
-    createdAt: Schema.optionalKey(Schema.DateTimeUtc)
+    createdAt: Schema.optionalKey(Schema.DateTimeUtc),
+    /** The wake target is a T3 workflow run. No target identifiers are sent. */
+    workflowTarget: Schema.optionalKey(Schema.Literal(true))
   },
   success: Event.WatchItem,
   error: WatchError,

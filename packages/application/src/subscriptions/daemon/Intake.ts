@@ -142,9 +142,13 @@ const apply = (before: Subscription.Subscription, item: Event.WatchItem) =>
     }
   }).pipe(Effect.annotateLogs(logAnnotations(before)))
 
-const ingest = (id: Ids.SubscriptionId, item: Event.WatchItem) =>
+const ingest = (id: Ids.SubscriptionId, item: Event.WatchItem, workflowTarget?: boolean) =>
   Effect.gen(function*() {
-    const outcome = yield* withSubscription(id, (before) => apply(before, item))
+    const outcome = yield* withSubscription(id, (before) =>
+      (item._tag === "Pending" || item._tag === "End") && workflowTarget !== undefined &&
+        workflowTarget !== (before.wakeTarget?.harness === "t3-workflow")
+        ? Effect.succeed(unchanged(before))
+        : apply(before, item))
     if (Option.isSome(outcome) && Option.isSome(outcome.value.stored)) {
       yield* alertOnEvent(outcome.value.subscription, outcome.value.stored.value)
     }
@@ -318,7 +322,7 @@ export const layerSubscriptionIntake: Layer.Layer<SubscriptionIntake, never, Int
   Effect.gen(function*() {
     const context = yield* Effect.context<IntakeServices>()
     return {
-      ingest: (id, item) => Effect.provideContext(ingest(id, item), context),
+      ingest: (id, item, workflowTarget) => Effect.provideContext(ingest(id, item, workflowTarget), context),
       connectorChanged: (connector) => Effect.provideContext(connectorChanged(connector), context),
       connectorRemoved: (connector, since, problem) => Effect.provideContext(connectorRemoved(connector, since, problem), context),
       observationFailing: (id, failure) => Effect.provideContext(Effect.asVoid(observationFailing(id, failure)), context),

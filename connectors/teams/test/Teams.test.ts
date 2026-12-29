@@ -253,7 +253,7 @@ it.effect("real Python ledger: large metadata baselines retain a bounded opaque 
 
 it.effect("waits through restart, then replays only eligible first-snapshot replies", () => Effect.gen(function*() {
   yield* TestClock.adjust("10 seconds")
-  let current: typeof Snapshot.Type = { ...snapshot, missing: "thread", messages: [] }
+  let current: typeof Snapshot.Type = { ...snapshot, missing: "thread", threadSelection: true, messages: [] }
   let unavailable = false
   const client = yield* ConnectorTest.makeClient(make({ resolve, read: () => Effect.suspend(() =>
     unavailable ? Effect.fail(new SourceUnavailable({ reason: "Could not read the fixture." })) : Effect.succeed(current)) }))
@@ -284,7 +284,7 @@ it.effect("waits through restart, then replays only eligible first-snapshot repl
   expect(resumeWaiting(token(90), pending.cursor)).toBeUndefined()
   const nearExpiry = { ...request, cursor: waitingCursor(scope, observationBudget - 1, saved.ledger) }
   expect((yield* client.Watch(nearExpiry).pipe(Stream.take(1), Stream.runCollect))[0]?._tag).toBe("Event")
-  current = { ...snapshot, missing: "thread", messages: [] }
+  current = { ...snapshot, missing: "thread", threadSelection: true, messages: [] }
   expect(yield* client.Watch(resume).pipe(Stream.take(2), Stream.runCollect)).toEqual(batch)
   const [fresh] = yield* client.Watch(request).pipe(Stream.take(1), Stream.runCollect)
   if (fresh?._tag !== "Pending") throw new Error("Expected new waiting watch")
@@ -299,6 +299,71 @@ it.effect("waits through restart, then replays only eligible first-snapshot repl
   expect(ended.map((item) => item._tag)).toEqual(["Pending", "End"])
   expect(ended[1]).toMatchObject({ reason: "Couldn't find this thread. Please check the thread ID or link." })
 
+}).pipe(Effect.provide(ledgerProcess), Effect.scoped), ledgerTestTimeout)
+
+it.effect("keeps an invisible workflow thread pending through the observation limit and sends its first visible reply", () => Effect.gen(function*() {
+  yield* TestClock.adjust("10 seconds")
+  let current: typeof Snapshot.Type = { ...snapshot, missing: "thread", threadSelection: true, messages: [] }
+  const definition = make({ resolve, read: () => Effect.sync(() => current) })
+  const client = yield* ConnectorTest.makeClient(definition)
+  yield* client.Configure({ values: configuration })
+  const request = { parameters: { selection: pin }, eventTypes: [], acceptsPending: true, createdAt: DateTime.makeUnsafe(1000), workflowTarget: true } as const
+  const [initial] = yield* client.Watch(request).pipe(Stream.take(1), Stream.runCollect)
+  if (initial?._tag !== "Pending") throw new Error("Expected waiting thread")
+  expect(initial.reason).toContain("Replies may be missed")
+  const saved = resumeWaiting(scope, initial.cursor)!
+  const nearLimit = waitingCursor(scope, observationBudget - 5000, saved.ledger)
+  const firstPoll = yield* Deferred.make<void>()
+  const watch = yield* client.Watch({ ...request, cursor: nearLimit }).pipe(
+    Stream.tap(() => Deferred.succeed(firstPoll, undefined)), Stream.take(3), Stream.runCollect, Effect.forkChild)
+  yield* Deferred.await(firstPoll)
+  yield* TestClock.adjust("10 seconds")
+  const [before, prolonged, repeat] = yield* Fiber.join(watch)
+  expect(before).toEqual({ ...initial, cursor: nearLimit })
+  if (prolonged?._tag !== "Pending") throw new Error("Expected prolonged waiting thread")
+  expect(prolonged.reason).toContain("after two hours")
+  expect(prolonged.reason).toContain("Open the thread in Teams to check for replies")
+  expect(repeat).toEqual(prolonged)
+  expect(resumeWaiting(scope, prolonged.cursor)).toEqual({ ...saved, elapsed: observationBudget - 1 })
+
+  yield* TestClock.adjust("3 days")
+  const restarted = yield* ConnectorTest.makeClient(definition)
+  yield* restarted.Configure({ values: configuration })
+  const resume = { ...request, cursor: prolonged.cursor }
+  expect(yield* restarted.Watch(resume).pipe(Stream.take(1), Stream.runCollect)).toEqual([prolonged])
+  for (const mismatch of [{ threadMismatch: true }, { groupMismatch: true }] as const) {
+    current = { ...snapshot, ...mismatch, messages: [] }
+    expect(yield* restarted.Watch(resume).pipe(Stream.runCollect)).toEqual([{
+      _tag: "End", reason: expect.stringMatching(/check the (thread|group and channel) link/)
+    }])
+  }
+
+  current = { ...snapshot, messages: [
+    { ...message, id: token(7), messageTime: 999, parent: token(5) },
+    { ...message, id: token(8), messageTime: 11000, parent: token(5) }
+  ] }
+  const [arrival] = yield* restarted.Watch(resume).pipe(Stream.take(1), Stream.runCollect)
+  expect(arrival).toMatchObject({ _tag: "Event", event: { type: "message.reply", payload: { messageTime: 11000 } } })
+  if (arrival?._tag !== "Event" || !arrival.cursor) throw new Error("Expected committed reply")
+  expect(yield* restarted.Watch({ ...request, cursor: arrival.cursor }).pipe(Stream.take(1), Stream.runCollect))
+    .toEqual([{ _tag: "Cursor", cursor: arrival.cursor }])
+}).pipe(Effect.provide(ledgerProcess), Effect.scoped), ledgerTestTimeout)
+
+it.effect("keeps the workflow conversation cutoff while verifying a message link", () => Effect.gen(function*() {
+  const client = yield* ConnectorTest.makeClient(make({ resolve, read: () => Effect.succeed({
+    ...snapshot, missing: "thread", messages: []
+  }) }))
+  yield* client.Configure({ values: configuration })
+  const request = { parameters: { selection: pin }, eventTypes: [], acceptsPending: true, workflowTarget: true } as const
+  const [initial] = yield* client.Watch(request).pipe(Stream.take(1), Stream.runCollect)
+  if (initial?._tag !== "Pending") throw new Error("Expected a waiting watch")
+  const { ledger } = resumeWaiting(scope, initial.cursor)!
+  const firstPoll = yield* Deferred.make<void>()
+  const watch = yield* client.Watch({ ...request, cursor: waitingCursor(scope, observationBudget - 1, ledger) }).pipe(
+    Stream.tap(() => Deferred.succeed(firstPoll, undefined)), Stream.runCollect, Effect.forkChild)
+  yield* Deferred.await(firstPoll)
+  yield* TestClock.adjust("5 seconds")
+  expect((yield* Fiber.join(watch)).map((item) => item._tag)).toEqual(["Pending", "End"])
 }).pipe(Effect.provide(ledgerProcess), Effect.scoped), ledgerTestTimeout)
 
 it.effect("keeps the first successful Watch cutoff when an older daemon reopens its cursor", () => Effect.gen(function*() {

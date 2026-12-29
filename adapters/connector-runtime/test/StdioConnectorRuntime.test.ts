@@ -88,6 +88,13 @@ describe("StdioConnectorRuntime", { timeout: 30_000 }, () => {
       expect(yield* iconWarnings("legacy.ts")).toEqual([])
     }).pipe(Effect.scoped, Effect.provide(runtime)))
 
+  it.live("sends a workflow hint to a connector built before the field without breaking its watch", () =>
+    Effect.gen(function*() {
+      const connector = yield* start(launch(`${import.meta.dirname}/fixture`, "legacy.ts"))
+      const items = yield* Stream.runCollect(connector.watch({ ...watchTicks(1), workflowTarget: true }))
+      expect(items).toEqual([{ _tag: "End", reason: "Legacy watch ended" }])
+    }).pipe(Effect.scoped, Effect.provide(runtime)))
+
   it.live("warns about an icon answer that does not decode and keeps the connector running", () =>
     Effect.gen(function*() {
       expect(yield* iconWarnings("malformed.ts")).toEqual([["Connector template has no icon: its icon answer is malformed"]])

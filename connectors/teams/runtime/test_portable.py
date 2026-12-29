@@ -196,7 +196,11 @@ class PortableTests(unittest.TestCase):
         url = 'https://teams.microsoft.com/l/message/'+CHANNEL+'/100?tenantId='+TENANT
         pin = self.call(selection=url, scope='replies')['scope']
         args = dict(scope=pin, includeMessagePreview=True)
-        self.assertEqual(self.call('configured-snapshot', **args)['missing'], 'thread')
+        waiting = self.call('configured-snapshot', **args)
+        self.assertEqual(waiting['missing'], 'thread')
+        self.assertTrue(waiting['threadSelection'])
+        conversation = self.call(selection=url, scope='conversation')['scope']
+        self.assertNotIn('threadSelection', self.call('configured-snapshot', scope=conversation, includeMessagePreview=True))
         self.install(view([chain(CHANNEL, rows=[message('101')])]))
         snapshot = self.call('configured-snapshot', **args)
         self.assertNotIn('missing', snapshot)

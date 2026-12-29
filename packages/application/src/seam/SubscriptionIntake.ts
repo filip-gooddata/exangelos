@@ -10,9 +10,10 @@ export class SubscriptionIntake extends Context.Service<SubscriptionIntake, {
    * Applies one Watch item to the subscription through `Intake.admit` and `Lifecycle.backlog`:
    * keeps and numbers a new event with its cursor, stores a bare cursor, ends the subscription on
    * an End item, and pauses or ends it at its limits. "stop" means the subscription is no longer
-   * active and its stream must stop.
+   * active and its stream must stop. Pending and End are ignored when the stream's wake target
+   * classification no longer matches the subscription's.
    */
-  readonly ingest: (subscription: Ids.SubscriptionId, item: Event.WatchItem) => Effect.Effect<Verdict>
+  readonly ingest: (subscription: Ids.SubscriptionId, item: Event.WatchItem, workflowTarget?: boolean) => Effect.Effect<Verdict>
   /**
    * The connector record after a change to its availability, and again once its unavailable time
    * reaches `limits.unavailableBeforeWake`. Each active subscription of the connector sends the one

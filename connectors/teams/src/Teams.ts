@@ -1,7 +1,7 @@
 import { Clock, DateTime, Duration, Effect, Option, Ref, Schema, Stream } from "effect"
 import { localAppIcon } from "../../shared/localAppIcon.ts"
 import { Catalogue, Connector } from "@exangelos/connector-sdk"
-import { observationBudget, observedMillis, resumeWaiting, waitingCursor } from "../../shared/pendingSubject.ts"
+import { missingSubject, observedMillis, resumeWaiting, waitingCursor } from "../../shared/pendingSubject.ts"
 import { EventPayload, reconcile, type EventType } from "./Reconcile.ts"
 import { localSource, type Source, type SnapshotMemo } from "./Source.ts"
 
@@ -79,7 +79,7 @@ export const make = <R>(source: Source<R>) => Connector.make({
           ...(resolved.threadRootId && { threadRootId: resolved.threadRootId })
         }
       }),
-      watch: ({ parameters, cursor, wakeWindow, createdAt }) => Stream.unwrap(Effect.gen(function*() {
+      watch: ({ parameters, cursor, wakeWindow, createdAt, workflowTarget }) => Stream.unwrap(Effect.gen(function*() {
         const config = yield* Ref.get(configured)
         if (!config) return yield* new Connector.SourceFailed({ reason: authorize })
         if (!pin.test(parameters.selection) || parameters.scope !== undefined) return yield* new Connector.SourceFailed({ reason: retired })
@@ -113,11 +113,11 @@ export const make = <R>(source: Source<R>) => Connector.make({
           if (snapshot.missing && (state.acquiring || snapshot.awaitingGroup) && !result.replayedVisible) {
             const now = yield* Clock.currentTimeMillis
             const elapsed = observedMillis(state.elapsed, state.lastRead, now, Duration.toMillis(delay))
-            const subject = snapshot.missing
-            if (elapsed >= observationBudget) return [[Connector.end(`Couldn't find this ${subject}. Please check the ${subject} ID or link.`)], Option.none()] as const
-            const next = waitingCursor(scope, elapsed, result.cursor)
-            return [[Connector.pending(`Waiting for this ${subject} to appear.`, next)], Option.some({
-              cursor: result.cursor, first: false, acquiring: true, elapsed, lastRead: now
+            const missing = missingSubject("Teams", snapshot.missing, elapsed, workflowTarget === true && snapshot.threadSelection === true)
+            if (missing._tag === "End") return [[Connector.end(missing.reason)], Option.none()] as const
+            const next = waitingCursor(scope, missing.elapsed, result.cursor)
+            return [[Connector.pending(missing.reason, next)], Option.some({
+              cursor: result.cursor, first: false, acquiring: true, elapsed: missing.elapsed, lastRead: now
             })] as const
           }
           const items = result.events.map((event, i) => events[event.type].item({

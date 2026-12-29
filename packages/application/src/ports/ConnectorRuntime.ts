@@ -42,7 +42,9 @@ export const WatchRequest = Schema.Struct({
   /** Tells the connector this daemon reads Renamed items. */
   acceptsRenamed: Schema.optionalKey(Schema.Boolean),
   /** When the subscription was created. */
-  createdAt: Schema.optionalKey(Schema.DateTimeUtc)
+  createdAt: Schema.optionalKey(Schema.DateTimeUtc),
+  /** The wake target is a T3 workflow run. */
+  workflowTarget: Schema.optionalKey(Schema.Literal(true))
 })
 export type WatchRequest = typeof WatchRequest.Type
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest"
-import { DateTime, Effect } from "effect"
+import { DateTime, Effect, Option } from "effect"
 import { Ids } from "@exangelos/domain"
 import { AlertSinkFake, ConnectorAccessFake, WakeTargetFake } from "@exangelos/application/testing"
 import { TestClock } from "effect/testing"
@@ -119,6 +119,24 @@ describe("SubscriptionIntake", () => {
       expect(yield* intake.ingest(once.id, { _tag: "Event", event: reported("a") })).toBe("stop")
       expect(yield* reload(once)).toMatchObject({ state: { _tag: "Ended" }, cursor: "c1", lastNumber: 1 })
       expect((yield* reload(once)).waiting).toBeUndefined()
+    }).pipe(Effect.provide(layer)))
+
+  it.effect("ignores Pending and End from a stream with a stale workflow hint", () =>
+    Effect.gen(function*() {
+      const intake = yield* SubscriptionIntake
+      const subscription = yield* seed({
+        wakeTarget: Option.some({ harness: "t3-workflow", sessionId: "run_1/conversation-watch/wake" })
+      })
+      const pending = { _tag: "Pending", cursor: "c1", reason: "Waiting for this thread" } as const
+      const end = { _tag: "End", reason: "Couldn't find this thread" } as const
+
+      expect(yield* intake.ingest(subscription.id, pending, false)).toBe("continue")
+      expect(yield* intake.ingest(subscription.id, end, false)).toBe("continue")
+      expect(yield* reload(subscription)).toEqual(subscription)
+      expect(yield* wakesOf(subscription)).toEqual([])
+
+      expect(yield* intake.ingest(subscription.id, pending, true)).toBe("continue")
+      expect(yield* reload(subscription)).toMatchObject({ cursor: "c1", waiting: pending.reason })
     }).pipe(Effect.provide(layer)))
 
   it.effect("keeps a Renamed subject beside the original, wakes with both, and clears it when the original returns", () =>
