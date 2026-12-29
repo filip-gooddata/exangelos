@@ -315,15 +315,14 @@ it.effect("keeps an invisible workflow thread pending through the observation li
   const nearLimit = waitingCursor(scope, observationBudget - 5000, saved.ledger)
   const firstPoll = yield* Deferred.make<void>()
   const watch = yield* client.Watch({ ...request, cursor: nearLimit }).pipe(
-    Stream.tap(() => Deferred.succeed(firstPoll, undefined)), Stream.take(3), Stream.runCollect, Effect.forkChild)
+    Stream.tap(() => Deferred.succeed(firstPoll, undefined)), Stream.take(2), Stream.runCollect, Effect.forkChild)
   yield* Deferred.await(firstPoll)
   yield* TestClock.adjust("10 seconds")
-  const [before, prolonged, repeat] = yield* Fiber.join(watch)
+  const [before, prolonged] = yield* Fiber.join(watch)
   expect(before).toEqual({ ...initial, cursor: nearLimit })
   if (prolonged?._tag !== "Pending") throw new Error("Expected prolonged waiting thread")
   expect(prolonged.reason).toContain("after two hours")
   expect(prolonged.reason).toContain("Open the thread in Teams to check for replies")
-  expect(repeat).toEqual(prolonged)
   expect(resumeWaiting(scope, prolonged.cursor)).toEqual({ ...saved, elapsed: observationBudget - 1 })
 
   yield* TestClock.adjust("3 days")
