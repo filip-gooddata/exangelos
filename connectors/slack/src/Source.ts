@@ -1,3 +1,4 @@
+import { SnapshotReader } from "@exangelos/connector-sdk"
 import { fileURLToPath } from "node:url"
 import { Effect, Schema, Stream } from "effect"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
@@ -99,9 +100,36 @@ const exitCategories: Readonly<Record<number, SourceUnavailable["category"]>> = 
 }
 const unavailable = () => new SourceUnavailable({ reason: snapshotReason, category: "unavailable" })
 const invalid = () => new SourceUnavailable({ reason: snapshotReason, category: "invalid-data" })
+type ReadRequest = typeof Request.Type & { readonly includePreview?: true }
+
+export const makeReader = () => {
+  const reader = SnapshotReader.make([fileURLToPath(new URL("../direct/source.py", import.meta.url))])
+  const active = new Set<ReadRequest>()
+  return {
+    revoke: reader.revoke,
+    attach: (request: ReadRequest) => reader.attach.pipe(Effect.andThen(Effect.acquireRelease(
+      Effect.sync(() => { active.add(request) }), () => Effect.sync(() => { active.delete(request) })
+    ))),
+    read: (request: ReadRequest) => Effect.suspend(() => {
+      const channels = new Set<string>()
+      for (const other of active) {
+        if (other.root !== request.root) continue
+        for (const id of other.selection.conversations) if (/^[CDG][A-Z0-9]{6,30}$/.test(id)) channels.add(id)
+      }
+      return reader.read([request, channels.size <= 1000 ? [...channels] : []])
+    }).pipe(
+      Effect.timeout("45 seconds"),
+      Effect.mapError(error => "exitCode" in error && error.exitCode !== undefined
+        ? new SourceUnavailable({ reason: snapshotReason, category: exitCategories[error.exitCode] ?? "unavailable" })
+        : unavailable()),
+      reader.exclusive
+    )
+  }
+}
+
 export interface Source<R = never> {
   readonly setup: (values: Readonly<Record<string, string>>) => Effect.Effect<typeof Resolved.Type, SourceUnavailable, R>
-  readonly read: (request: typeof Request.Type & { readonly includePreview?: true }) => Effect.Effect<typeof Snapshot.Type, SourceUnavailable, R>
+  readonly read: (request: ReadRequest, reader?: ReturnType<typeof makeReader>) => Effect.Effect<typeof Snapshot.Type, SourceUnavailable, R>
 }
 const decodeResolved = (text: string) => Effect.gen(function*() {
   if (text.length > 65536) return yield* unavailable()
@@ -138,8 +166,9 @@ const runPython = (script: "source" | "setup", request: unknown) => Effect.gen(f
 
 export const localSource: Source<ChildProcessSpawner.ChildProcessSpawner> = {
   setup: (values) => runPython("setup", values).pipe(Effect.flatMap(decodeResolved)),
-  read: (request) => runPython("source", request).pipe(
-    Effect.flatMap((text) => Effect.try({ try: () => JSON.parse(text) as unknown, catch: invalid })),
+  read: (request, reader) => (reader ? reader.read(request) : runPython("source", request).pipe(
+    Effect.flatMap((text) => Effect.try({ try: () => JSON.parse(text) as unknown, catch: invalid }))
+  )).pipe(
     Effect.flatMap((input) => Schema.decodeUnknownEffect(Snapshot)(input).pipe(Effect.mapError(invalid)))
   )
 }

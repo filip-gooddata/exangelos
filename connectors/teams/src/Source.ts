@@ -1,3 +1,4 @@
+import { SnapshotReader } from "@exangelos/connector-sdk"
 import { fileURLToPath } from "node:url"
 import { Effect, Schema, Stream } from "effect"
 import { constants } from "node:os"
@@ -13,7 +14,10 @@ const Resolved = Schema.Struct({
 export class SourceUnavailable extends Schema.TaggedError<SourceUnavailable>()("SourceUnavailable", {
   reason: Schema.String
 }) {}
+const script = fileURLToPath(new URL("../runtime/bridge.py", import.meta.url))
+export const makeReader = () => SnapshotReader.make([script, "configured-snapshot", "--diagnostic", "--progress"])
 export interface SnapshotMemo {
+  reader?: SnapshotReader.Reader
   previous?: { generation: string; snapshot: typeof Snapshot.Type } | undefined
 }
 
@@ -66,27 +70,31 @@ const awakeDeadline = (progress: ReadProgress) => Effect.gen(function*() {
   return yield* Effect.fail<Outcome>({ stage: "deadline", exception: "TimeoutError" })
 })
 
+const reportProgress = (progress: ReadProgress, command: Operation, chunk: Uint8Array) => {
+  if (!chunk.every(byte => byte === 1 || byte === 2 || byte === 3)) {
+    progress.opening = false
+    return
+  }
+  for (const byte of chunk) {
+    progress.opening = byte === 1
+    if (byte === 3 && command === "configured-snapshot") {
+      const now = performance.now()
+      if (now < progress.expires) progress.expires = Math.min(progress.maximum, now + deadlineMs)
+    }
+  }
+}
+
 const runBridge = (command: Operation, request: unknown, progress: ReadProgress) => Effect.gen(function*() {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
   const child = yield* spawner.spawn(ChildProcess.make("python3", [
-    fileURLToPath(new URL("../runtime/bridge.py", import.meta.url)), command, "--diagnostic", "--progress"
+    script, command, "--diagnostic", "--progress"
   ], {
     env: { PYTHONDONTWRITEBYTECODE: "1" }, extendEnv: true,
     stdin: { stream: Stream.make(new TextEncoder().encode(JSON.stringify(request))), endOnDone: true },
     stderr: "pipe", forceKillAfter: "1 second"
   })).pipe(Effect.mapError(error => processOutcome("spawn", error)))
   yield* child.stderr.pipe(Stream.runForEach(chunk => Effect.sync(() => {
-    if (!chunk.every(byte => byte === 1 || byte === 2 || byte === 3)) {
-      progress.opening = false
-      return
-    }
-    for (const byte of chunk) {
-      progress.opening = byte === 1
-      if (byte === 3 && command === "configured-snapshot") {
-        const now = performance.now()
-        if (now < progress.expires) progress.expires = Math.min(progress.maximum, now + deadlineMs)
-      }
-    }
+    reportProgress(progress, command, chunk)
   })), Effect.ignore, Effect.forkScoped)
   let bytes = 0
   const decoder = new TextDecoder("utf-8", { fatal: true })
@@ -106,12 +114,16 @@ const runBridge = (command: Operation, request: unknown, progress: ReadProgress)
 }).pipe(Effect.scoped)
 
 const bridge = <A, E>(command: Operation, request: unknown, decode: (input: unknown) => Effect.Effect<A, E>,
-  canRetry = Effect.succeed(false)) =>
+  canRetry = Effect.succeed(false), reader?: SnapshotReader.Reader) =>
   Effect.gen(function*() {
     const attempt = Effect.suspend(() => {
       const started = { wall: Date.now(), monotonic: performance.now() }
       const progress = { opening: false, expires: started.monotonic + deadlineMs, maximum: started.monotonic + deadlineMs + 40_000 }
-      return runBridge(command, request, progress).pipe(
+      const run = reader
+        ? reader.read(request, chunk => reportProgress(progress, command, chunk)).pipe(
+          Effect.mapError(({ detail, ...error }): Outcome => detail ? { ...error, child: childDetail(detail) } : error))
+        : runBridge(command, request, progress)
+      return run.pipe(
         Effect.raceFirst(awakeDeadline(progress)),
         Effect.mapError((outcome): Outcome => outcome.stage === "deadline" && progress.opening
           ? { ...outcome, stage: "profile-open" } : outcome),
@@ -138,7 +150,7 @@ export const localSource: Source<ChildProcessSpawner.ChildProcessSpawner> = {
   read: (values, canRetry, memo) => {
     const previous = memo?.previous
     const request = memo ? { ...values, previous: previous?.generation ?? null } : values
-    return bridge("configured-snapshot", request, input => {
+    const read = bridge("configured-snapshot", request, input => {
       if (input && typeof input === "object" && "unchanged" in input &&
           previous && input.unchanged === previous.generation) return Effect.succeed(previous.snapshot)
       return decodeSnapshot(input).pipe(Effect.tap(snapshot => Effect.sync(() => {
@@ -148,6 +160,7 @@ export const localSource: Source<ChildProcessSpawner.ChildProcessSpawner> = {
             ? { generation, snapshot } : undefined
         }
       })))
-    }, canRetry)
+    }, canRetry, memo?.reader)
+    return memo?.reader ? memo.reader.exclusive(read) : read
   }
 }

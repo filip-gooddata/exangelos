@@ -3,7 +3,7 @@ import { localAppIcon } from "../../shared/localAppIcon.ts"
 import { Catalogue, Connector } from "@exangelos/connector-sdk"
 import { missingSubject, observedMillis, resumeWaiting, waitingCursor } from "../../shared/pendingSubject.ts"
 import { EventPayload, reconcile, type EventType } from "./Reconcile.ts"
-import { localSource, type Source, type SnapshotMemo } from "./Source.ts"
+import { localSource, makeReader, type Source, type SnapshotMemo } from "./Source.ts"
 
 const declare = (type: EventType) => Catalogue.event(type, {
   description: "Observed selected-conversation change in the validated native Teams cache representation",
@@ -20,6 +20,7 @@ const authorize = "Configure Teams with exangelos connector configure teams subs
 const retired = "This Teams selection is retired. Configure subscriptionAccess=persisted-cache and create a new subscription with the intended Teams conversation ID or message reference"
 const pin = /^scope-[a-f0-9]{64}$/
 interface Configuration {
+  readonly reader: ReturnType<typeof makeReader>
   readonly includeMessagePreview: boolean
   readonly account?: string
   readonly cachePath?: string
@@ -40,7 +41,8 @@ export const make = <R>(source: Source<R>) => Connector.make({
     return {
       icon: Effect.promise((signal) => localAppIcon(["com.microsoft.teams2", "com.microsoft.teams"], Connector.maxIconBytes, signal)),
       configure: (values) => Effect.gen(function*() {
-        yield* Ref.set(configured, undefined)
+        const previous = yield* Ref.getAndSet(configured, undefined)
+        if (previous) yield* previous.reader.revoke
         if (values.subscriptionAccess === "disabled") return
         if (values.subscriptionAccess !== "persisted-cache") return yield* new Connector.ConfigurationRejected({ reason: authorize })
         if (values.messagePreviews !== undefined && !["disabled", "enabled"].includes(values.messagePreviews)) {
@@ -55,7 +57,7 @@ export const make = <R>(source: Source<R>) => Connector.make({
         if (cachePath && (!cachePath.startsWith("/") || cachePath.length > 4096 || cachePath.includes("\0"))) {
           return yield* new Connector.ConfigurationRejected({ reason: "Choose an absolute path to the Teams data folder for cachePath" })
         }
-        yield* Ref.set(configured, { includeMessagePreview: values.messagePreviews === "enabled", ...(account && { account }), ...(cachePath && { cachePath }) })
+        yield* Ref.set(configured, { reader: makeReader(), includeMessagePreview: values.messagePreviews === "enabled", ...(account && { account }), ...(cachePath && { cachePath }) })
       }),
       describe: ({ selection, scope }) => Effect.gen(function*() {
         const config = yield* Ref.get(configured)
@@ -87,13 +89,16 @@ export const make = <R>(source: Source<R>) => Connector.make({
         const delay = Duration.max(Duration.seconds(1), Duration.min(Duration.seconds(5), wakeWindow))
         const waiting = resumeWaiting(scope, cursor)
         if (cursor?.startsWith("waiting:") && !waiting) return yield* new Connector.SourceFailed({ reason: "This watch belongs to a different Teams selection or cannot be resumed" })
-        const memo: SnapshotMemo = {}
+        const { reader, ...settings } = config
+        const memo: SnapshotMemo = { reader }
+        yield* reader.attach
+        let settled: string | undefined
         const startedAt = createdAt ? DateTime.toEpochMillis(createdAt) : yield* Clock.currentTimeMillis
         return Stream.paginate({ cursor: waiting?.ledger ?? cursor, first: true, acquiring: !!waiting || cursor === undefined,
           elapsed: waiting?.elapsed ?? 0, lastRead: undefined as number | undefined }, (state) => Effect.gen(function*() {
           if (!state.first) yield* Effect.sleep(delay)
           if ((yield* Ref.get(configured)) !== config) return yield* new Connector.SourceFailed({ reason: authorize })
-          const snapshot = yield* source.read({ scope, ...config },
+          const snapshot = yield* source.read({ scope, ...settings },
             Ref.get(configured).pipe(Effect.map(current => current === config)), memo)
           if (snapshot.scope !== scope || snapshot.includeMessagePreview !== config.includeMessagePreview ||
             (yield* Ref.get(configured)) !== config) return yield* new Connector.SourceFailed({ reason: "Teams selection or consent changed" })
@@ -104,12 +109,16 @@ export const make = <R>(source: Source<R>) => Connector.make({
             const baseline = yield* reconcile(scope, undefined, { ...snapshot, messages: [] }, startedAt)
             input = baseline.cursor
           }
-          const result = yield* reconcile(scope, input, snapshot, startedAt).pipe(
-            Effect.mapError(() => new Connector.SourceFailed({
-              reason: "Could not resume this Teams watch. Check the selected account and preview setting, then try again."
-            }))
-          )
+          const observation = JSON.stringify(snapshot)
+          const result = input && observation === settled
+            ? { cursor: input, events: [], replayedVisible: undefined }
+            : yield* reconcile(scope, input, snapshot, startedAt).pipe(
+              Effect.mapError(() => new Connector.SourceFailed({
+                reason: "Could not resume this Teams watch. Check the selected account and preview setting, then try again."
+              }))
+            )
           if ((yield* Ref.get(configured)) !== config) return yield* new Connector.SourceFailed({ reason: authorize })
+          settled = input === result.cursor && !result.events.length ? observation : undefined
           if (snapshot.missing && (state.acquiring || snapshot.awaitingGroup) && !result.replayedVisible) {
             const now = yield* Clock.currentTimeMillis
             const elapsed = observedMillis(state.elapsed, state.lastRead, now, Duration.toMillis(delay))

@@ -149,6 +149,62 @@ class PortableTests(unittest.TestCase):
             self.assertFalse(resumed['events'])
             self.assertFalse(current.exists())
 
+    def test_shared_profile_validates_every_pin_and_detects_wal_changes(self):
+        self.install(view([chain(), chain(CHANNEL, rows=[message(content='other scope')])]))
+        chat = self.call(selection=CHAT)['scope']
+        channel = self.call(selection=CHANNEL)['scope']
+        profiles = {}
+        def read(scope, **extra):
+            raw = json.dumps(dict(scope=scope, includeMessagePreview=True, previous=None, **extra)).encode()
+            return b.run('configured-snapshot', profiles=profiles, raw=raw)
+
+        with patch.dict(os.environ, self.env, clear=True), patch.object(
+                b.current_store, 'current_view', wraps=b.current_store.current_view) as capture:
+            first = read(chat)
+            with self.assertRaises(b.native.Refusal):
+                read(channel, account=TENANT + '/' + TENANT)
+            second = read(channel)
+            self.assertNotIn('other scope', json.dumps(first))
+            self.assertEqual(second['messages'][0]['preview'], 'other scope')
+            self.assertNotIn('Hello world', json.dumps(second))
+            self.assertEqual(capture.call_count, 1)
+            wal = self.cache / '000003.log'
+            before = wal.stat()
+            changed = view([chain(rows=[message(content='Hello again')]), chain(CHANNEL, rows=[message(content='other scope')])])
+            wal.write_bytes(log(batch(1, [(k, 1, v) for k, v in changed.items()])))
+            self.assertEqual(before.st_size, wal.stat().st_size)
+            os.utime(wal, ns=(before.st_atime_ns, before.st_mtime_ns))
+            self.assertEqual(read(chat)['messages'][0]['preview'], 'Hello again')
+            with wal.open('ab') as stream:
+                stream.write(log(batch(500, [(k, 1, v) for k, v in view().items()])))
+            self.assertEqual(read(chat)['messages'][0]['preview'], 'Hello world')
+            for name in ('CURRENT', 'MANIFEST-000001', '000003.log', '000004.log', '000005.sst', '000006.ldb'):
+                file = self.cache / name
+                replacement = self.root / 'replacement'
+                replacement.write_bytes(file.read_bytes() if file.exists() else b'')
+                replacement.replace(file)
+                prior = capture.call_count
+                read(chat)
+                self.assertEqual(capture.call_count, prior + 1)
+            self.cache.rename(self.root / 'old')
+            with self.assertRaises(b.native.Refusal):
+                read(chat)
+            self.install()
+            with self.assertRaises(b.native.Refusal):
+                read(chat)
+
+    def test_mutation_during_decode_is_never_cached(self):
+        profiles = {}
+        original = b.native.stores
+        def mutate(view):
+            (self.cache / '000003.log').write_bytes(b'changed')
+            return original(view)
+        with patch.object(b.native, 'stores', side_effect=mutate), self.assertRaises(b.native.Refusal):
+            b.acquire(self.cache, profiles=profiles)
+        self.assertFalse(profiles)
+        self.install()
+        self.assertTrue(b.acquire(self.cache, profiles=profiles)[1])
+
     def test_conditional_snapshot_rechecks_bytes_scope_and_consent(self):
         self.install(view([chain(),chain(CHANNEL)]))
         scope = self.call(selection=CHAT)['scope']

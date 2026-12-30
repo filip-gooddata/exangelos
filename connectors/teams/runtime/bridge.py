@@ -71,9 +71,11 @@ def arm_read_deadline(seconds):
     return progress
 
 
-def limits():
+def limits(*, worker=False):
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
-    caps = [(resource.RLIMIT_CPU, 30), (resource.RLIMIT_NOFILE, 128)]
+    caps = [(resource.RLIMIT_NOFILE, 128)]
+    if not worker:
+        caps.append((resource.RLIMIT_CPU, 30))
     # Darwin does not support lowering address-space limits reliably. Acquisition
     # and decoding retain their byte, file, entry, node and depth budgets there.
     if sys.platform != 'darwin':
@@ -82,7 +84,10 @@ def limits():
         soft, hard = resource.getrlimit(kind)
         ceiling = cap if hard == resource.RLIM_INFINITY else min(cap, hard)
         resource.setrlimit(kind, (ceiling, ceiling))
-    return arm_read_deadline(40)
+    if worker:
+        signal.signal(signal.SIGPROF, read_deadline)
+    else:
+        return arm_read_deadline(40)
 
 
 def absolute(value):
@@ -167,7 +172,7 @@ class ProfileOpenDeadline(ReadDeadline):
 
 
 def open_profile(path):
-    progress = sys.argv[2:] == ['--diagnostic', '--progress']
+    progress = sys.argv[2:4] == ['--diagnostic', '--progress']
     if progress:
         os.write(2, b'\x01')
     try:
@@ -192,22 +197,66 @@ def volume_uuid(directory):
     return uuid.hex() if size == len(result) and any(uuid) else None
 
 
-def acquire(path, reuse=None, on_progress=None):
+def inventory(directory):
+    start = current_store.signature(os.fstat(directory))
+    entries = {}
+    with os.scandir(directory) as files:
+        for index, entry in enumerate(files):
+            require(index < current_store.FILE_LIMIT)
+            if re.fullmatch(r'CURRENT|MANIFEST-[0-9]+|[0-9]+\.(log|ldb|sst)', entry.name):
+                entries[entry.name] = current_store.signature(entry.stat(follow_symlinks=False))
+    native.check(start == current_store.signature(os.fstat(directory)), 33)
+    return start, entries
+
+
+def acquire(path, reuse=None, on_progress=None, *, profiles=None):
     directory = open_profile(path)
     try:
         info = os.fstat(directory)
         require(info.st_uid == os.getuid())
-        view, storage = current_store.current_view(path, directory_fd=directory, reopen=open_profile, reuse=reuse, on_progress=on_progress)
-        require(storage['stable'])
         identity = [info.st_dev, info.st_ino]
         if hasattr(info, 'st_birthtime'):
             identity.append(info.st_birthtime)
         identity = identity, volume_uuid(directory)
+        if profiles is not None:
+            before = inventory(directory)
+            saved = profiles.pop(path, None)
+            if saved and saved[:2] == (identity, before):
+                current = open_profile(path)
+                try:
+                    native.check(current_store.signature(os.fstat(current)) == before[0], 33)
+                finally:
+                    os.close(current)
+                profiles[path] = saved
+                return identity, None if reuse and reuse(saved[2]) else saved[3]
+
+        digest = None
+        def remember(value):
+            nonlocal digest
+            digest = value
+            return False
+
+        view, storage = current_store.current_view(path, directory_fd=directory, reopen=open_profile,
+                                                   reuse=remember if profiles is not None else reuse,
+                                                   on_progress=on_progress)
+        require(storage['stable'])
         if view is None:
             require(reuse is not None and storage['reused'])
             return identity, None
         require(storage['checksums_verified'])
-        return identity, native.stores(view)
+        tables = native.stores(view)
+        if profiles is not None:
+            current = open_profile(path)
+            try:
+                native.check(inventory(current) == before, 33)
+            finally:
+                os.close(current)
+            if len(profiles) >= 4:
+                del profiles[next(iter(profiles))]
+            profiles[path] = identity, before, digest, tables
+            if reuse and reuse(digest):
+                return identity, None
+        return identity, tables
     finally:
         os.close(directory)
 
@@ -451,9 +500,10 @@ def selection_handle(fd, key, pin, reference, cache, account, read_profile):
     return scope, pin
 
 
-def run(command, on_progress=None):
+def run(command, on_progress=None, *, profiles=None, raw=None):
     native.check(command in ('resolve','configured-snapshot'), 20)
-    raw = sys.stdin.buffer.read(MAX_CONFIG+1)
+    if raw is None:
+        raw = sys.stdin.buffer.read(MAX_CONFIG+1)
     native.check(len(raw) <= MAX_CONFIG, 20)
     try:
         request = json.loads(raw)
@@ -555,7 +605,10 @@ def run(command, on_progress=None):
                 return native.token(key, 'snapshot-v1', scope, consent, bound, digest) == request['previous']
 
             def read_pinned_profile(path):
-                result = outside_state_lock(lambda p: acquire(p, reuse if conditional else None, on_progress), path)
+                def capture(p):
+                    args = p, reuse if conditional else None, on_progress
+                    return acquire(*args) if profiles is None else acquire(*args, profiles=profiles)
+                result = outside_state_lock(capture, path)
                 if conditional:
                     native.check(bound == group_binding(), 33)
                 return profile_identity(path, result)
@@ -594,7 +647,45 @@ def run(command, on_progress=None):
         os.close(fd)
 
 
+def failure_code(exc):
+    if isinstance(exc, native.Refusal):
+        code = exc.code
+    elif isinstance(exc, ProfileOpenDeadline):
+        code = 37
+    elif isinstance(exc, ReadDeadline):
+        code = 34
+    elif isinstance(exc, current_store.ReadFailure):
+        code = {'manifest': 30, 'tables': 31, 'wal': 32, 'stability': 33}[exc.stage]
+    else:
+        code = 21
+    return code
+
+
+def watch():
+    limits(worker=True)
+    profiles = {}
+    while raw := sys.stdin.buffer.readline(MAX_CONFIG + 2):
+        if not raw.endswith(b'\n'):
+            return 20
+        try:
+            progress = arm_read_deadline(40)
+            signal.setitimer(signal.ITIMER_PROF, 30)
+            result = run('configured-snapshot', progress, profiles=profiles, raw=raw[:-1])
+            output = json.dumps([0, result], separators=(',', ':'))
+        except BaseException as exc:
+            code = failure_code(exc)
+            detail = getattr(exc, 'detail', None) or current_store.structural_detail(exc)
+            output = json.dumps([code, detail], separators=(',', ':'))
+        finally:
+            signal.setitimer(signal.ITIMER_REAL, 0)
+            signal.setitimer(signal.ITIMER_PROF, 0)
+        print(output, flush=True)
+    return 0
+
+
 def main():
+    if sys.argv[1:] == ['configured-snapshot', '--diagnostic', '--progress', '--watch']:
+        return watch()
     diagnostics = sys.argv[2:] in (['--diagnostic'], ['--diagnostic', '--progress'])
     try:
         progress = limits()
@@ -606,16 +697,7 @@ def main():
         sys.stdout.write(json.dumps(result,separators=(',',':'))+'\n')
         return 0
     except BaseException as exc:
-        if isinstance(exc, native.Refusal):
-            code = exc.code
-        elif isinstance(exc, ProfileOpenDeadline):
-            code = 37
-        elif isinstance(exc, ReadDeadline):
-            code = 34
-        elif isinstance(exc, current_store.ReadFailure):
-            code = {'manifest': 30, 'tables': 31, 'wal': 32, 'stability': 33}[exc.stage]
-        else:
-            code = 21
+        code = failure_code(exc)
         if diagnostics:
             detail = getattr(exc, 'detail', None) or current_store.structural_detail(exc)
             sys.stdout.write(json.dumps(detail, separators=(',', ':')) + '\n')

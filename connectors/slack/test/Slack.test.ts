@@ -1,3 +1,5 @@
+import { ChildProcessSpawner } from "effect/process"
+import { vi } from "vitest"
 import { ledgerProcess, ledgerTestTimeout } from "./LedgerProcess.ts"
 import { observationBudget, observedMillis, resumeWaiting, waitingCursor } from "../../shared/pendingSubject.ts"
 import { expect, it } from "@effect/vitest"
@@ -206,6 +208,8 @@ it.effect("keeps an invisible workflow thread pending through the observation li
   const nearLimit = waitingCursor(token(1), observationBudget - 1000, saved.ledger)
   const firstPoll = yield* Deferred.make<void>()
   const secondPoll = yield* Deferred.make<void>()
+  const ledger = vi.spyOn(yield* ChildProcessSpawner.ChildProcessSpawner, "spawn")
+  yield* Effect.addFinalizer(() => Effect.sync(() => ledger.mockRestore()))
   let polls = 0
   const watch = yield* client.Watch({ ...request, cursor: nearLimit }).pipe(
     Stream.tap(() => Deferred.succeed(++polls === 1 ? firstPoll : secondPoll, undefined)),
@@ -215,6 +219,7 @@ it.effect("keeps an invisible workflow thread pending through the observation li
   yield* Deferred.await(secondPoll)
   yield* TestClock.adjust("1 second")
   const [before, prolonged, repeat] = yield* Fiber.join(watch)
+  expect(ledger).toHaveBeenCalledTimes(1)
   expect(repeat).toEqual(prolonged)
   expect(before).toEqual({ ...initial, cursor: nearLimit })
   if (prolonged?._tag !== "Pending") throw new Error("Expected prolonged waiting thread")

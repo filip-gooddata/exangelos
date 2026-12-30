@@ -9,7 +9,7 @@ import { vi } from "vitest"
 import { childDetail, recordFailure } from "../src/LastError.ts"
 import { ConnectorTest } from "@exangelos/connector-sdk"
 import { make } from "../src/Teams.ts"
-import { localSource } from "../src/Source.ts"
+import { localSource, makeReader } from "../src/Source.ts"
 
 it("accepts only bounded structural coordinates from failed child output", () => {
   const detail = { exception: "OSError", frames: [["bridge", 123]], errno: 2 }
@@ -122,7 +122,7 @@ for (const opened of [false, true]) it.effect(`reports a deadline ${opened ? "op
   }
 }).pipe(Effect.scoped))
 
-it.effect("continues the original read through repeated wakes within its awake budget", () => Effect.gen(function*() {
+it.effect("continues the shared read through repeated wakes within its awake budget", () => Effect.gen(function*() {
   const started = yield* Deferred.make<void>()
   const done = yield* Deferred.make<void>()
   const monotonic = vi.spyOn(performance, "now").mockReturnValue(0)
@@ -134,7 +134,7 @@ it.effect("continues the original read through repeated wakes within its awake b
       attempts++
       yield* Deferred.succeed(started, undefined)
       yield* Deferred.await(done)
-      const output = Stream.make(new TextEncoder().encode(JSON.stringify({ ...request, messages: [] })))
+      const output = Stream.make(new TextEncoder().encode(JSON.stringify([0, { ...request, messages: [] }]) + "\n"))
       return ChildProcessSpawner.makeHandle({
         pid: ChildProcessSpawner.ProcessId(1), exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(0)),
         isRunning: Effect.succeed(false), kill: () => Effect.void, stdin: Sink.drain,
@@ -142,7 +142,9 @@ it.effect("continues the original read through repeated wakes within its awake b
         getOutputFd: () => Stream.empty, unref: Effect.succeed(Effect.void)
       })
     }))
-    const fiber = yield* localSource.read(request, Effect.succeed(true)).pipe(
+    const reader = makeReader()
+    yield* reader.attach
+    const fiber = yield* localSource.read(request, Effect.succeed(true), { reader }).pipe(
       Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner), Effect.forkScoped
     )
     yield* Deferred.await(started)

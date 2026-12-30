@@ -6,7 +6,7 @@ contains the resolved root, workspace, owner, conversation, optional thread root
 private key and expected scope. Python 3.10+ and the vendored decoder read the
 database without opening it for writing.
 
-Success exits 0 with one JSON object and no stderr. Its fields are `scope`
+A single read exits 0 with one JSON object and no stderr. Its fields are `scope`
 (64 hex), `complete: true`, `messages`, `generation` (decimal string), and
 `snapshot` (64 hex). Messages have keyed `id`, keyed `body`, boolean `reply`,
 keyed individual `reactions`, boolean `reactionsComplete`, and the top-level
@@ -51,6 +51,17 @@ Limits: 64 KiB stdin, 1,000 unique selected conversations, 10,000 messages,
 and only `Slack persisted source unavailable.` on stderr. No exception details
 or private identifiers are exposed. Caller retries failures without updating its
 cursor; it should impose its own process timeout.
+
+For continuous polling, `source.py --watch` reads one JSON line per request
+and replies with `[status, snapshot]` or `[status, null]`. The request pairs
+the same bounded selection with up to 1,000 active conversation IDs for layout
+projection. The reader keeps at most four profile snapshots in memory. It checks
+the directory identities and full inventory on every request. On a match it
+can reuse the verified Redux projection, then applies the requesting watch's
+workspace, owner, conversation, thread, key and preview checks. A change to
+the layout selection or preview policy also invalidates the projection.
+The connector discards the reader on reconfiguration, timeout or the last
+watch closing. Restarting resumes from the existing ledger.
 
 The owner has accepted unbounded snapshot staleness and missed intermediate
 changes, waiving the former 60-second requirement. No browser or Teams path is
