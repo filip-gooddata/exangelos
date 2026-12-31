@@ -1,11 +1,12 @@
 import { expect, it } from "@effect/vitest"
-import { Effect, Layer, Sink, Stream } from "effect"
+import { Deferred, Effect, Fiber, Layer, Sink, Stream } from "effect"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
-import { localSource } from "../src/Source.ts"
+import { TestClock } from "effect/testing"
+import { localSource, makeReader } from "../src/Source.ts"
 
 const request = { selection: { workspace: "fixture-workspace", owner: "fixture-owner", conversations: ["fixture-conversation"] }, key: "a".repeat(64) }
 const snapshot = { scope: "b".repeat(64), complete: true, generation: "1", snapshot: "c".repeat(64), messages: [] }
-const processLayer = (output: Uint8Array, code = 0) => Layer.succeed(ChildProcessSpawner.ChildProcessSpawner,
+const processLayer = (output: Uint8Array, code = 0, expected: unknown = request) => Layer.succeed(ChildProcessSpawner.ChildProcessSpawner,
   ChildProcessSpawner.make((command) => Effect.gen(function*() {
     const standard = command as ChildProcess.StandardCommand
     expect(standard.command).toBe("python3")
@@ -16,7 +17,7 @@ const processLayer = (output: Uint8Array, code = 0) => Layer.succeed(ChildProces
     if (typeof input !== "object" || input === null || !("stream" in input)) throw new Error("Expected stdin configuration")
     if (!Stream.isStream(input.stream)) throw new Error("Expected stdin stream")
     const chunks = yield* input.stream.pipe(Stream.runCollect)
-    expect(JSON.parse(chunks.map((chunk) => new TextDecoder().decode(chunk)).join(""))).toEqual(request)
+    expect(JSON.parse(chunks.map((chunk) => new TextDecoder().decode(chunk)).join(""))).toEqual(expected)
     const stdout = Stream.make(output)
     return ChildProcessSpawner.makeHandle({
       pid: ChildProcessSpawner.ProcessId(1), exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(code)),
@@ -54,3 +55,25 @@ it.effect("source retains only a bounded failure category from the helper", () =
     expect(JSON.stringify(fault)).not.toContain("fixture")
   }
 }))
+
+it.effect("uses a one-off Slack read while a different watch stalls", () => Effect.gen(function*() {
+  const started = yield* Deferred.make<void>()
+  const reader = makeReader()
+  const slow = { ...request, expectedScope: "a".repeat(64) }
+  const healthy = { ...request, expectedScope: snapshot.scope, root: "/fixture", includePreview: true } as const
+  yield* reader.attach(slow)
+  yield* reader.attach(healthy)
+  const stalled = yield* localSource.read(slow, reader).pipe(
+    Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, ChildProcessSpawner.make(() =>
+      Deferred.succeed(started, undefined).pipe(Effect.andThen(Effect.never)))),
+    Effect.forkScoped
+  )
+  yield* Deferred.await(started)
+  const other = yield* localSource.read(healthy, reader).pipe(
+    Effect.provide(processLayer(new TextEncoder().encode(JSON.stringify(snapshot)), 0, healthy)), Effect.forkScoped
+  )
+  yield* TestClock.adjust("250 millis")
+  expect(stalled.pollUnsafe()).toBeUndefined()
+  expect(other.pollUnsafe()?._tag).toBe("Success")
+  expect(yield* Fiber.join(other)).toEqual(snapshot)
+}).pipe(Effect.scoped))

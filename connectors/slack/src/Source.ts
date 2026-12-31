@@ -110,7 +110,7 @@ export const makeReader = () => {
     attach: (request: ReadRequest) => reader.attach.pipe(Effect.andThen(Effect.acquireRelease(
       Effect.sync(() => { active.add(request) }), () => Effect.sync(() => { active.delete(request) })
     ))),
-    read: (request: ReadRequest) => Effect.suspend(() => {
+    read: (request: ReadRequest) => reader.withFallback(Effect.suspend(() => {
       const channels = new Set<string>()
       for (const other of active) {
         if (other.root !== request.root) continue
@@ -121,9 +121,8 @@ export const makeReader = () => {
       Effect.timeout("45 seconds"),
       Effect.mapError(error => "exitCode" in error && error.exitCode !== undefined
         ? new SourceUnavailable({ reason: snapshotReason, category: exitCategories[error.exitCode] ?? "unavailable" })
-        : unavailable()),
-      reader.exclusive
-    )
+        : unavailable())
+    ), readOnce(request))
   }
 }
 
@@ -164,11 +163,13 @@ const runPython = (script: "source" | "setup", request: unknown) => Effect.gen(f
     return text + decoder.decode()
   }).pipe(Effect.scoped, Effect.timeout("45 seconds"), Effect.mapError((error) => error instanceof SourceUnavailable ? error : unavailable()))
 
+const readOnce = (request: ReadRequest) => runPython("source", request).pipe(
+  Effect.flatMap((text) => Effect.try({ try: () => JSON.parse(text) as unknown, catch: invalid }))
+)
+
 export const localSource: Source<ChildProcessSpawner.ChildProcessSpawner> = {
   setup: (values) => runPython("setup", values).pipe(Effect.flatMap(decodeResolved)),
-  read: (request, reader) => (reader ? reader.read(request) : runPython("source", request).pipe(
-    Effect.flatMap((text) => Effect.try({ try: () => JSON.parse(text) as unknown, catch: invalid }))
-  )).pipe(
+  read: (request, reader) => (reader ? reader.read(request) : readOnce(request)).pipe(
     Effect.flatMap((input) => Schema.decodeUnknownEffect(Snapshot)(input).pipe(Effect.mapError(invalid)))
   )
 }

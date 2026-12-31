@@ -3,7 +3,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { expect, it } from "@effect/vitest"
 import { Deferred, Effect, Fiber, Sink, Stream } from "effect"
-import { ChildProcessSpawner } from "effect/process"
+import { ChildProcess, ChildProcessSpawner } from "effect/process"
 import { TestClock } from "effect/testing"
 import { vi } from "vitest"
 import { childDetail, recordFailure } from "../src/LastError.ts"
@@ -189,4 +189,41 @@ it.effect("does not spawn a retry after cache authorization is revoked", () => E
     vi.unstubAllEnvs()
     rmSync(home, { recursive: true, force: true })
   }
+}).pipe(Effect.scoped))
+
+it.effect("uses a one-off Teams read while a different watch stalls", () => Effect.gen(function*() {
+  const started = yield* Deferred.make<void>()
+  const reader = makeReader()
+  const healthy = { scope: "b".repeat(64), includeMessagePreview: true, cachePath: "/fixture", account: "fixture" }
+  const spawner = ChildProcessSpawner.make(command => Effect.gen(function*() {
+    const standard = command as ChildProcess.StandardCommand
+    if (standard.args.includes("--watch")) {
+      yield* Deferred.succeed(started, undefined)
+      return yield* Effect.never
+    }
+    expect(standard.args.slice(1)).toEqual(["configured-snapshot", "--diagnostic", "--progress"])
+    const input = standard.options.stdin
+    if (!input || typeof input !== "object" || !("stream" in input) || !Stream.isStream(input.stream)) {
+      throw new Error("Missing Teams request")
+    }
+    const chunks = yield* Stream.runCollect(input.stream)
+    expect(JSON.parse(new TextDecoder().decode(Buffer.concat(chunks)))).toEqual({ ...healthy, previous: null })
+    const stdout = Stream.make(new TextEncoder().encode(JSON.stringify({ ...healthy, messages: [] })))
+    return ChildProcessSpawner.makeHandle({
+      pid: ChildProcessSpawner.ProcessId(2), exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(0)),
+      isRunning: Effect.succeed(false), kill: () => Effect.void, stdin: Sink.drain, stdout, stderr: Stream.empty,
+      all: stdout, getInputFd: () => Sink.drain, getOutputFd: () => Stream.empty, unref: Effect.succeed(Effect.void)
+    })
+  }))
+  yield* reader.attach
+  yield* reader.attach
+  const read = (scope: string) => localSource.read({ ...healthy, scope }, Effect.succeed(true), { reader }).pipe(
+    Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner), Effect.forkScoped)
+  const stalled = yield* read("a".repeat(64))
+  yield* Deferred.await(started)
+  const other = yield* read(healthy.scope)
+  yield* TestClock.adjust("250 millis")
+  expect(stalled.pollUnsafe()).toBeUndefined()
+  expect(other.pollUnsafe()?._tag).toBe("Success")
+  expect((yield* Fiber.join(other)).scope).toBe(healthy.scope)
 }).pipe(Effect.scoped))

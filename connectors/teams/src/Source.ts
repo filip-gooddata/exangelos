@@ -150,7 +150,7 @@ export const localSource: Source<ChildProcessSpawner.ChildProcessSpawner> = {
   read: (values, canRetry, memo) => {
     const previous = memo?.previous
     const request = memo ? { ...values, previous: previous?.generation ?? null } : values
-    const read = bridge("configured-snapshot", request, input => {
+    const read = (reader?: SnapshotReader.Reader) => bridge("configured-snapshot", request, input => {
       if (input && typeof input === "object" && "unchanged" in input &&
           previous && input.unchanged === previous.generation) return Effect.succeed(previous.snapshot)
       return decodeSnapshot(input).pipe(Effect.tap(snapshot => Effect.sync(() => {
@@ -160,7 +160,7 @@ export const localSource: Source<ChildProcessSpawner.ChildProcessSpawner> = {
             ? { generation, snapshot } : undefined
         }
       })))
-    }, canRetry, memo?.reader)
-    return memo?.reader ? memo.reader.exclusive(read) : read
+    }, canRetry, reader)
+    return memo?.reader ? memo.reader.withFallback(read(memo.reader), read()) : read()
   }
 }

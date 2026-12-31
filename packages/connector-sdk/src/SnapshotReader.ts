@@ -1,4 +1,4 @@
-import { Effect, Exit, Queue, Scope, Semaphore, Stream } from "effect"
+import { Effect, Exit, Option, Queue, Scope, Semaphore, Stream } from "effect"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
 
 type Failure = { stage: "spawn" | "stdout" | "output-limit" | "utf8" | "json" | "exit", exitCode?: number, detail?: string }
@@ -52,7 +52,12 @@ export const make = (args: ReadonlyArray<string>) => {
       revoked = true
       return reset
     }),
-    exclusive: lock.withPermits(1),
+    withFallback: <A, E, R>(shared: Effect.Effect<A, E, R>, oneOff: Effect.Effect<A, E, R>) =>
+      lock.takeScoped(1).pipe(
+        Effect.timeoutOption("50 millis"),
+        Effect.flatMap(permit => Option.isNone(permit) && !revoked && users > 0 ? oneOff : shared),
+        Effect.scoped
+      ),
     read: (request: unknown, onProgress?: (chunk: Uint8Array) => void) => Effect.gen(function*() {
       if (revoked || !users) return yield* Effect.fail(failed("spawn"))
       progress = onProgress

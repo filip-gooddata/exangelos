@@ -4,7 +4,7 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process"
 import { TestClock } from "effect/testing"
 import { SnapshotReader } from "../src/index.ts"
 
-it.effect("shares one child, isolates a refusal and replaces a hung reader before serving the next watch", () => Effect.gen(function*() {
+it.effect("shares one child, isolates a refusal and replaces a hung reader after a fallback", () => Effect.gen(function*() {
   const hung = yield* Deferred.make<void>()
   let started = 0
   let stopped = 0
@@ -32,7 +32,9 @@ it.effect("shares one child, isolates a refusal and replaces a hung reader befor
     })
   }))
   const reader = SnapshotReader.make(["fixture.py"])
-  const read = (scope: string) => reader.read(scope).pipe(Effect.timeout("45 seconds"), reader.exclusive)
+  const read = (scope: string) => reader.withFallback(
+    reader.read(scope).pipe(Effect.timeout("45 seconds")), Effect.succeed("one-off")
+  )
   yield* Effect.gen(function*() {
     yield* reader.attach
     yield* reader.attach
@@ -43,9 +45,12 @@ it.effect("shares one child, isolates a refusal and replaces a hung reader befor
     const stalled = yield* read("hang").pipe(Effect.result, Effect.forkScoped)
     yield* Deferred.await(hung)
     const waiting = yield* read("four").pipe(Effect.forkScoped)
+    yield* TestClock.adjust("50 millis")
+    expect(yield* Fiber.join(waiting)).toBe("one-off")
+    expect([started, stopped]).toEqual([1, 0])
     yield* TestClock.adjust("45 seconds")
     expect((yield* Fiber.join(stalled))._tag).toBe("Failure")
-    expect(yield* Fiber.join(waiting)).toBe("four")
+    expect(yield* read("five")).toBe("five")
     expect([started, stopped]).toEqual([2, 1])
   }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner), Effect.scoped)
   expect(stopped).toBe(2)
