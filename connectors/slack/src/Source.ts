@@ -116,10 +116,10 @@ export const makeReader = () => {
         if (other.root !== request.root) continue
         for (const id of other.selection.conversations) if (/^[CDG][A-Z0-9]{6,30}$/.test(id)) channels.add(id)
       }
-      return reader.read([request, channels.size <= 1000 ? [...channels] : []])
+      return reader.read([request, channels.size <= 1000 ? [...channels] : []], readOnce(request))
     }).pipe(
       Effect.timeout("45 seconds"),
-      Effect.mapError(error => "exitCode" in error && error.exitCode !== undefined
+      Effect.mapError(error => error instanceof SourceUnavailable ? error : "exitCode" in error && error.exitCode !== undefined
         ? new SourceUnavailable({ reason: snapshotReason, category: exitCategories[error.exitCode] ?? "unavailable" })
         : unavailable())
     ), readOnce(request))

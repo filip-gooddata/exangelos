@@ -119,10 +119,15 @@ const bridge = <A, E>(command: Operation, request: unknown, decode: (input: unkn
     const attempt = Effect.suspend(() => {
       const started = { wall: Date.now(), monotonic: performance.now() }
       const progress = { opening: false, expires: started.monotonic + deadlineMs, maximum: started.monotonic + deadlineMs + 40_000 }
+      const ordinary = runBridge(command, request, progress)
       const run = reader
-        ? reader.read(request, chunk => reportProgress(progress, command, chunk)).pipe(
-          Effect.mapError(({ detail, ...error }): Outcome => detail ? { ...error, child: childDetail(detail) } : error))
-        : runBridge(command, request, progress)
+        ? reader.read(request, ordinary, chunk => reportProgress(progress, command, chunk)).pipe(
+          Effect.mapError((error): Outcome => {
+            if (!("detail" in error)) return error
+            const { detail, ...outcome } = error
+            return detail ? { ...outcome, child: childDetail(detail) } : outcome
+          }))
+        : ordinary
       return run.pipe(
         Effect.raceFirst(awakeDeadline(progress)),
         Effect.mapError((outcome): Outcome => outcome.stage === "deadline" && progress.opening

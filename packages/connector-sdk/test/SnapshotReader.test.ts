@@ -1,5 +1,6 @@
 import { expect, it } from "@effect/vitest"
 import { Deferred, Effect, Fiber, Queue, Sink, Stream } from "effect"
+import { systemError } from "effect/PlatformError"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
 import { TestClock } from "effect/testing"
 import { SnapshotReader } from "../src/index.ts"
@@ -33,7 +34,7 @@ it.effect("shares one child, isolates a refusal and replaces a hung reader after
   }))
   const reader = SnapshotReader.make(["fixture.py"])
   const read = (scope: string) => reader.withFallback(
-    reader.read(scope).pipe(Effect.timeout("45 seconds")), Effect.succeed("one-off")
+    reader.read(scope, Effect.succeed("ordinary")).pipe(Effect.timeout("45 seconds")), Effect.succeed("one-off")
   )
   yield* Effect.gen(function*() {
     yield* reader.attach
@@ -76,4 +77,47 @@ it.effect("resets the holder age on handoff and bounds the total wait", () => Ef
   expect(yield* Fiber.join(last)).toBe("one-off")
   yield* TestClock.adjust(100)
   expect(yield* Fiber.join(third)).toBe("shared")
+}).pipe(Effect.scoped))
+
+for (const reply of [undefined, "", "[0,", "{}\n", "[0]\n"]) it.effect(`lets the ordinary read decide after ${JSON.stringify(reply)}`, () => Effect.gen(function*() {
+  let started = 0
+  const spawner = ChildProcessSpawner.make(() => Effect.suspend(() => {
+    if (++started === 1 && reply === undefined) {
+      return Effect.fail(systemError({ _tag: "NotFound", module: "ChildProcess", method: "spawn" }))
+    }
+    const stdout = Stream.make(new TextEncoder().encode(started === 1 ? reply : '[0,"shared"]\n'))
+    return Effect.succeed(ChildProcessSpawner.makeHandle({
+      pid: ChildProcessSpawner.ProcessId(started), exitCode: Effect.never, isRunning: Effect.succeed(true),
+      kill: () => Effect.void, stdin: Sink.drain, stdout, stderr: Stream.empty, all: stdout,
+      getInputFd: () => Sink.drain, getOutputFd: () => Stream.empty, unref: Effect.succeed(Effect.void)
+    }))
+  }))
+  const reader = SnapshotReader.make([])
+  yield* reader.attach
+  let ordinary = 0
+  const read = reader.read("request", Effect.sync(() => ++ordinary)).pipe(
+    Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner))
+  expect(yield* read).toBe(1)
+  expect(yield* read).toBe("shared")
+  expect([started, ordinary]).toEqual([2, 1])
+}).pipe(Effect.scoped))
+
+it.effect("does not start the ordinary read once access is revoked", () => Effect.gen(function*() {
+  const waiting = yield* Deferred.make<void>()
+  const output = yield* Queue.make<Uint8Array>()
+  const stdout = Stream.unwrap(Deferred.succeed(waiting, undefined).pipe(Effect.as(Stream.fromQueue(output))))
+  const spawner = ChildProcessSpawner.make(() => Effect.acquireRelease(Effect.succeed(ChildProcessSpawner.makeHandle({
+    pid: ChildProcessSpawner.ProcessId(1), exitCode: Effect.never, isRunning: Effect.succeed(true),
+    kill: () => Effect.void, stdin: Sink.drain, stdout, stderr: Stream.empty, all: stdout,
+    getInputFd: () => Sink.drain, getOutputFd: () => Stream.empty, unref: Effect.succeed(Effect.void)
+  })), () => Queue.shutdown(output)))
+  const reader = SnapshotReader.make([])
+  yield* reader.attach
+  let ordinary = 0
+  const pending = yield* reader.read("request", Effect.sync(() => ++ordinary)).pipe(
+    Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner), Effect.exit, Effect.forkScoped)
+  yield* Deferred.await(waiting)
+  yield* reader.revoke
+  expect((yield* Fiber.join(pending))._tag).toBe("Failure")
+  expect(ordinary).toBe(0)
 }).pipe(Effect.scoped))

@@ -79,3 +79,27 @@ it.effect("uses a one-off Slack read while a different watch stalls", () => Effe
   expect(other.pollUnsafe()?._tag).toBe("Success")
   expect(yield* Fiber.join(other)).toEqual(snapshot)
 }).pipe(Effect.scoped))
+
+it.effect("survives the death of the shared Slack reader on the next poll", () => Effect.gen(function*() {
+  const reader = makeReader()
+  const selected = { ...request, expectedScope: snapshot.scope, root: "/fixture", includePreview: true } as const
+  yield* reader.attach(selected)
+  let died = 0
+  const read = (output: string, code = 0) => Effect.gen(function*() {
+    const once = yield* ChildProcessSpawner.ChildProcessSpawner
+    return yield* localSource.read(selected, reader).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner,
+      ChildProcessSpawner.make(command => {
+        if (!(command as ChildProcess.StandardCommand).args.includes("--watch")) return once.spawn(command)
+        died++
+        return Effect.succeed(ChildProcessSpawner.makeHandle({
+          pid: ChildProcessSpawner.ProcessId(2), exitCode: Effect.never, isRunning: Effect.succeed(false),
+          kill: () => Effect.void, stdin: Sink.drain, stdout: Stream.empty, stderr: Stream.empty, all: Stream.empty,
+          getInputFd: () => Sink.drain, getOutputFd: () => Stream.empty, unref: Effect.succeed(Effect.void)
+        }))
+      })))
+  }).pipe(Effect.provide(processLayer(new TextEncoder().encode(output), code, selected)))
+  expect(yield* read(JSON.stringify(snapshot))).toEqual(snapshot)
+  expect(yield* Effect.flip(read("", 24))).toMatchObject({ category: "scope-changed" })
+  expect(yield* Effect.flip(read("not json"))).toMatchObject({ category: "invalid-data" })
+  expect(died).toBe(3)
+}).pipe(Effect.scoped))

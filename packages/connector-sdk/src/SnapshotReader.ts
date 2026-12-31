@@ -76,7 +76,8 @@ export const make = (args: ReadonlyArray<string>) => {
         Effect.scoped,
         Effect.flatMap(result => Option.isSome(result) ? Effect.succeed(result.value) : revoked || !users ? shared : oneOff)
       ),
-    read: (request: unknown, onProgress?: (chunk: Uint8Array) => void) => Effect.gen(function*() {
+    /** Without a valid reply the ordinary read runs once and decides. A refusal is a valid reply. */
+    read: <E, R>(request: unknown, ordinary: Effect.Effect<unknown, E, R>, onProgress?: (chunk: Uint8Array) => void) => Effect.gen(function*() {
       if (revoked || !users) return yield* Effect.fail(failed("spawn"))
       progress = onProgress
       if (!send) {
@@ -86,8 +87,11 @@ export const make = (args: ReadonlyArray<string>) => {
       return yield* send(request)
     }).pipe(
       Effect.onError(() => reset),
-      Effect.flatMap(({ code, value }) => code === 0 ? Effect.succeed(value) :
-        Effect.fail<Failure>({ stage: "exit", exitCode: code, detail: JSON.stringify(value) }))
+      Effect.matchEffect({
+        onFailure: (error): Effect.Effect<unknown, Failure | E, R> => revoked || !users ? Effect.fail(error) : ordinary,
+        onSuccess: ({ code, value }) => code === 0 ? Effect.succeed(value) :
+          Effect.fail<Failure>({ stage: "exit", exitCode: code, detail: JSON.stringify(value) })
+      })
     )
   }
 }

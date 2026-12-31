@@ -229,3 +229,24 @@ it.effect("uses a one-off Teams read while a different watch stalls", () => Effe
   expect(other.pollUnsafe()?._tag).toBe("Success")
   expect((yield* Fiber.join(other)).scope).toBe(healthy.scope)
 }).pipe(Effect.scoped))
+
+it.effect("survives the death of the shared Teams reader on the next poll", () => Effect.gen(function*() {
+  const reader = makeReader()
+  const request = { scope: "b".repeat(64), includeMessagePreview: true, cachePath: "/fixture", account: "fixture" }
+  let died = 0
+  const read = (output: string, code = 0) => localSource.read(request, Effect.succeed(true), { reader }).pipe(
+    Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, ChildProcessSpawner.make(command => {
+      const shared = (command as ChildProcess.StandardCommand).args.includes("--watch")
+      if (shared) died++
+      const stdout = shared ? Stream.empty : Stream.make(new TextEncoder().encode(output))
+      return Effect.succeed(ChildProcessSpawner.makeHandle({
+        pid: ChildProcessSpawner.ProcessId(1), exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(code)),
+        isRunning: Effect.succeed(false), kill: () => Effect.void, stdin: Sink.drain, stdout, stderr: Stream.empty,
+        all: stdout, getInputFd: () => Sink.drain, getOutputFd: () => Stream.empty, unref: Effect.succeed(Effect.void)
+      }))
+    })))
+  yield* reader.attach
+  expect((yield* read(JSON.stringify({ ...request, messages: [] }))).scope).toBe(request.scope)
+  expect(yield* Effect.flip(read("", 24))).toMatchObject({ reason: expect.stringContaining("account or profile changed") })
+  expect(died).toBe(2)
+}).pipe(Effect.scoped))
