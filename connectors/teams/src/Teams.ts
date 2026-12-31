@@ -1,4 +1,4 @@
-import { Clock, DateTime, Duration, Effect, Option, Ref, Schema, Stream } from "effect"
+import { Clock, DateTime, Deferred, Duration, Effect, Option, Ref, Schema, Stream } from "effect"
 import { localAppIcon } from "../../shared/localAppIcon.ts"
 import { Catalogue, Connector } from "@exangelos/connector-sdk"
 import { missingSubject, observedMillis, resumeWaiting, waitingCursor } from "../../shared/pendingSubject.ts"
@@ -21,6 +21,7 @@ const retired = "This Teams selection is retired. Configure subscriptionAccess=p
 const pin = /^scope-[a-f0-9]{64}$/
 interface Configuration {
   readonly reader: ReturnType<typeof makeReader>
+  readonly revoked: Deferred.Deferred<void>
   readonly includeMessagePreview: boolean
   readonly account?: string
   readonly cachePath?: string
@@ -42,7 +43,10 @@ export const make = <R>(source: Source<R>) => Connector.make({
       icon: Effect.promise((signal) => localAppIcon(["com.microsoft.teams2", "com.microsoft.teams"], Connector.maxIconBytes, signal)),
       configure: (values) => Effect.gen(function*() {
         const previous = yield* Ref.getAndSet(configured, undefined)
-        if (previous) yield* previous.reader.revoke
+        if (previous) {
+          yield* Deferred.succeed(previous.revoked, undefined)
+          yield* previous.reader.revoke
+        }
         if (values.subscriptionAccess === "disabled") return
         if (values.subscriptionAccess !== "persisted-cache") return yield* new Connector.ConfigurationRejected({ reason: authorize })
         if (values.messagePreviews !== undefined && !["disabled", "enabled"].includes(values.messagePreviews)) {
@@ -57,7 +61,7 @@ export const make = <R>(source: Source<R>) => Connector.make({
         if (cachePath && (!cachePath.startsWith("/") || cachePath.length > 4096 || cachePath.includes("\0"))) {
           return yield* new Connector.ConfigurationRejected({ reason: "Choose an absolute path to the Teams data folder for cachePath" })
         }
-        yield* Ref.set(configured, { reader: makeReader(), includeMessagePreview: values.messagePreviews === "enabled", ...(account && { account }), ...(cachePath && { cachePath }) })
+        yield* Ref.set(configured, { reader: makeReader(), revoked: yield* Deferred.make<void>(), includeMessagePreview: values.messagePreviews === "enabled", ...(account && { account }), ...(cachePath && { cachePath }) })
       }),
       describe: ({ selection, scope }) => Effect.gen(function*() {
         const config = yield* Ref.get(configured)
@@ -89,7 +93,7 @@ export const make = <R>(source: Source<R>) => Connector.make({
         const delay = Duration.max(Duration.seconds(1), Duration.min(Duration.seconds(5), wakeWindow))
         const waiting = resumeWaiting(scope, cursor)
         if (cursor?.startsWith("waiting:") && !waiting) return yield* new Connector.SourceFailed({ reason: "This watch belongs to a different Teams selection or cannot be resumed" })
-        const { reader, ...settings } = config
+        const { reader, revoked, ...settings } = config
         const memo: SnapshotMemo = { reader }
         yield* reader.attach
         let settled: string | undefined
@@ -137,7 +141,9 @@ export const make = <R>(source: Source<R>) => Connector.make({
           if (!state.cursor && input && items.length) items.unshift(Connector.cursor(input))
           if (items.length === 0 && (state.acquiring || state.first || state.cursor !== result.cursor)) items.push(Connector.cursor(result.cursor))
           return [items, Option.some({ ...state, cursor: result.cursor, first: false, acquiring: false })] as const
-        }).pipe(Effect.mapError((error) => new Connector.SourceFailed({ reason: error.reason }))))
+        }).pipe(Effect.mapError((error) => new Connector.SourceFailed({ reason: error.reason })))).pipe(
+          Stream.interruptWhen(Deferred.await(revoked).pipe(Effect.andThen(Effect.fail(new Connector.SourceFailed({ reason: authorize })))))
+        )
       }))
     }
   })

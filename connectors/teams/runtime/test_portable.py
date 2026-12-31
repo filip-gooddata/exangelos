@@ -193,7 +193,7 @@ class PortableTests(unittest.TestCase):
             with self.assertRaises(b.native.Refusal):
                 read(chat)
 
-    def test_shared_read_recovers_from_wal_replacement_during_decode(self):
+    def test_shared_read_returns_its_capture_after_a_wal_replacement_during_decode(self):
         scope = self.call(selection=CHAT)['scope']
         raw = json.dumps(dict(scope=scope, cachePath=str(self.cache), includeMessagePreview=True, previous=None)).encode()
         profiles = {}
@@ -206,10 +206,42 @@ class PortableTests(unittest.TestCase):
             return original(values)
         with patch.dict(os.environ, self.env, clear=True), patch.object(b.native, 'stores', side_effect=replace) as decode:
             result = b.run('configured-snapshot', profiles=profiles, raw=raw)
-        self.assertEqual(decode.call_count, 2)
-        self.assertFalse(profiles)
-        self.assertEqual(result['scope'], scope)
+            self.assertEqual(decode.call_count, 1)
+            self.assertFalse(profiles)
+            self.assertEqual(result['scope'], scope)
+            self.assertEqual(result['messages'][0]['preview'], 'Hello world')
+            decode.side_effect = original
+            result = b.run('configured-snapshot', profiles=profiles, raw=raw)
+        self.assertTrue(profiles)
         self.assertEqual(result['messages'][0]['preview'], 'New version')
+
+    def test_shared_read_skips_decoding_when_the_content_is_known(self):
+        scope = self.call(selection=CHAT)['scope']
+        def read(profiles, previous):
+            raw = json.dumps(dict(scope=scope, cachePath=str(self.cache), includeMessagePreview=True, previous=previous)).encode()
+            return b.run('configured-snapshot', profiles=profiles, raw=raw)
+        with patch.dict(os.environ, self.env, clear=True), patch.object(b.native, 'stores', wraps=b.native.stores) as decode:
+            profiles = {}
+            first = read(profiles, None)
+            generation = first['generation']
+            unchanged = {'unchanged': generation}
+            self.assertEqual(decode.call_count, 1)
+            (self.cache / '000002.log').touch()
+            self.assertEqual(read(profiles, generation), unchanged)
+            (self.cache / '000002.log').unlink()
+            self.assertEqual(read(profiles, None), first)
+            self.assertEqual(decode.call_count, 1)
+
+            restarted = {}
+            self.assertEqual(read(restarted, generation), unchanged)
+            with patch.object(b.current_store, 'current_view', side_effect=AssertionError):
+                self.assertEqual(read(restarted, generation), unchanged)
+            self.assertEqual(decode.call_count, 1)
+            self.assertEqual(read(restarted, None), first)
+            self.assertEqual(decode.call_count, 2)
+            self.install(view([chain(rows=[message(content='New version')])]))
+            self.assertEqual(read(restarted, generation)['messages'][0]['preview'], 'New version')
+            self.assertEqual(decode.call_count, 3)
 
     def test_shared_read_recovers_when_an_obsolete_log_vanishes_from_an_inventory(self):
         scope = self.call(selection=CHAT)['scope']
@@ -246,8 +278,8 @@ class PortableTests(unittest.TestCase):
         def mutate(view):
             (self.cache / '000003.log').write_bytes(b'changed')
             return original(view)
-        with patch.object(b.native, 'stores', side_effect=mutate), self.assertRaises(b.native.Refusal):
-            b.acquire(self.cache, profiles=profiles)
+        with patch.object(b.native, 'stores', side_effect=mutate):
+            self.assertTrue(b.acquire(self.cache, profiles=profiles)[1])
         self.assertFalse(profiles)
         self.install()
         self.assertTrue(b.acquire(self.cache, profiles=profiles)[1])

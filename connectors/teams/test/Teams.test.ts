@@ -423,3 +423,18 @@ it.effect("delivers a new message immediately beside an already stalled reader",
   expect((yield* Fiber.join(healthy))[0]).toMatchObject({ _tag: "Event", event: { type: "message.new" } })
   expect(stalled.pollUnsafe()).toBeUndefined()
 }).pipe(Effect.provide(ledgerProcess), Effect.scoped), ledgerTestTimeout)
+
+it.effect("ends a watch at once when a rejected configuration interrupts its read", () => Effect.gen(function*() {
+  const reading = yield* Deferred.make<void>()
+  const client = yield* ConnectorTest.makeClient(make({
+    resolve, read: () => Deferred.succeed(reading, undefined).pipe(Effect.andThen(Effect.never))
+  }))
+  yield* client.Configure({ values: configuration })
+  const watch = yield* client.Watch({ parameters: { selection: pin }, eventTypes: [] }).pipe(
+    Stream.runDrain, Effect.flip, Effect.forkScoped)
+  yield* Deferred.await(reading)
+  expect((yield* client.Configure({ values: { ...configuration, messagePreviews: "invalid" } }))._tag).toBe("Rejected")
+  yield* TestClock.adjust("1 millis")
+  expect(watch.pollUnsafe()).toBeDefined()
+  expect(yield* Fiber.join(watch)).toMatchObject({ reason: expect.stringContaining("Configure Teams") })
+}).pipe(Effect.provide(ledgerProcess), Effect.scoped), ledgerTestTimeout)

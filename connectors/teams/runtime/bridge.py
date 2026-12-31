@@ -222,7 +222,7 @@ def acquire(path, reuse=None, on_progress=None, *, profiles=None):
         if profiles is not None:
             before = inventory(directory)
             saved = profiles.pop(path, None)
-            if saved and saved[:2] == (identity, before):
+            if saved and saved[:2] == (identity, before) and (saved[3] is not None or reuse and reuse(saved[2])):
                 current = open_profile(path)
                 try:
                     native.check(current_store.signature(os.fstat(current)) == before[0], 33)
@@ -231,30 +231,33 @@ def acquire(path, reuse=None, on_progress=None, *, profiles=None):
                 profiles[path] = saved
                 return identity, None if reuse and reuse(saved[2]) else saved[3]
 
-        digest = None
+        digest = tables = None
         def remember(value):
-            nonlocal digest
+            nonlocal digest, tables
             digest = value
-            return False
+            if saved and (saved[0], saved[2]) == (identity, value):
+                tables = saved[3]
+            return bool(tables is not None or reuse and reuse(value))
 
         view, storage = current_store.current_view(path, directory_fd=directory, reopen=open_profile,
                                                    reuse=remember if profiles is not None else reuse,
                                                    on_progress=on_progress)
         require(storage['stable'])
         if view is None:
-            require(reuse is not None and storage['reused'])
-            return identity, None
-        require(storage['checksums_verified'])
-        tables = native.stores(view)
+            require(storage['reused'])
+        else:
+            require(storage['checksums_verified'])
+            tables = native.stores(view)
         if profiles is not None:
-            current = open_profile(path)
-            try:
-                native.check(inventory(current) == before, 33)
-            finally:
-                os.close(current)
-            if len(profiles) >= 4:
-                del profiles[next(iter(profiles))]
-            profiles[path] = identity, before, digest, tables
+            with contextlib.suppress(Exception):
+                current = open_profile(path)
+                try:
+                    native.check(inventory(current) == before, 33)
+                finally:
+                    os.close(current)
+                if len(profiles) >= 4:
+                    del profiles[next(iter(profiles))]
+                profiles[path] = identity, before, digest, tables
             if reuse and reuse(digest):
                 return identity, None
         return identity, tables
