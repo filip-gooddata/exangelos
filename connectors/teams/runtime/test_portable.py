@@ -211,6 +211,35 @@ class PortableTests(unittest.TestCase):
         self.assertEqual(result['scope'], scope)
         self.assertEqual(result['messages'][0]['preview'], 'New version')
 
+    def test_shared_read_recovers_when_an_obsolete_log_vanishes_from_an_inventory(self):
+        scope = self.call(selection=CHAT)['scope']
+        raw = json.dumps(dict(scope=scope, cachePath=str(self.cache), includeMessagePreview=True, previous=None)).encode()
+        obsolete = self.cache / '000002.log'
+        original = b.inventory
+        for failing in (1, 2):
+            with self.subTest(inventory=failing):
+                obsolete.touch()
+                profiles = {}
+                def vanish(directory):
+                    if inventory.call_count == failing:
+                        obsolete.unlink()
+                        raise FileNotFoundError(obsolete.name)
+                    return original(directory)
+                with patch.dict(os.environ, self.env, clear=True), patch.object(b, 'inventory', side_effect=vanish) as inventory:
+                    result = b.run('configured-snapshot', profiles=profiles, raw=raw)
+                self.assertEqual(inventory.call_count, failing)
+                self.assertFalse(profiles)
+                self.assertEqual(result['scope'], scope)
+                self.assertEqual(result['messages'][0]['preview'], 'Hello world')
+
+    def test_shared_read_does_not_outlive_its_deadline(self):
+        scope = self.call(selection=CHAT)['scope']
+        raw = json.dumps(dict(scope=scope, cachePath=str(self.cache), includeMessagePreview=True, previous=None)).encode()
+        with patch.dict(os.environ, self.env, clear=True), patch.object(
+                b, 'acquire', side_effect=b.ReadDeadline) as acquire, self.assertRaises(b.ReadDeadline):
+            b.run('configured-snapshot', profiles={}, raw=raw)
+        self.assertEqual(acquire.call_count, 1)
+
     def test_mutation_during_decode_is_never_cached(self):
         profiles = {}
         original = b.native.stores

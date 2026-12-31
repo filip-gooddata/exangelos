@@ -3,6 +3,7 @@ import sys
 try:
     import resource
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    import contextlib
     import ctypes
     import struct
     import fcntl
@@ -608,11 +609,8 @@ def run(command, on_progress=None, *, profiles=None, raw=None):
                 def capture(p):
                     args = p, reuse if conditional else None, on_progress
                     if profiles is not None:
-                        try:
+                        with contextlib.suppress(Exception):
                             return acquire(*args, profiles=profiles)
-                        except native.Refusal as error:
-                            if error.code != 33:
-                                raise
                     return acquire(*args)
                 result = outside_state_lock(capture, path)
                 if conditional:

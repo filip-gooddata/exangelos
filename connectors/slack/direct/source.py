@@ -18,14 +18,6 @@ MAX_FILES = 10000
 MAX_MESSAGES = 10000
 
 
-class CaptureChanged(ValueError):
-    pass
-
-
-class ProjectionUnavailable(ValueError):
-    pass
-
-
 class PinnedScopeChanged(ValueError):
     pass
 
@@ -80,9 +72,9 @@ def capture(root, binding, before, epoch, channels, preview, profiles):
                       layout_channels=channels, file_names=preview)
     after, after_epoch = inventory(root, binding)
     if before != after or epoch != after_epoch or result['files_changed'] or not result['current_unchanged']:
-        raise CaptureChanged('mutation')
+        raise ValueError('mutation')
     if result['external_rejections']:
-        raise ProjectionUnavailable('unavailable')
+        raise ValueError('unavailable')
     if profiles is not None:
         if len(profiles) >= 4:
             del profiles[next(iter(profiles))]
@@ -134,21 +126,19 @@ def acquire(request, *, describe_thread=False, profiles=None, layout=()):
         raise ValueError('symlink')
     root = root.resolve(strict=True)
     binding = request.get('volumeIdentity')
-    before, epoch = inventory(root, binding, checksums=profiles is None)
-    scope = scope_token(key, selection, epoch)
-    if 'expectedScope' in request and request['expectedScope'] != scope:
-        raise PinnedScopeChanged('scope')
-    channels = frozenset(conversations).union(layout)
-    try:
-        states = capture(root, binding, before, epoch, channels, include_preview, profiles)
-    except CaptureChanged:
-        if profiles is None:
-            raise
-        return acquire(request, describe_thread=describe_thread)
-    except ProjectionUnavailable:
-        if channels == set(conversations):
-            raise
-        states = capture(root, binding, before, epoch, frozenset(conversations), include_preview, profiles)
+
+    def observe(channels, profiles=None):
+        before, epoch = inventory(root, binding, checksums=profiles is None)
+        scope = scope_token(key, selection, epoch)
+        if 'expectedScope' in request and request['expectedScope'] != scope:
+            raise PinnedScopeChanged('scope')
+        return epoch, scope, capture(root, binding, before, epoch, channels, include_preview, profiles)
+
+    observed = None
+    if profiles is not None:
+        with contextlib.suppress(Exception):
+            observed = observe(frozenset(conversations).union(layout), profiles)
+    epoch, scope, states = observed or observe(frozenset(conversations))
     candidates = [(state, generation) for state, generation in states if observation.scope(state) == (workspace, owner)]
     if len(candidates) != 1:
         raise ValueError('unavailable')

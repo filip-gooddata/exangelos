@@ -347,6 +347,28 @@ class SourceTests(unittest.TestCase):
             self.assertFalse(profiles)
             self.assertEqual(result['scope'], value['expectedScope'])
 
+    def test_shared_read_recovers_when_a_file_vanishes_from_an_inventory(self):
+        import source
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            database(root)
+            value = request(root)
+            value['expectedScope'] = source.acquire(value)['scope']
+            original = source.inventory
+            for failing in (1, 2):
+                with self.subTest(inventory=failing):
+                    profiles = {}
+                    def vanish(*args, **kwargs):
+                        if inventory.call_count == failing:
+                            raise FileNotFoundError('000002.log')
+                        return original(*args, **kwargs)
+                    with patch.object(source, 'inventory', side_effect=vanish) as inventory:
+                        result = source.acquire(value, profiles=profiles)
+                    self.assertEqual(inventory.call_count, failing + 2)
+                    self.assertFalse(profiles)
+                    self.assertEqual(result['scope'], value['expectedScope'])
+
     def test_full_scan_mutation_rejected(self):
         import source
         from unittest.mock import patch
