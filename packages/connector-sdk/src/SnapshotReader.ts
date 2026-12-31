@@ -54,7 +54,7 @@ export const make = (args: ReadonlyArray<string>) => {
     }),
     withFallback: <A, E, R>(shared: Effect.Effect<A, E, R>, oneOff: Effect.Effect<A, E, R>) =>
       lock.takeScoped(1).pipe(
-        Effect.timeoutOption("50 millis"),
+        Effect.timeoutOption("1 second"),
         Effect.flatMap(permit => Option.isNone(permit) && !revoked && users > 0 ? oneOff : shared),
         Effect.scoped
       ),

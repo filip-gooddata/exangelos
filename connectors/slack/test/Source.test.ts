@@ -72,7 +72,9 @@ it.effect("uses a one-off Slack read while a different watch stalls", () => Effe
   const other = yield* localSource.read(healthy, reader).pipe(
     Effect.provide(processLayer(new TextEncoder().encode(JSON.stringify(snapshot)), 0, healthy)), Effect.forkScoped
   )
-  yield* TestClock.adjust("250 millis")
+  yield* TestClock.adjust("900 millis")
+  expect(other.pollUnsafe()).toBeUndefined()
+  yield* TestClock.adjust("350 millis")
   expect(stalled.pollUnsafe()).toBeUndefined()
   expect(other.pollUnsafe()?._tag).toBe("Success")
   expect(yield* Fiber.join(other)).toEqual(snapshot)
