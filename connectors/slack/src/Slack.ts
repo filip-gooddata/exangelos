@@ -1,9 +1,9 @@
 import { Clock, Deferred, DateTime, Duration, Effect, Option, Ref, Schema, Stream } from "effect"
 import { localAppIcon } from "../../shared/localAppIcon.ts"
 import { Catalogue, Connector } from "@exangelos/connector-sdk"
-import { observationBudget, observedMillis, resumeWaiting, waitingCursor } from "../../shared/pendingSubject.ts"
+import { missingSubject, observedMillis, resumeWaiting, waitingCursor } from "../../shared/pendingSubject.ts"
 import { EventPayload, reconcile, type EventType } from "./Reconcile.ts"
-import { localSource, notifications, type Source } from "./Source.ts"
+import { localSource, makeReader, notifications, type Source } from "./Source.ts"
 
 const declare = (type: EventType, description = "A selected Slack change observed locally; intermediate changes may be missed") => Catalogue.event(type, {
   description,
@@ -19,6 +19,7 @@ const authorize = "Configure Slack with exangelos connector configure slack subs
 const retired = "This Slack selection is retired. Configure subscriptionAccess=persisted-cache and create a new subscription with a conversation ID or message reference"
 const pin = /^scope-[a-f0-9]{64}$/
 interface Configuration {
+  readonly reader: ReturnType<typeof makeReader>
   readonly cacheRoot?: string
   readonly revoked: Deferred.Deferred<void>
   readonly notificationLog: boolean
@@ -64,7 +65,10 @@ export const make = <R>(source: Source<R>) => Connector.make({
       icon: Effect.promise((signal) => localAppIcon(["com.tinyspeck.slackmacgap"], Connector.maxIconBytes, signal)),
       configure: (values) => Effect.gen(function*() {
         const previous = yield* Ref.getAndSet(configured, undefined)
-        if (previous) yield* Deferred.succeed(previous.revoked, undefined)
+        if (previous) {
+          yield* Deferred.succeed(previous.revoked, undefined)
+          yield* previous.reader.revoke
+        }
         if (values.subscriptionAccess === "disabled") return
         if (values.subscriptionAccess !== "persisted-cache") return yield* new Connector.ConfigurationRejected({ reason: authorize })
         const text = values.pollIntervalMs ?? "30000"
@@ -79,7 +83,7 @@ export const make = <R>(source: Source<R>) => Connector.make({
           return yield* new Connector.ConfigurationRejected({ reason: "notificationLog must be enabled or disabled" })
         }
         const cacheRoot = values.subscriptionCacheRoot || values.cacheRoot
-        yield* Ref.set(configured, { revoked: yield* Deferred.make<void>(), notificationLog: values.notificationLog === "enabled", includePreview: values.messagePreviews === "enabled", interval: Duration.millis(interval), ...(cacheRoot && { cacheRoot }) })
+        yield* Ref.set(configured, { reader: makeReader(), revoked: yield* Deferred.make<void>(), notificationLog: values.notificationLog === "enabled", includePreview: values.messagePreviews === "enabled", interval: Duration.millis(interval), ...(cacheRoot && { cacheRoot }) })
       }),
       describe: ({ selection, scope }) => Effect.gen(function*() {
         const configuration = yield* Ref.get(configured)
@@ -92,7 +96,7 @@ export const make = <R>(source: Source<R>) => Connector.make({
           parameters: { selection: `scope-${request.expectedScope}` }
         }
       }),
-      watch: ({ parameters, cursor, eventTypes, createdAt }) => Stream.unwrap(Effect.gen(function*() {
+      watch: ({ parameters, cursor, eventTypes, createdAt, workflowTarget }) => Stream.unwrap(Effect.gen(function*() {
         const configuration = yield* Ref.get(configured)
         if (!configuration) return yield* new Connector.SourceFailed({ reason: authorize })
         if (!pin.test(parameters.selection) || parameters.scope !== undefined) return yield* new Connector.SourceFailed({ reason: retired })
@@ -105,9 +109,11 @@ export const make = <R>(source: Source<R>) => Connector.make({
         const waiting = resumeWaiting(request.expectedScope, cursor)
         if (cursor?.startsWith("waiting:") && !waiting) return yield* new Connector.SourceFailed({ reason: "This watch belongs to a different Slack selection or cannot be resumed" })
         const startedAt = createdAt ? DateTime.toEpochMillis(createdAt) : yield* Clock.currentTimeMillis
+        yield* configuration.reader.attach(request)
         const read = Effect.gen(function*() {
           yield* active
-          const snapshot = yield* source.read(configuration.includePreview ? { ...request, includePreview: true } : request)
+          const snapshot = yield* source.read(configuration.includePreview ? { ...request, includePreview: true } : request, configuration.reader)
+          yield* active
           if (snapshot.scope !== request.expectedScope) return yield* new Connector.SourceFailed({ reason, category: "scope-changed" })
           return snapshot
         })
@@ -129,6 +135,7 @@ export const make = <R>(source: Source<R>) => Connector.make({
           const checkpoint = yield* emptyCheckpoint.pipe(Effect.mapError(() => new Connector.SourceFailed({ reason, category: "invalid-data" })))
           return Stream.make(Connector.cursor(waitingCursor(request.expectedScope, 0, checkpoint.cursor)))
         }
+        let settled: string | undefined
         const updates = useLog ? Stream.merge(cache, notifications(request, label).pipe(
           Stream.filter((notification) => accepts(notification.reply ? "thread.reply" : "message.new")),
           Stream.map((notification) => ({ kind: "notice", notification } as const))
@@ -142,16 +149,22 @@ export const make = <R>(source: Source<R>) => Connector.make({
           const now = yield* Clock.currentTimeMillis
           let input = state.cursor
           if (!input && (snapshot?.missing || createdAt)) input = (yield* emptyCheckpoint).cursor
-          const result = snapshot ? yield* reconcile(input, snapshot, startedAt, undefined, configuration.includePreview, arrivals)
+          const observation = snapshot && JSON.stringify(snapshot)
+          const result = input && observation && observation === settled
+            ? { cursor: input, events: [], replayedVisible: undefined, refreshCache: undefined, retryObservation: undefined }
+            : snapshot ? yield* reconcile(input, snapshot, startedAt, undefined, configuration.includePreview, arrivals)
             : yield* reconcile(input, { scope: request.expectedScope }, undefined, update.kind === "notice" ? update.notification : undefined, configuration.includePreview)
+          settled = input === result.cursor && !result.retryObservation && !result.refreshCache && !result.events.length
+            ? observation : undefined
           if (state.acquiring && snapshot?.missing && !result.replayedVisible) {
             yield* active
             const elapsed = observedMillis(state.elapsed, state.lastRead, now, Math.min(Duration.toMillis(configuration.interval), 30000))
             const subject = request.selection.thread ? "thread" : "conversation"
-            if (elapsed >= observationBudget) return [[Connector.end(`Couldn't find this ${subject}. Please check the ${subject} ID or link.`)], Option.none()] as const
-            const next = waitingCursor(request.expectedScope, elapsed, result.cursor)
-            yield* Ref.set(progress, { cursor: result.cursor, first: false, acquiring: true, elapsed, lastRead: now })
-            return [[Connector.pending(`Waiting for this ${subject} to appear.`, next)], Option.none()] as const
+            const missing = missingSubject("Slack", subject, elapsed, workflowTarget === true && subject === "thread")
+            if (missing._tag === "End") return [[Connector.end(missing.reason)], Option.none()] as const
+            const next = waitingCursor(request.expectedScope, missing.elapsed, result.cursor)
+            yield* Ref.set(progress, { cursor: result.cursor, first: false, acquiring: true, elapsed: missing.elapsed, lastRead: now })
+            return [[Connector.pending(missing.reason, next)], Option.none()] as const
           }
           yield* active
           const items = result.events.map((event, index) => events[event.type].item({

@@ -1,22 +1,26 @@
 import { BunRuntime, BunStdio } from "@effect/platform-bun"
 import { Effect, Layer, Logger, Stream } from "effect"
-import { RpcGroup, RpcSerialization, RpcServer } from "effect/rpc"
+import { Rpc, RpcGroup, RpcSerialization, RpcServer } from "effect/rpc"
 import { ConnectorProtocol } from "@exangelos/contracts"
+import { Event } from "@exangelos/domain"
 import { Template } from "@exangelos/connector-template"
+
+const { workflowTarget: _workflowTarget, ...payload } = ConnectorProtocol.Watch.payloadSchema.fields
+const Watch = Rpc.make("Watch", { payload, success: Event.WatchItem, error: ConnectorProtocol.WatchError, stream: true })
 
 /** A connector built before the Icon method: its group has only the first four. */
 class Legacy extends RpcGroup.make(
   ConnectorProtocol.Handshake,
   ConnectorProtocol.Configure,
   ConnectorProtocol.Describe,
-  ConnectorProtocol.Watch
+  Watch
 ) {}
 
 const handlers = Legacy.toLayer({
   Handshake: () => Effect.succeed({ protocolVersion: ConnectorProtocol.version, catalogue: Template.connector.catalogue }),
   Configure: () => Effect.succeed({ _tag: "Accepted" } as const),
   Describe: () => Effect.die("unused"),
-  Watch: () => Stream.die("unused")
+  Watch: () => Stream.make({ _tag: "End", reason: "Legacy watch ended" } as const)
 })
 
 RpcServer.layer(Legacy).pipe(

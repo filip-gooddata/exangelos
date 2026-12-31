@@ -30,6 +30,8 @@ export interface WatchRequest<P> {
    * Absent from daemons before this field.
    */
   readonly createdAt?: DateTime.Utc
+  /** The daemon marked this subscription as waking a T3 workflow run. */
+  readonly workflowTarget?: true
 }
 
 /** A logo the connector serves: PNG or SVG bytes. The daemon refuses one over 32 KiB or whose bytes are not its type. */
@@ -224,7 +226,7 @@ export const make = <Params extends Parameters<any>, R = never, E = never, RB = 
               Effect.as(Effect.logWarning("Serving no icon", cause), { _tag: "None" } as const)
             )
           ),
-        Watch: ({ parameters, eventTypes, cursor, wakeWindow, acceptsPending, acceptsRenamed, createdAt }) =>
+        Watch: ({ parameters, eventTypes, cursor, wakeWindow, acceptsPending, acceptsRenamed, createdAt, workflowTarget }) =>
           decode(parameters).pipe(
             Effect.mapError((error) => new SourceFailed({ reason: `Invalid parameters: ${error.message}` })),
             Effect.map((decoded) =>
@@ -233,7 +235,8 @@ export const make = <Params extends Parameters<any>, R = never, E = never, RB = 
                 eventTypes,
                 cursor,
                 wakeWindow: wakeWindow ?? Limits.defaults.wakeWindow,
-                ...(createdAt === undefined ? {} : { createdAt })
+                ...(createdAt === undefined ? {} : { createdAt }),
+                ...(workflowTarget === undefined ? {} : { workflowTarget })
               }).pipe(
                 Stream.map(selectTypes(eventTypes)),
                 Stream.filter((item) => item !== undefined),

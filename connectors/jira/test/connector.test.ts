@@ -113,6 +113,11 @@ describe("Jira connector", () => {
   it.effect.each([
     { input: { target: " demo-7 " }, subject: "issue:DEMO-7", parameters: { target: "DEMO-7", kind: "issue" } },
     {
+      input: { target: "DEMO-7", ignoreOwnCommentPrefix: " [Automation] " },
+      subject: "issue:DEMO-7",
+      parameters: { target: "DEMO-7", kind: "issue", ignoreOwnCommentPrefix: " [Automation] " }
+    },
+    {
       input: { target: "project = DEMO AND status = Open" },
       subject: "jql:project = DEMO AND status = Open",
       parameters: { target: "project = DEMO AND status = Open", kind: "jql" }
@@ -230,6 +235,64 @@ describe("Jira connector", () => {
       const gatewayChecks = calls.filter((call) => call.path === `${gateway}/rest/api/3/serverInfo`)
       expect(gatewayChecks.length).toBe(answer === scoped ? 2 : 0)
       expect(gatewayChecks.every((call) => call.request.headers.authorization?.startsWith("Basic "))).toBe(true)
+    }).pipe(Effect.scoped)
+  })
+
+  it.effect.each([
+    { source: "direct /myself", direct: true, header: undefined, suppress: true },
+    { source: "direct /myself with no account ID", direct: true, header: undefined, suppress: false },
+    { source: "gateway with an encoded account ID", direct: false, header: "id%3Adev", suppress: true },
+    { source: "gateway with no account ID", direct: false, header: undefined, suppress: false },
+    { source: "gateway with the unknown account ID", direct: false, header: "unknown", suppress: false },
+    { source: "gateway with a malformed account ID", direct: false, header: "id%3", suppress: false },
+    { source: "gateway with a double-encoded account ID", direct: false, header: "id%253Adev", suppress: false },
+    { source: "gateway with multiple account IDs", direct: false, header: "id%3Adev, id-other", suppress: false }
+  ])("matches comments to the authenticated reader through $source", ({ direct, header, suppress }) => {
+    const calls: Array<StubCall> = []
+    return Effect.gen(function*() {
+      const client = yield* jira((call) => {
+        calls.push(call)
+        if (direct && call.path === "/rest/api/3/myself") {
+          return { status: 200, body: suppress ? { accountId: "id:dev" } : { displayName: "Dev" } }
+        }
+        if (!direct && call.path === `${gateway}/rest/api/3/serverInfo`) {
+          return header === undefined ? cloud : { ...cloud, headers: { "X-AAccountId": header } }
+        }
+        if (call.path === "/rest/api/3/serverInfo") return { ...cloud, headers: { "X-AAccountId": "id%3Adev" } }
+        if (call.path.endsWith("/comment")) {
+          const own = comment(20001, "2026-11-12T09:10:00.000+0000", "[Automation] Added evidence")
+          return {
+            status: 200,
+            body: {
+              total: 3,
+              comments: [
+                { ...own, author: { accountId: "id:dev", displayName: "Dev" } },
+                { ...own, id: "20002", author: { accountId: null, displayName: "Dev" } },
+                { ...own, id: "20003", author: { accountId: "unknown", displayName: "Unknown user" } }
+              ]
+            }
+          }
+        }
+        return direct ? site(call) : scoped(call)
+      })
+      expect(yield* client.Configure({ values })).toEqual({ _tag: "Accepted" })
+      const parameters = { target: "DEMO-7", ignoreOwnCommentPrefix: "[Automation] " }
+      const items = yield* client.Watch({ parameters, eventTypes: [], cursor: before }).pipe(
+        Stream.takeUntil((item) => item._tag === "Cursor"),
+        Stream.runCollect
+      )
+      const keys = items.flatMap((item) => item._tag === "Event" ? [item.event.dedupeKey] : [])
+      expect(keys).toEqual([
+        "10042:history:10001:0",
+        ...(suppress ? [] : ["10042:comment:20001"]),
+        "10042:comment:20002",
+        "10042:comment:20003",
+        "10042:history:10002:0"
+      ])
+      const moved = items.at(-1)
+      expect(moved?._tag === "Cursor" && JSON.parse(moved.cursor)).toMatchObject({ comments: { consumed: 3 } })
+      expect(calls.filter((call) => call.path.endsWith("/myself")).map((call) => call.path))
+        .toEqual(["/rest/api/3/myself", "/rest/api/3/myself"])
     }).pipe(Effect.scoped)
   })
 
@@ -558,6 +621,6 @@ describe("Jira connector", () => {
     const manifest = Schema.decodeUnknownSync(Manifest.Manifest)(
       JSON.parse(readFileSync(new URL("../connector.json", import.meta.url), "utf8"))
     )
-    expect(manifest).toEqual({ name: "jira", version: "0.2.2", entry: { _tag: "Bundle", path: "dist/main.js" }, icon: "icon.svg" })
+    expect(manifest).toEqual({ name: "jira", version: "0.2.3", entry: { _tag: "Bundle", path: "dist/main.js" }, icon: "icon.svg" })
   })
 })

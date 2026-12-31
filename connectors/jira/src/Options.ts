@@ -12,6 +12,7 @@ export interface GitHubSignals {
 
 export interface Options {
   readonly fields: ReadonlyArray<string> | undefined
+  readonly ignoreOwnCommentPrefix?: string | undefined
   readonly github: GitHubSignals | undefined
 }
 
@@ -39,6 +40,10 @@ export const parseOptions = (parameters: Parameters, target: Target): Effect.Eff
   Effect.gen(function*() {
     const fields = parameters.fields === undefined ? undefined : list(parameters.fields)
     if (fields !== undefined && fields.length === 0) return yield* invalid("fields is empty: name at least one field.")
+    const ignoreOwnCommentPrefix = parameters.ignoreOwnCommentPrefix || undefined
+    if (ignoreOwnCommentPrefix !== undefined && target.kind !== "issue") {
+      return yield* invalid("ignoreOwnCommentPrefix watches one issue: give an issue key as the target.")
+    }
     const repo = parameters.githubRepo?.trim()
     const paths = list(parameters.githubPaths)
     const search = parameters.githubSearch?.trim()
@@ -48,7 +53,7 @@ export const parseOptions = (parameters: Parameters, target: Target): Effect.Eff
       if (search !== undefined || paths.length > 0 || sinceText !== undefined || sha !== undefined) {
         return yield* invalid("githubSearch, githubPaths, since and sha need githubRepo.")
       }
-      return { fields, github: undefined }
+      return { fields, ignoreOwnCommentPrefix, github: undefined }
     }
     if (target.kind !== "issue") return yield* invalid("githubRepo watches one issue: give an issue key as the target.")
     if (!Repo.test(repo)) return yield* invalid(`githubRepo "${repo}" is not owner/repo.`)
@@ -60,13 +65,14 @@ export const parseOptions = (parameters: Parameters, target: Target): Effect.Eff
       if (Option.isNone(time)) return yield* invalid(`since "${sinceText}" is not an ISO time.`)
       since = DateTime.formatIso(DateTime.toUtc(time.value))
     }
-    return { fields, github: { repo, search: search ?? target.key, paths, since, sha } }
+    return { fields, ignoreOwnCommentPrefix, github: { repo, search: search ?? target.key, paths, since, sha } }
   })
 
 export const normaliseOptions = (parameters: Parameters, options: Options): Partial<Parameters> => {
   const github = options.github
   return {
     ...(options.fields === undefined ? {} : { fields: list(parameters.fields) }),
+    ...(options.ignoreOwnCommentPrefix === undefined ? {} : { ignoreOwnCommentPrefix: options.ignoreOwnCommentPrefix }),
     ...(github === undefined ? {} : {
       githubRepo: github.repo,
       ...(parameters.githubSearch === undefined ? {} : { githubSearch: github.search }),

@@ -450,6 +450,7 @@ export const layerConnectorSupervisor: Layer.Layer<
         const found = yield* subscriptions.find(id)
         if (Option.isNone(found) || found.value.state._tag !== "Active") return
         const subscription = found.value
+        const workflowTarget = subscription.wakeTarget?.harness === "t3-workflow"
         let stop = false
         firstItemOfAttempt = true
         // A settings refresh during the read sees no recorded wake window and rewatches the stream.
@@ -463,13 +464,14 @@ export const layerConnectorSupervisor: Layer.Layer<
           wakeWindow,
           acceptsPending: true,
           acceptsRenamed: true,
-          createdAt: subscription.createdAt
+          createdAt: subscription.createdAt,
+          ...(workflowTarget ? { workflowTarget: true } : {})
         }).pipe(
           Stream.runForEachWhile((item) =>
             // Interrupting the stream waits until an item is fully ingested.
             Effect.map(
               Effect.uninterruptible(Effect.gen(function*() {
-                const verdict = yield* intake.ingest(id, yield* scrubbedItem(item))
+                const verdict = yield* intake.ingest(id, yield* scrubbedItem(item), workflowTarget)
                 failures = 0
                 yield* recover
                 return verdict

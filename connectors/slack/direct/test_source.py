@@ -1,4 +1,5 @@
 import json
+import os
 import observation
 import struct
 import subprocess
@@ -276,6 +277,98 @@ class SourceTests(unittest.TestCase):
             changed = self.invoke(dict(request(root), expectedScope='0' * 64))
             self.assertEqual((changed.returncode, changed.stdout, changed.stderr), (24, '', ''))
 
+    def test_shared_profile_rechecks_scope_and_every_storage_change(self):
+        import source
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            other = 'C0000002'
+            state = fixture()
+            state['messages'][other] = {TIME: dict(ts=TIME, type='message', text='second scope', _rxn_key=f'message-{TIME}-{other}')}
+            profiles = {}
+            def read(channel=CHANNEL, **extra):
+                value = request(root)
+                value['selection']['conversations'] = [channel]
+                return source.acquire(dict(value, includePreview=True, **extra), profiles=profiles,
+                                      layout=[CHANNEL, other])
+
+            with self.assertRaises(FileNotFoundError):
+                read()
+            database(root, state)
+            folder = root / 'https_app.slack.com_0.indexeddb.leveldb'
+            blob = root / 'https_app.slack.com_0.indexeddb.blob/1/00/1'
+            with patch.object(source.scan, 'run', wraps=source.scan.run) as scan:
+                first = read()
+                self.assertNotIn('second scope', json.dumps(first))
+                with self.assertRaises(source.PinnedScopeChanged):
+                    read(other, expectedScope=first['scope'])
+                second = read(other)
+                self.assertEqual(second['messages'][0]['preview'], 'second scope')
+                self.assertNotIn('fixture body', json.dumps(second))
+                self.assertEqual(scan.call_count, 1)
+                before = blob.stat()
+                blob.write_bytes(blob.read_bytes().replace(b'fixture body', b'changed body'))
+                os.utime(blob, ns=(before.st_atime_ns, before.st_mtime_ns))
+                self.assertEqual(read()['messages'][0]['preview'], 'changed body')
+                for name in ('CURRENT', 'MANIFEST-000001', '000002.log', '000003.log', '000005.ldb', '000006.sst'):
+                    file = folder / name
+                    temp_file = root / 'replacement'
+                    temp_file.write_bytes(file.read_bytes() if file.exists() else b'')
+                    temp_file.replace(file)
+                    prior = scan.call_count
+                    read()
+                    self.assertEqual(scan.call_count, prior + 1)
+                folder.rename(root / 'old')
+                database(root, state)
+                with self.assertRaises(source.PinnedScopeChanged):
+                    read(expectedScope=first['scope'])
+
+    def test_shared_read_recovers_from_wal_replacement_during_decode(self):
+        import source
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            database(root)
+            value = request(root)
+            value['expectedScope'] = source.acquire(value)['scope']
+            wal = root / 'https_app.slack.com_0.indexeddb.leveldb/000002.log'
+            profiles = {}
+            original = source.scan.run
+            def replace(*args, **kwargs):
+                result = original(*args, **kwargs)
+                if scan.call_count == 1:
+                    pending = root / 'next'
+                    pending.write_bytes(wal.read_bytes())
+                    pending.replace(wal)
+                return result
+            with patch.object(source.scan, 'run', side_effect=replace) as scan:
+                result = source.acquire(value, profiles=profiles)
+            self.assertEqual(scan.call_count, 2)
+            self.assertFalse(profiles)
+            self.assertEqual(result['scope'], value['expectedScope'])
+
+    def test_shared_read_recovers_when_a_file_vanishes_from_an_inventory(self):
+        import source
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            database(root)
+            value = request(root)
+            value['expectedScope'] = source.acquire(value)['scope']
+            original = source.inventory
+            for failing in (1, 2):
+                with self.subTest(inventory=failing):
+                    profiles = {}
+                    def vanish(*args, **kwargs):
+                        if inventory.call_count == failing:
+                            raise FileNotFoundError('000002.log')
+                        return original(*args, **kwargs)
+                    with patch.object(source, 'inventory', side_effect=vanish) as inventory:
+                        result = source.acquire(value, profiles=profiles)
+                    self.assertEqual(inventory.call_count, failing + 2)
+                    self.assertFalse(profiles)
+                    self.assertEqual(result['scope'], value['expectedScope'])
+
     def test_full_scan_mutation_rejected(self):
         import source
         from unittest.mock import patch
@@ -287,9 +380,13 @@ class SourceTests(unittest.TestCase):
                 result = original(*args, **kwargs)
                 (root / 'https_app.slack.com_0.indexeddb.blob/1/00/1').write_bytes(b'changed')
                 return result
+            profiles = {}
             with patch.object(source.scan, 'run', side_effect=mutate):
                 with self.assertRaisesRegex(ValueError, 'mutation'):
-                    source.acquire(request(root))
+                    source.acquire(request(root), profiles=profiles)
+            self.assertFalse(profiles)
+            database(root)
+            self.assertTrue(source.acquire(request(root), profiles=profiles)['complete'])
 
     def test_selection_order_and_database_epoch(self):
         with tempfile.TemporaryDirectory() as temp:

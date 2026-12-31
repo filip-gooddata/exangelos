@@ -149,6 +149,141 @@ class PortableTests(unittest.TestCase):
             self.assertFalse(resumed['events'])
             self.assertFalse(current.exists())
 
+    def test_shared_profile_validates_every_pin_and_detects_wal_changes(self):
+        self.install(view([chain(), chain(CHANNEL, rows=[message(content='other scope')])]))
+        chat = self.call(selection=CHAT)['scope']
+        channel = self.call(selection=CHANNEL)['scope']
+        profiles = {}
+        def read(scope, **extra):
+            raw = json.dumps(dict(scope=scope, includeMessagePreview=True, previous=None, **extra)).encode()
+            return b.run('configured-snapshot', profiles=profiles, raw=raw)
+
+        with patch.dict(os.environ, self.env, clear=True), patch.object(
+                b.current_store, 'current_view', wraps=b.current_store.current_view) as capture:
+            first = read(chat)
+            with self.assertRaises(b.native.Refusal):
+                read(channel, account=TENANT + '/' + TENANT)
+            second = read(channel)
+            self.assertNotIn('other scope', json.dumps(first))
+            self.assertEqual(second['messages'][0]['preview'], 'other scope')
+            self.assertNotIn('Hello world', json.dumps(second))
+            self.assertEqual(capture.call_count, 1)
+            wal = self.cache / '000003.log'
+            before = wal.stat()
+            changed = view([chain(rows=[message(content='Hello again')]), chain(CHANNEL, rows=[message(content='other scope')])])
+            wal.write_bytes(log(batch(1, [(k, 1, v) for k, v in changed.items()])))
+            self.assertEqual(before.st_size, wal.stat().st_size)
+            os.utime(wal, ns=(before.st_atime_ns, before.st_mtime_ns))
+            self.assertEqual(read(chat)['messages'][0]['preview'], 'Hello again')
+            with wal.open('ab') as stream:
+                stream.write(log(batch(500, [(k, 1, v) for k, v in view().items()])))
+            self.assertEqual(read(chat)['messages'][0]['preview'], 'Hello world')
+            for name in ('CURRENT', 'MANIFEST-000001', '000003.log', '000004.log', '000005.sst', '000006.ldb'):
+                file = self.cache / name
+                replacement = self.root / 'replacement'
+                replacement.write_bytes(file.read_bytes() if file.exists() else b'')
+                replacement.replace(file)
+                prior = capture.call_count
+                read(chat)
+                self.assertEqual(capture.call_count, prior + 1)
+            self.cache.rename(self.root / 'old')
+            with self.assertRaises(b.native.Refusal):
+                read(chat)
+            self.install()
+            with self.assertRaises(b.native.Refusal):
+                read(chat)
+
+    def test_shared_read_returns_its_capture_after_a_wal_replacement_during_decode(self):
+        scope = self.call(selection=CHAT)['scope']
+        raw = json.dumps(dict(scope=scope, cachePath=str(self.cache), includeMessagePreview=True, previous=None)).encode()
+        profiles = {}
+        original = b.native.stores
+        def replace(values):
+            changed = view([chain(rows=[message(content='New version')])])
+            pending = self.root / 'next'
+            pending.write_bytes(log(batch(1, [(k, 1, v) for k, v in changed.items()])))
+            pending.replace(self.cache / '000003.log')
+            return original(values)
+        with patch.dict(os.environ, self.env, clear=True), patch.object(b.native, 'stores', side_effect=replace) as decode:
+            result = b.run('configured-snapshot', profiles=profiles, raw=raw)
+            self.assertEqual(decode.call_count, 1)
+            self.assertFalse(profiles)
+            self.assertEqual(result['scope'], scope)
+            self.assertEqual(result['messages'][0]['preview'], 'Hello world')
+            decode.side_effect = original
+            result = b.run('configured-snapshot', profiles=profiles, raw=raw)
+        self.assertTrue(profiles)
+        self.assertEqual(result['messages'][0]['preview'], 'New version')
+
+    def test_shared_read_skips_decoding_when_the_content_is_known(self):
+        scope = self.call(selection=CHAT)['scope']
+        def read(profiles, previous):
+            raw = json.dumps(dict(scope=scope, cachePath=str(self.cache), includeMessagePreview=True, previous=previous)).encode()
+            return b.run('configured-snapshot', profiles=profiles, raw=raw)
+        with patch.dict(os.environ, self.env, clear=True), patch.object(b.native, 'stores', wraps=b.native.stores) as decode:
+            profiles = {}
+            first = read(profiles, None)
+            generation = first['generation']
+            unchanged = {'unchanged': generation}
+            self.assertEqual(decode.call_count, 1)
+            (self.cache / '000002.log').touch()
+            self.assertEqual(read(profiles, generation), unchanged)
+            (self.cache / '000002.log').unlink()
+            self.assertEqual(read(profiles, None), first)
+            self.assertEqual(decode.call_count, 1)
+
+            restarted = {}
+            self.assertEqual(read(restarted, generation), unchanged)
+            with patch.object(b.current_store, 'current_view', side_effect=AssertionError):
+                self.assertEqual(read(restarted, generation), unchanged)
+            self.assertEqual(decode.call_count, 1)
+            self.assertEqual(read(restarted, None), first)
+            self.assertEqual(decode.call_count, 2)
+            self.install(view([chain(rows=[message(content='New version')])]))
+            self.assertEqual(read(restarted, generation)['messages'][0]['preview'], 'New version')
+            self.assertEqual(decode.call_count, 3)
+
+    def test_shared_read_recovers_when_an_obsolete_log_vanishes_from_an_inventory(self):
+        scope = self.call(selection=CHAT)['scope']
+        raw = json.dumps(dict(scope=scope, cachePath=str(self.cache), includeMessagePreview=True, previous=None)).encode()
+        obsolete = self.cache / '000002.log'
+        original = b.inventory
+        for failing in (1, 2):
+            with self.subTest(inventory=failing):
+                obsolete.touch()
+                profiles = {}
+                def vanish(directory):
+                    if inventory.call_count == failing:
+                        obsolete.unlink()
+                        raise FileNotFoundError(obsolete.name)
+                    return original(directory)
+                with patch.dict(os.environ, self.env, clear=True), patch.object(b, 'inventory', side_effect=vanish) as inventory:
+                    result = b.run('configured-snapshot', profiles=profiles, raw=raw)
+                self.assertEqual(inventory.call_count, failing)
+                self.assertFalse(profiles)
+                self.assertEqual(result['scope'], scope)
+                self.assertEqual(result['messages'][0]['preview'], 'Hello world')
+
+    def test_shared_read_does_not_outlive_its_deadline(self):
+        scope = self.call(selection=CHAT)['scope']
+        raw = json.dumps(dict(scope=scope, cachePath=str(self.cache), includeMessagePreview=True, previous=None)).encode()
+        with patch.dict(os.environ, self.env, clear=True), patch.object(
+                b, 'acquire', side_effect=b.ReadDeadline) as acquire, self.assertRaises(b.ReadDeadline):
+            b.run('configured-snapshot', profiles={}, raw=raw)
+        self.assertEqual(acquire.call_count, 1)
+
+    def test_mutation_during_decode_is_never_cached(self):
+        profiles = {}
+        original = b.native.stores
+        def mutate(view):
+            (self.cache / '000003.log').write_bytes(b'changed')
+            return original(view)
+        with patch.object(b.native, 'stores', side_effect=mutate):
+            self.assertTrue(b.acquire(self.cache, profiles=profiles)[1])
+        self.assertFalse(profiles)
+        self.install()
+        self.assertTrue(b.acquire(self.cache, profiles=profiles)[1])
+
     def test_conditional_snapshot_rechecks_bytes_scope_and_consent(self):
         self.install(view([chain(),chain(CHANNEL)]))
         scope = self.call(selection=CHAT)['scope']
@@ -196,7 +331,11 @@ class PortableTests(unittest.TestCase):
         url = 'https://teams.microsoft.com/l/message/'+CHANNEL+'/100?tenantId='+TENANT
         pin = self.call(selection=url, scope='replies')['scope']
         args = dict(scope=pin, includeMessagePreview=True)
-        self.assertEqual(self.call('configured-snapshot', **args)['missing'], 'thread')
+        waiting = self.call('configured-snapshot', **args)
+        self.assertEqual(waiting['missing'], 'thread')
+        self.assertTrue(waiting['threadSelection'])
+        conversation = self.call(selection=url, scope='conversation')['scope']
+        self.assertNotIn('threadSelection', self.call('configured-snapshot', scope=conversation, includeMessagePreview=True))
         self.install(view([chain(CHANNEL, rows=[message('101')])]))
         snapshot = self.call('configured-snapshot', **args)
         self.assertNotIn('missing', snapshot)

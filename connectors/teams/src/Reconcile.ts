@@ -21,6 +21,7 @@ const Message = Schema.Struct(fields)
 export const Snapshot = Schema.Struct({
   scope: Token, includeMessagePreview: Schema.Boolean, threadMismatch: Schema.optionalKey(Schema.Literal(true)), groupMismatch: Schema.optionalKey(Schema.Literal(true)),
   awaitingGroup: Schema.optionalKey(Schema.Literal(true)),
+  threadSelection: Schema.optionalKey(Schema.Literal(true)),
   missing: Schema.optionalKey(Schema.Literals(["thread", "conversation"])),
   messages: Schema.Array(Message).check(Schema.isMaxLength(500))
 })

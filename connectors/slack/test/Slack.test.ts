@@ -1,3 +1,5 @@
+import { ChildProcessSpawner } from "effect/process"
+import { vi } from "vitest"
 import { ledgerProcess, ledgerTestTimeout } from "./LedgerProcess.ts"
 import { observationBudget, observedMillis, resumeWaiting, waitingCursor } from "../../shared/pendingSubject.ts"
 import { expect, it } from "@effect/vitest"
@@ -187,6 +189,86 @@ it("credits only adjacent successful polls up to the configured interval", () =>
   expect(observedMillis(before, 100000, 101000, 1000)).toBe(observationBudget)
   expect(observedMillis(before, 100000, 300000, 1000)).toBe(before)
 })
+
+it.effect("keeps an invisible workflow thread pending through the observation limit and sends its first visible reply", () => Effect.gen(function*() {
+  yield* TestClock.adjust("10 seconds")
+  let current: typeof Snapshot.Type = { ...baseline, missing: true, messages: [] }
+  const definition = make({
+    setup: () => Effect.map(setup(), (saved) => ({ ...saved, selection: { ...saved.selection, thread: message.messageTs } })),
+    read: () => Effect.sync(() => current)
+  })
+  const config = { ...consent, pollIntervalMs: "1000" }
+  const client = yield* ConnectorTest.makeClient(definition)
+  yield* client.Configure({ values: config })
+  const request = { parameters, eventTypes: [], acceptsPending: true, createdAt: DateTime.makeUnsafe(1000), workflowTarget: true } as const
+  const [initial] = yield* client.Watch(request).pipe(Stream.take(1), Stream.runCollect)
+  if (initial?._tag !== "Pending") throw new Error("Expected waiting thread")
+  expect(initial.reason).toContain("Replies may be missed")
+  const saved = resumeWaiting(token(1), initial.cursor)!
+  const nearLimit = waitingCursor(token(1), observationBudget - 1000, saved.ledger)
+  const firstPoll = yield* Deferred.make<void>()
+  const secondPoll = yield* Deferred.make<void>()
+  const ledger = vi.spyOn(yield* ChildProcessSpawner.ChildProcessSpawner, "spawn")
+  yield* Effect.addFinalizer(() => Effect.sync(() => ledger.mockRestore()))
+  let polls = 0
+  const watch = yield* client.Watch({ ...request, cursor: nearLimit }).pipe(
+    Stream.tap(() => Deferred.succeed(++polls === 1 ? firstPoll : secondPoll, undefined)),
+    Stream.take(3), Stream.runCollect, Effect.forkChild)
+  yield* Deferred.await(firstPoll)
+  yield* TestClock.adjust("1 second")
+  yield* Deferred.await(secondPoll)
+  yield* TestClock.adjust("1 second")
+  const [before, prolonged, repeat] = yield* Fiber.join(watch)
+  expect(ledger).toHaveBeenCalledTimes(1)
+  expect(repeat).toEqual(prolonged)
+  expect(before).toEqual({ ...initial, cursor: nearLimit })
+  if (prolonged?._tag !== "Pending") throw new Error("Expected prolonged waiting thread")
+  expect(prolonged.reason).toContain("after two hours")
+  expect(prolonged.reason).toContain("Open the thread in Slack to check for replies")
+  expect(resumeWaiting(token(1), prolonged.cursor)).toEqual({ ...saved, elapsed: observationBudget - 1 })
+
+  yield* TestClock.adjust("3 days")
+  const restarted = yield* ConnectorTest.makeClient(definition)
+  yield* restarted.Configure({ values: config })
+  const resume = { ...request, cursor: prolonged.cursor }
+  expect(yield* restarted.Watch(resume).pipe(Stream.take(1), Stream.runCollect)).toEqual([prolonged])
+  current = { ...current, threadMismatch: true }
+  expect(yield* restarted.Watch(resume).pipe(Stream.runCollect)).toEqual([{
+    _tag: "End", reason: "This message belongs to a different Slack thread. Please check the thread link."
+  }])
+
+  current = { ...baseline, generation: "2", snapshot: token(20), messages: [
+    { ...message, id: token(7), messageTs: "0.999999", permalink: "https://fixture.slack.com/archives/C0000001/p0999999", reply: true },
+    { ...message, id: token(8), messageTs: "11.000001", permalink: "https://fixture.slack.com/archives/C0000001/p11000001", reply: true }
+  ] }
+  const [arrival] = yield* restarted.Watch(resume).pipe(Stream.take(1), Stream.runCollect)
+  expect(arrival).toMatchObject({ _tag: "Event", event: { type: "thread.reply", payload: { messageTs: "11.000001" } } })
+  if (arrival?._tag !== "Event" || !arrival.cursor) throw new Error("Expected committed reply")
+  expect(yield* restarted.Watch({ ...request, cursor: arrival.cursor }).pipe(Stream.take(1), Stream.runCollect))
+    .toEqual([{ _tag: "Cursor", cursor: arrival.cursor }])
+}).pipe(Effect.provide(ledgerProcess), Effect.scoped), ledgerTestTimeout)
+
+it.effect("keeps the existing cutoff for normal threads and workflow conversations", () => Effect.gen(function*() {
+  for (const thread of [true, false]) {
+    const client = yield* ConnectorTest.makeClient(make({
+      setup: () => Effect.map(setup(), (saved) => ({
+        ...saved, selection: { ...saved.selection, ...(thread ? { thread: message.messageTs } : {}) }
+      })),
+      read: () => Effect.succeed({ ...baseline, missing: true, messages: [] })
+    }))
+    yield* client.Configure({ values: { ...consent, pollIntervalMs: "1000" } })
+    const request = { parameters, eventTypes: [], acceptsPending: true, ...(!thread ? { workflowTarget: true } as const : {}) }
+    const [initial] = yield* client.Watch(request).pipe(Stream.take(1), Stream.runCollect)
+    if (initial?._tag !== "Pending") throw new Error("Expected a waiting watch")
+    const { ledger } = resumeWaiting(token(1), initial.cursor)!
+    const firstPoll = yield* Deferred.make<void>()
+    const watch = yield* client.Watch({ ...request, cursor: waitingCursor(token(1), observationBudget - 1, ledger) }).pipe(
+      Stream.tap(() => Deferred.succeed(firstPoll, undefined)), Stream.runCollect, Effect.forkChild)
+    yield* Deferred.await(firstPoll)
+    yield* TestClock.adjust("1 second")
+    expect((yield* Fiber.join(watch)).map((item) => item._tag)).toEqual(["Pending", "End"])
+  }
+}).pipe(Effect.provide(ledgerProcess), Effect.scoped), ledgerTestTimeout)
 
 it.effect("keeps the first successful Watch cutoff when an older daemon reopens its cursor", () => Effect.gen(function*() {
   yield* TestClock.adjust("10 seconds")

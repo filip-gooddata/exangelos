@@ -1,6 +1,6 @@
 {
   "name": "jira",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "entry": { "_tag": "Bundle", "path": "dist/main.js" },
   "icon": "icon.svg"
 }

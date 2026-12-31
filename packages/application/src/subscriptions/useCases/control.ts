@@ -4,6 +4,7 @@ import type { Ids } from "@exangelos/domain"
 import { EventRepository } from "../../ports/EventRepository.ts"
 import { SubscriptionRepository } from "../../ports/SubscriptionRepository.ts"
 import { WakeRepository } from "../../ports/WakeRepository.ts"
+import { ConnectorAccess } from "../../seam/ConnectorAccess.ts"
 import { ExpectationFailed, HumanRequired } from "../Errors.ts"
 import { currentLimits } from "../Limits.ts"
 import { commit } from "../Transitions.ts"
@@ -114,6 +115,20 @@ export const retarget = (
   request: ById & { readonly target: Target },
   detected: ReadonlyArray<Session.Session>
 ) =>
+  Effect.gen(function*() {
+    const { before, after } = yield* changeTarget(actor, request, detected)
+    if (after.state._tag === "Active" &&
+      (before.wakeTarget?.harness === "t3-workflow") !== (after.wakeTarget?.harness === "t3-workflow")) {
+      yield* (yield* ConnectorAccess).rewatch(after.id)
+    }
+    return after
+  })
+
+const changeTarget = (
+  actor: Session.Actor,
+  request: ById & { readonly target: Target },
+  detected: ReadonlyArray<Session.Session>
+) =>
   locked(request.id, Effect.gen(function*() {
     const subscription = yield* load(request.id)
     const target = yield* Effect.fromResult(Subscribe.wakeTarget(detected, targetFlag(request.target)))
@@ -132,10 +147,11 @@ export const retarget = (
           yield* wakes.update({ ...open.value, state: "waiting", attempts })
         }
       }
-      return yield* record(actor, "retarget", Option.some(subscription), {
+      const after = yield* record(actor, "retarget", Option.some(subscription), {
         subscription: retargeted,
         wake: Option.none()
       })
+      return { before: subscription, after }
     }))
   }))
 

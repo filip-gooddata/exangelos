@@ -186,7 +186,8 @@ const halves = Layer.effectContext(
   Effect.gen(function*() {
     const slot = yield* Deferred.make<SubscriptionIntake.SubscriptionIntake["Service"]>()
     const late = SubscriptionIntake.SubscriptionIntake.of({
-      ingest: (subscription, item) => Effect.flatMap(Deferred.await(slot), (intake) => intake.ingest(subscription, item)),
+      ingest: (subscription, item, workflowTarget) =>
+        Effect.flatMap(Deferred.await(slot), (intake) => intake.ingest(subscription, item, workflowTarget)),
       connectorChanged: (connector) => Effect.flatMap(Deferred.await(slot), (intake) => intake.connectorChanged(connector)),
       connectorRemoved: (connector, since, problem) =>
         Effect.flatMap(Deferred.await(slot), (intake) => intake.connectorRemoved(connector, since, problem)),

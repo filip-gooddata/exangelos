@@ -52,7 +52,37 @@ def reference_binding(directory, secret, epoch, selection, timestamp, parent=Non
     return saved
 
 
-def acquire(request, *, describe_thread=False):
+def capture(root, binding, before, epoch, channels, preview, profiles):
+    key = root, preview
+    if profiles is not None:
+        saved = profiles.pop(key, None)
+        if saved and saved[:3] == (before, epoch, channels):
+            if directory_epoch(root, binding) != epoch:
+                raise PinnedScopeChanged('scope')
+            profiles[key] = saved
+            return saved[3]
+        for name in before:
+            path = root / name
+            if path.parent == root / 'https_app.slack.com_0.indexeddb.leveldb' and (
+                    path.suffix == '.log' or path.name.startswith('MANIFEST-')):
+                validate_log(path)
+
+    states = []
+    result = scan.run(root, observe=lambda state, generation: states.append((state, generation)),
+                      layout_channels=channels, file_names=preview)
+    after, after_epoch = inventory(root, binding)
+    if before != after or epoch != after_epoch or result['files_changed'] or not result['current_unchanged']:
+        raise ValueError('mutation')
+    if result['external_rejections']:
+        raise ValueError('unavailable')
+    if profiles is not None:
+        if len(profiles) >= 4:
+            del profiles[next(iter(profiles))]
+        profiles[key] = before, epoch, channels, states
+    return states
+
+
+def acquire(request, *, describe_thread=False, profiles=None, layout=()):
     if not isinstance(request, dict) or set(request) - {'selection', 'key', 'root', 'expectedScope', 'includePreview', 'volumeIdentity'}:
         raise ValueError('request')
     include_preview = request.get('includePreview', False)
@@ -96,19 +126,21 @@ def acquire(request, *, describe_thread=False):
         raise ValueError('symlink')
     root = root.resolve(strict=True)
     binding = request.get('volumeIdentity')
-    before, epoch = inventory(root, binding)
-    scope = scope_token(key, selection, epoch)
-    if 'expectedScope' in request and request['expectedScope'] != scope:
-        raise PinnedScopeChanged('scope')
-    candidates = []
-    def collect(state, generation):
-        if observation.scope(state) == (workspace, owner):
-            candidates.append((state, generation))
-    result = scan.run(root, observe=collect, layout_channels=conversations, file_names=include_preview)
-    after, after_epoch = inventory(root, binding)
-    if before != after or epoch != after_epoch or result['files_changed'] or not result['current_unchanged']:
-        raise ValueError('mutation')
-    if result['external_rejections'] or len(candidates) != 1:
+
+    def observe(channels, profiles=None):
+        before, epoch = inventory(root, binding, checksums=profiles is None)
+        scope = scope_token(key, selection, epoch)
+        if 'expectedScope' in request and request['expectedScope'] != scope:
+            raise PinnedScopeChanged('scope')
+        return epoch, scope, capture(root, binding, before, epoch, channels, include_preview, profiles)
+
+    observed = None
+    if profiles is not None:
+        with contextlib.suppress(Exception):
+            observed = observe(frozenset(conversations).union(layout), profiles)
+    epoch, scope, states = observed or observe(frozenset(conversations))
+    candidates = [(state, generation) for state, generation in states if observation.scope(state) == (workspace, owner)]
+    if len(candidates) != 1:
         raise ValueError('unavailable')
     state, generation = candidates[0]
     if type(generation) is not int or not 0 < generation < 2**56:
@@ -243,7 +275,7 @@ def directory_epoch(root, binding=None):
     return {'root': directory_identity(root, binding), 'database': directory_identity(folder, binding, 'database')}
 
 
-def inventory(root, binding=None):
+def inventory(root, binding=None, *, checksums=True):
     entries = {}
     total_bytes = 0
     folder = root / 'https_app.slack.com_0.indexeddb.leveldb'
@@ -275,7 +307,7 @@ def inventory(root, binding=None):
                         pending.append(Path(child.path))
             elif info.st_size > 32 * 1024 * 1024:
                 raise ValueError('limit')
-            elif path.parent == folder and (path.suffix == '.log' or path.name.startswith('MANIFEST-')):
+            elif checksums and path.parent == folder and (path.suffix == '.log' or path.name.startswith('MANIFEST-')):
                 validate_log(path)
     return entries, epoch
 
@@ -298,8 +330,37 @@ def validate_log(path):
                 raise ValueError('log')
 
 
+def watch():
+    profiles = {}
+    while raw := sys.stdin.buffer.readline(2 * MAX_INPUT + 2):
+        if not raw.endswith(b'\n'):
+            return 1
+        try:
+            with open(os.devnull, 'w') as sink, contextlib.redirect_stdout(sink), contextlib.redirect_stderr(sink):
+                request, layout = json.loads(raw, object_pairs_hook=unique_object)
+                if (len(json.dumps(request, ensure_ascii=False, separators=(',', ':')).encode()) > MAX_INPUT
+                        or not isinstance(layout, list) or len(layout) > 1000
+                        or any(not re.fullmatch(r'[CDG][A-Z0-9]{6,30}', channel) for channel in layout)):
+                    raise ValueError('limit')
+                result = acquire(request, profiles=profiles, layout=layout)
+                output = json.dumps([0, result], separators=(',', ':'), ensure_ascii=False).encode()
+                if len(output) > 8 * 1024 * 1024:
+                    raise ValueError('limit')
+        except PinnedScopeChanged:
+            output = b'[24,null]'
+        except (FileNotFoundError, PermissionError):
+            output = b'[21,null]'
+        except BaseException:
+            output = b'[1,null]'
+        sys.stdout.buffer.write(output + b'\n')
+        sys.stdout.buffer.flush()
+    return 0
+
+
 def main():
     logging.disable(logging.CRITICAL)
+    if sys.argv[1:] == ['--watch']:
+        return watch()
     try:
         with open(os.devnull, 'w') as sink, contextlib.redirect_stdout(sink), contextlib.redirect_stderr(sink):
             raw = sys.stdin.buffer.read(MAX_INPUT + 1)
