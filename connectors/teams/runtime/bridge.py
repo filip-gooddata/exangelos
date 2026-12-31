@@ -607,7 +607,13 @@ def run(command, on_progress=None, *, profiles=None, raw=None):
             def read_pinned_profile(path):
                 def capture(p):
                     args = p, reuse if conditional else None, on_progress
-                    return acquire(*args) if profiles is None else acquire(*args, profiles=profiles)
+                    if profiles is not None:
+                        try:
+                            return acquire(*args, profiles=profiles)
+                        except native.Refusal as error:
+                            if error.code != 33:
+                                raise
+                    return acquire(*args)
                 result = outside_state_lock(capture, path)
                 if conditional:
                     native.check(bound == group_binding(), 33)

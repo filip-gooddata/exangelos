@@ -3,7 +3,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { vi } from "vitest"
 import { ledgerProcess, ledgerTestTimeout } from "./LedgerProcess.ts"
-import { ChildProcessSpawner } from "effect/process"
+import { ChildProcess, ChildProcessSpawner } from "effect/process"
 import { localSource, SourceUnavailable } from "../src/Source.ts"
 import { observationBudget, resumeWaiting, waitingCursor } from "../../shared/pendingSubject.ts"
 import { expect, it } from "@effect/vitest"
@@ -389,4 +389,37 @@ it.effect("keeps the first successful Watch cutoff when an older daemon reopens 
   ] }
   const [arrival] = yield* client.Watch({ ...request, cursor: saved.cursor }).pipe(Stream.take(1), Stream.runCollect)
   expect(arrival).toMatchObject({ _tag: "Event", event: { payload: { messageTime: 10000 } } })
+}).pipe(Effect.provide(ledgerProcess), Effect.scoped), ledgerTestTimeout)
+
+it.effect("delivers a new message immediately beside an already stalled reader", () => Effect.gen(function*() {
+  const started = yield* Deferred.make<void>()
+  const fallback = yield* Deferred.make<void>()
+  const bridge = ChildProcessSpawner.make(command => Effect.gen(function*() {
+    if ((command as ChildProcess.StandardCommand).args.includes("--watch")) {
+      yield* Deferred.succeed(started, undefined)
+      return yield* Effect.never
+    }
+    yield* Deferred.succeed(fallback, undefined)
+    const stdout = Stream.make(new TextEncoder().encode(JSON.stringify(snapshot)))
+    return ChildProcessSpawner.makeHandle({
+      pid: ChildProcessSpawner.ProcessId(2), exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(0)),
+      isRunning: Effect.succeed(false), kill: () => Effect.void, stdin: Sink.drain, stdout, stderr: Stream.empty,
+      all: stdout, getInputFd: () => Sink.drain, getOutputFd: () => Stream.empty, unref: Effect.succeed(Effect.void)
+    })
+  }))
+  const client = yield* ConnectorTest.makeClient(make({
+    resolve, read: (...args) => localSource.read(...args).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, bridge))
+  }))
+  yield* client.Configure({ values: configuration })
+  const baseline = yield* reconcile(scope, undefined, { ...snapshot, messages: [] })
+  const stalled = yield* client.Watch({ parameters: { selection: "scope-" + token(9) }, eventTypes: [] }).pipe(
+    Stream.runDrain, Effect.forkScoped)
+  yield* Deferred.await(started)
+  yield* TestClock.adjust("500 millis")
+  const healthy = yield* client.Watch({ parameters: { selection: pin }, eventTypes: [], cursor: baseline.cursor }).pipe(
+    Stream.take(1), Stream.runCollect, Effect.forkScoped)
+  yield* TestClock.adjust("1 millis")
+  expect(yield* Deferred.isDone(fallback)).toBe(true)
+  expect((yield* Fiber.join(healthy))[0]).toMatchObject({ _tag: "Event", event: { type: "message.new" } })
+  expect(stalled.pollUnsafe()).toBeUndefined()
 }).pipe(Effect.provide(ledgerProcess), Effect.scoped), ledgerTestTimeout)

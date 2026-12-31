@@ -45,7 +45,7 @@ it.effect("shares one child, isolates a refusal and replaces a hung reader after
     const stalled = yield* read("hang").pipe(Effect.result, Effect.forkScoped)
     yield* Deferred.await(hung)
     const waiting = yield* read("four").pipe(Effect.forkScoped)
-    yield* TestClock.adjust("999 millis")
+    yield* TestClock.adjust("249 millis")
     expect(waiting.pollUnsafe()).toBeUndefined()
     yield* TestClock.adjust("1 millis")
     expect(yield* Fiber.join(waiting)).toBe("one-off")
@@ -57,3 +57,23 @@ it.effect("shares one child, isolates a refusal and replaces a hung reader after
   }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner), Effect.scoped)
   expect(stopped).toBe(2)
 }))
+
+it.effect("resets the holder age on handoff and bounds the total wait", () => Effect.gen(function*() {
+  const reader = SnapshotReader.make([])
+  yield* reader.attach
+  const start = () => reader.withFallback(
+    Effect.sleep(200).pipe(Effect.as("shared")), Effect.succeed("one-off")
+  ).pipe(Effect.forkScoped)
+  const first = yield* start()
+  const second = yield* start()
+  const third = yield* start()
+  const last = yield* start()
+  yield* TestClock.adjust(499)
+  expect(yield* Fiber.join(first)).toBe("shared")
+  expect(yield* Fiber.join(second)).toBe("shared")
+  expect(last.pollUnsafe()).toBeUndefined()
+  yield* TestClock.adjust(1)
+  expect(yield* Fiber.join(last)).toBe("one-off")
+  yield* TestClock.adjust(100)
+  expect(yield* Fiber.join(third)).toBe("shared")
+}).pipe(Effect.scoped))

@@ -18,6 +18,10 @@ MAX_FILES = 10000
 MAX_MESSAGES = 10000
 
 
+class CaptureChanged(ValueError):
+    pass
+
+
 class ProjectionUnavailable(ValueError):
     pass
 
@@ -76,7 +80,7 @@ def capture(root, binding, before, epoch, channels, preview, profiles):
                       layout_channels=channels, file_names=preview)
     after, after_epoch = inventory(root, binding)
     if before != after or epoch != after_epoch or result['files_changed'] or not result['current_unchanged']:
-        raise ValueError('mutation')
+        raise CaptureChanged('mutation')
     if result['external_rejections']:
         raise ProjectionUnavailable('unavailable')
     if profiles is not None:
@@ -137,6 +141,10 @@ def acquire(request, *, describe_thread=False, profiles=None, layout=()):
     channels = frozenset(conversations).union(layout)
     try:
         states = capture(root, binding, before, epoch, channels, include_preview, profiles)
+    except CaptureChanged:
+        if profiles is None:
+            raise
+        return acquire(request, describe_thread=describe_thread)
     except ProjectionUnavailable:
         if channels == set(conversations):
             raise

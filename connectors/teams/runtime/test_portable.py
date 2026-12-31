@@ -193,6 +193,24 @@ class PortableTests(unittest.TestCase):
             with self.assertRaises(b.native.Refusal):
                 read(chat)
 
+    def test_shared_read_recovers_from_wal_replacement_during_decode(self):
+        scope = self.call(selection=CHAT)['scope']
+        raw = json.dumps(dict(scope=scope, cachePath=str(self.cache), includeMessagePreview=True, previous=None)).encode()
+        profiles = {}
+        original = b.native.stores
+        def replace(values):
+            changed = view([chain(rows=[message(content='New version')])])
+            pending = self.root / 'next'
+            pending.write_bytes(log(batch(1, [(k, 1, v) for k, v in changed.items()])))
+            pending.replace(self.cache / '000003.log')
+            return original(values)
+        with patch.dict(os.environ, self.env, clear=True), patch.object(b.native, 'stores', side_effect=replace) as decode:
+            result = b.run('configured-snapshot', profiles=profiles, raw=raw)
+        self.assertEqual(decode.call_count, 2)
+        self.assertFalse(profiles)
+        self.assertEqual(result['scope'], scope)
+        self.assertEqual(result['messages'][0]['preview'], 'New version')
+
     def test_mutation_during_decode_is_never_cached(self):
         profiles = {}
         original = b.native.stores

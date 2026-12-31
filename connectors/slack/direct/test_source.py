@@ -323,6 +323,30 @@ class SourceTests(unittest.TestCase):
                 with self.assertRaises(source.PinnedScopeChanged):
                     read(expectedScope=first['scope'])
 
+    def test_shared_read_recovers_from_wal_replacement_during_decode(self):
+        import source
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            database(root)
+            value = request(root)
+            value['expectedScope'] = source.acquire(value)['scope']
+            wal = root / 'https_app.slack.com_0.indexeddb.leveldb/000002.log'
+            profiles = {}
+            original = source.scan.run
+            def replace(*args, **kwargs):
+                result = original(*args, **kwargs)
+                if scan.call_count == 1:
+                    pending = root / 'next'
+                    pending.write_bytes(wal.read_bytes())
+                    pending.replace(wal)
+                return result
+            with patch.object(source.scan, 'run', side_effect=replace) as scan:
+                result = source.acquire(value, profiles=profiles)
+            self.assertEqual(scan.call_count, 2)
+            self.assertFalse(profiles)
+            self.assertEqual(result['scope'], value['expectedScope'])
+
     def test_full_scan_mutation_rejected(self):
         import source
         from unittest.mock import patch

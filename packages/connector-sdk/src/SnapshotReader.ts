@@ -1,4 +1,4 @@
-import { Effect, Exit, Option, Queue, Scope, Semaphore, Stream } from "effect"
+import { Clock, Effect, Exit, Option, Queue, Scope, Semaphore, Stream } from "effect"
 import { ChildProcess, ChildProcessSpawner } from "effect/process"
 
 type Failure = { stage: "spawn" | "stdout" | "output-limit" | "utf8" | "json" | "exit", exitCode?: number, detail?: string }
@@ -33,9 +33,23 @@ const open = (args: ReadonlyArray<string>, progress: (chunk: Uint8Array) => void
   })
 })
 
+const monotonicMillis = Clock.monotonicTimeNanos.pipe(Effect.map(nanos => Number(nanos / 1_000_000n)))
+const maxHolderAge = 250
+const maxQueueWait = 500
+
 /** One request at a time. Discard the pipe on interruption so a reply can never reach the next watch. */
 export const make = (args: ReadonlyArray<string>) => {
   const lock = Semaphore.makeUnsafe(1)
+  let heldSince: number | undefined
+  const overdue = Effect.gen(function*() {
+    const deadline = (yield* monotonicMillis) + maxQueueWait
+    while (true) {
+      const now = yield* monotonicMillis
+      const remaining = Math.min(deadline, (heldSince ?? now) + maxHolderAge) - now
+      if (remaining <= 0) return false
+      yield* Effect.sleep(remaining)
+    }
+  })
   let users = 0
   let scope: Scope.Closeable | undefined
   let send: Effect.Success<ReturnType<typeof open>> | undefined
@@ -53,10 +67,14 @@ export const make = (args: ReadonlyArray<string>) => {
       return reset
     }),
     withFallback: <A, E, R>(shared: Effect.Effect<A, E, R>, oneOff: Effect.Effect<A, E, R>) =>
-      lock.takeScoped(1).pipe(
-        Effect.timeoutOption("1 second"),
-        Effect.flatMap(permit => Option.isNone(permit) && !revoked && users > 0 ? oneOff : shared),
-        Effect.scoped
+      Effect.gen(function*() {
+        const acquired = yield* lock.takeScoped(1).pipe(Effect.as(true), Effect.raceFirst(overdue))
+        if (!acquired) return Option.none<A>()
+        heldSince = yield* monotonicMillis
+        return Option.some(yield* shared.pipe(Effect.ensuring(Effect.sync(() => { heldSince = undefined }))))
+      }).pipe(
+        Effect.scoped,
+        Effect.flatMap(result => Option.isSome(result) ? Effect.succeed(result.value) : revoked || !users ? shared : oneOff)
       ),
     read: (request: unknown, onProgress?: (chunk: Uint8Array) => void) => Effect.gen(function*() {
       if (revoked || !users) return yield* Effect.fail(failed("spawn"))
